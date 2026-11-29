@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, globSync, readFileSync, realpathSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -43,9 +44,21 @@ const packages: WorkspacePackage[] = projects.map(({ name, folder }) => {
 });
 const onDisk = (path: string) => existsSync(join(root, path));
 
+/**
+ * The `tsc` the typecheck script runs, started through Node: the `node_modules/.bin` shim is a shell script that
+ * `execFileSync` cannot start on Windows.
+ */
+const typescript = dirname(createRequire(import.meta.url).resolve("typescript/package.json"));
+const tsc = join(
+  typescript,
+  (JSON.parse(readFileSync(join(typescript, "package.json"), "utf8")) as { bin: { tsc: string } }).bin.tsc
+);
+
 /** Ask TypeScript to resolve inherited include/exclude settings, using the same compiler as typecheck. */
 function programFiles(config: string): Set<string> {
-  const effective = JSON.parse(execFileSync("tsc", ["--project", config, "--showConfig"], { encoding: "utf8" })) as {
+  const effective = JSON.parse(
+    execFileSync(process.execPath, [tsc, "--project", config, "--showConfig"], { encoding: "utf8" })
+  ) as {
     files: string[];
   };
   return new Set(effective.files.map((file) => resolve(dirname(config), file)));

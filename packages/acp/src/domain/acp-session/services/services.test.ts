@@ -154,4 +154,36 @@ describe("clientPathVerdict", () => {
       })
     ).toEqual({ _tag: "refused", reason: "outside-root" });
   });
+
+  it("judges by the file a call would reach on Windows, where the platform resolves `..` lexically", () => {
+    const windows = AbsolutePath.parse("C:\\work\\project") as AbsolutePath;
+    // `out-dir\..` is the session directory before the link is followed, so the target is a missing file inside it.
+    expect(
+      clientPathVerdict(windows, target("C:\\work\\project\\out-dir\\..\\outside\\secret.txt"), {
+        realpaths: new Map([["C:\\work\\project\\out-dir\\..", "C:\\work\\project"]]),
+        targetIsSymlink: false
+      })
+    ).toEqual({ _tag: "resolved", path: "C:\\work\\project\\outside\\secret.txt" });
+    // A `..` that leaves the session directory lexically lands outside, where the target itself resolves.
+    expect(
+      clientPathVerdict(windows, target("C:\\work\\project\\sub\\..\\..\\outside\\secret.txt"), {
+        realpaths: new Map([["C:\\work\\project\\sub\\..\\..\\outside\\secret.txt", "C:\\work\\outside\\secret.txt"]]),
+        targetIsSymlink: false
+      })
+    ).toEqual({ _tag: "refused", reason: "outside-root" });
+  });
+
+  it("refuses `..` that a `/`-rooted target keeps inside a part only a drive-rooted parent separates", () => {
+    // `/`-rooted paths split on `/` only, so `x\..\..\outside` is one part: no `..` part is found before the
+    // drive-rooted realpath of `/work/project` is appended, and the assembled spelling is what exposes them.
+    const windows = AbsolutePath.parse("C:\\work\\project") as AbsolutePath;
+    const hidden = target("/work/project/x\\..\\..\\outside/new.txt");
+    expect(hidden.parts.includes("..")).toBe(false);
+    expect(
+      clientPathVerdict(windows, hidden, {
+        realpaths: new Map([["/work/project", "C:\\work\\project"]]),
+        targetIsSymlink: false
+      })
+    ).toEqual({ _tag: "refused", reason: "outside-root" });
+  });
 });

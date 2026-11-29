@@ -17,6 +17,7 @@ import {
   symlinkSync,
   writeFileSync
 } from "node:fs";
+import { createRequire } from "node:module";
 import { constants, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -28,6 +29,12 @@ import { workspaceProjects } from "./lint.ts";
 
 const ROOT = realpathSync(fileURLToPath(new URL("../..", import.meta.url)));
 const run = promisify(execFile);
+// Started through Node: the `node_modules/.bin` shim is a shell script that Windows cannot start.
+const vitePlus = dirname(createRequire(import.meta.url).resolve("vite-plus/package.json"));
+const vp = join(
+  vitePlus,
+  (JSON.parse(readFileSync(join(vitePlus, "package.json"), "utf8")) as { bin: { vp: string } }).bin.vp
+);
 
 interface Diagnostic {
   readonly message: string;
@@ -66,7 +73,7 @@ async function lint(copy: string, folder: string, files: readonly string[]): Pro
   const args = ["lint", "--format", "json", ...files];
   const options = { cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 } as const;
   // vp exits non-zero when it reports errors; the JSON on stdout is the result either way.
-  const { stdout } = await run(join(cwd, "node_modules/.bin/vp"), args, options).catch(
+  const { stdout } = await run(process.execPath, [vp, ...args], options).catch(
     (error: { stdout?: string; stderr?: string }) => {
       if (error.stdout === undefined || !error.stdout.includes("{")) {
         throw new Error(`vp lint failed in ${folder}: ${error.stderr ?? ""}`, { cause: error });
@@ -260,7 +267,10 @@ function report(name: string, path: string, expected: readonly string[], diagnos
   return pass;
 }
 
-const copy = realpathSync(mkdtempSync(join(tmpdir(), "boundary-cases-")));
+// The native realpath, which is the one pnpm reports project paths with: the JavaScript walk of `realpathSync` keeps
+// the 8.3 short names of a Windows temp directory, while the `ROOT` that the copy's `lint.ts` derives from this
+// path has to match pnpm's spelling.
+const copy = realpathSync.native(mkdtempSync(join(tmpdir(), "boundary-cases-")));
 const removeCopy = (): void => rmSync(copy, { recursive: true, force: true });
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
   process.once(signal, () => {
@@ -273,6 +283,13 @@ const started = performance.now();
 let failures = 0;
 try {
   copyRepository(copy);
+  // Every case relies on the copy's `vite.config.ts` files listing the workspace projects under their real paths.
+  const listed = workspaceProjects(copy).map(({ folder }) => folder);
+  if (!listed.includes("packages/sessions")) {
+    throw new Error(
+      `The copy at ${copy} lists no packages/sessions project; pnpm reports: ${listed.join(", ") || "nothing"}`
+    );
+  }
   // Context adapter targets must resolve even after the last agent implementation moves out.
   const adapters = join(copy, "packages/sessions/src/domain/session/adapters/probe");
   mkdirSync(adapters, { recursive: true });

@@ -20,6 +20,12 @@ export interface ClientPathFacts {
   readonly targetIsSymlink: boolean;
 }
 
+/**
+ * Judges `path` by parsing the spelling, not by the parts it was assembled from. A `/`-rooted client path splits on
+ * `/` only, so `\` stays within a part: `/work/project/x\..\..\outside/new.txt` has no `..` part. Once appended to
+ * the drive-rooted realpath of `/work/project`, the spelling splits on `\` as well, and only that parse sees the `..`
+ * that leave the session directory; the parts as appended would be judged inside.
+ */
 function resolved(root: AbsolutePath, path: string): ClientPathVerdict {
   const inside = AbsolutePath.parse(path);
   return inside !== undefined && inside.isWithin(root)
@@ -31,8 +37,9 @@ function resolved(root: AbsolutePath, path: string): ClientPathVerdict {
  * Where a client file call may act: the target with its links resolved, inside the session directory. A target that
  * does not exist yet is judged by its nearest existing parent; a link whose target does not exist is refused, because
  * where it points cannot be checked, and so is a `..` that crosses a directory that does not exist. The platform
- * resolves `..` the way the file system does, after the links before it, so the verdict judges the file a call would
- * reach.
+ * resolves `..` the way the file system does, so the verdict judges the file a call would reach: after the links
+ * before it on POSIX, where `link/..` is the link target's parent, and lexically on Windows, where `link/..` is the
+ * link's own parent and a `..` is folded away before any directory is probed.
  */
 export function clientPathVerdict(root: AbsolutePath, target: AbsolutePath, facts: ClientPathFacts): ClientPathVerdict {
   const spelling = target.format();

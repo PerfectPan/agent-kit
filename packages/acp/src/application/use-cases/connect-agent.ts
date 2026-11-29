@@ -59,7 +59,11 @@ import {
 export interface ConnectAgentOptions {
   /** The agent's working directory, and the directory of sessions that name none. */
   readonly cwd: string;
-  /** The agent's complete environment; nothing is inherited. `agentEnv` picks what a profile lists from another one. */
+  /**
+   * The agent's complete environment; nothing is inherited. `agentEnv` picks what a profile lists from another one.
+   * Windows is the exception: libuv copies the variables it requires there, such as `PATH` and `USERPROFILE`, from
+   * this process into the agent when `env` lacks them (`SpawnOptions.env`).
+   */
   readonly env: Env;
   /** Answers permission requests; without it, or without an answer, every request is denied. */
   readonly onPermission?: PermissionCallback;
@@ -86,7 +90,8 @@ export interface ConnectAgentOptions {
   readonly unsettledCancel?: "connection" | "session";
   /**
    * How long the agent may take to exit after the abort that stops it sends SIGTERM, before SIGKILL; 2 s by default. A
-   * host that terminates on its own schedule sets a shorter one so its escalation does not wait out the platform's.
+   * host that terminates on its own schedule sets a shorter one so its escalation does not wait out the platform's. It
+   * never elapses on Windows, where SIGTERM already terminates the agent (`SpawnOptions.killGraceMs`).
    */
   readonly killGraceMs?: number;
   /**
@@ -141,7 +146,11 @@ export interface AcpConnection {
   loadSession(target: LoadSessionTarget, options?: SessionOptions): Effect.Effect<AcpSessionHandle, LoadSessionError>;
   /** Succeeds, with why, once the connection has ended. */
   readonly ended: Effect.Effect<ConnectionClosed>;
-  /** Closes every session and stops the process: SIGTERM, then SIGKILL after the platform's grace period. */
+  /**
+   * Closes every session and stops the process: SIGTERM, then SIGKILL after the platform's grace period. On Windows
+   * the first signal ends the agent at once, so it cannot save its sessions or stop the processes it started
+   * (`SpawnOptions.signal`).
+   */
   close(): Effect.Effect<void>;
 }
 
@@ -741,9 +750,10 @@ function open(
 }
 
 /**
- * Starts `agent`'s ACP program with exactly `options.env` and completes the ACP handshake. The connection belongs to
- * the caller's Scope: closing that Scope closes every session and stops the process. Throws an `AgentKitError` (as a
- * defect) for an agent without a profile or an option out of range.
+ * Starts `agent`'s ACP program with exactly `options.env` as its environment, except on Windows for the variables
+ * `ConnectAgentOptions.env` describes, and completes the ACP handshake. The connection belongs to the caller's Scope:
+ * closing that Scope closes every session and stops the process. Throws an `AgentKitError` (as a defect) for an agent
+ * without a profile or an option out of range.
  */
 export function connectAgent(
   agent: CodingAgentId,

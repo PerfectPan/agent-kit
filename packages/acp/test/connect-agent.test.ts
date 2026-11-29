@@ -32,6 +32,24 @@ afterEach(() => {
 
 const run = (parts: Stream.Stream<TranscriptStreamPart, unknown>) => Stream.runCollect(parts);
 
+/**
+ * The variables libuv copies from the parent process into every Windows child whose environment lacks them, so the
+ * agent carries them whatever environment it is given. See `SpawnOptions.env` in `@rivus/agent-kit-platform`.
+ */
+const WINDOWS_REQUIRED_ENV = new Set([
+  "HOMEDRIVE",
+  "HOMEPATH",
+  "LOGONSERVER",
+  "PATH",
+  "SYSTEMDRIVE",
+  "SYSTEMROOT",
+  "TEMP",
+  "USERDOMAIN",
+  "USERNAME",
+  "USERPROFILE",
+  "WINDIR"
+]);
+
 /** The parts a turn delivered before its outcome, and whether the prompt failed. */
 const collectTurn = (parts: Stream.Stream<TranscriptStreamPart, unknown>) =>
   Effect.gen(function* () {
@@ -62,9 +80,10 @@ describe("connectAgent", () => {
       const session = yield* connection.newSession();
       const parts = yield* run(session.prompt([text("inspect")]));
       const report = JSON.parse(eventTexts(parts)[0] ?? "{}") as { env: string[] };
-      expect(report.env).toContain("FAKE_ACP_MARK");
-      expect(report.env).not.toContain("ACP_TEST_LEAK");
-      expect(report.env).not.toContain("PATH");
+      const names = report.env.filter((name) => process.platform !== "win32" || !WINDOWS_REQUIRED_ENV.has(name));
+      expect(names).toContain("FAKE_ACP_MARK");
+      expect(names).not.toContain("ACP_TEST_LEAK");
+      expect(names).not.toContain("PATH");
     }).pipe(
       Effect.scoped,
       Effect.provide(TestLive),
@@ -760,6 +779,9 @@ describe("client file calls", () => {
       const say = (command: string) =>
         Effect.map(run(session.prompt([text(command)])), (parts) => eventTexts(parts)[0]);
       const outsideOf = /^refused .*outside the session directory/;
+      // Windows resolves `..` lexically, before the links before it, so `out-dir/..` and `missing/..` are the session
+      // directory there, not the link target's parent or an unresolved directory. See `clientPathVerdict`.
+      const lexicalDotDot = process.platform === "win32";
 
       expect(yield* say(`read ${root}/inside.txt`)).toBe("read line 1\nline 2\nline 3");
       expect(yield* say(`read ${root}/inside.txt 2 1`)).toBe("read line 2");
@@ -768,22 +790,33 @@ describe("client file calls", () => {
       expect(yield* say(`read ${root}/escape.txt`)).toMatch(outsideOf);
       expect(yield* say("read relative.txt")).toMatch(/^refused .*not an absolute path/);
       expect(yield* say(`read ${root}/nothing.txt`)).toMatch(/^refused .*Resource not found/);
-      // `..` as sent, resolved the way the file system does: after the links before it.
+      // `..` as sent, resolved the way the file system does: after the links before it, or lexically on Windows,
+      // where `out-dir/..` names a missing file inside the session directory.
       expect(yield* say(`read ${root}/sub/../inside.txt`)).toBe("read line 1\nline 2\nline 3");
       expect(yield* say(`read ${root}/sub/../../outside/secret.txt`)).toMatch(outsideOf);
-      expect(yield* say(`read ${root}/out-dir/../outside/secret.txt`)).toMatch(outsideOf);
-      expect(yield* say(`read ${root}/out-dir/../root/inside.txt`)).toBe("read line 1\nline 2\nline 3");
+      expect(yield* say(`read ${root}/out-dir/../outside/secret.txt`)).toMatch(
+        lexicalDotDot ? /^refused Resource not found/ : outsideOf
+      );
+      expect(yield* say(`read ${root}/out-dir/../root/inside.txt`)).toMatch(
+        lexicalDotDot ? /^refused Resource not found/ : /^read line 1\nline 2\nline 3$/
+      );
 
       expect(yield* say(`write ${root}/sub/new.txt fresh text`)).toBe("wrote");
       expect(readFileSync(join(root, "sub", "new.txt"), "utf8")).toBe("fresh text");
       expect(yield* say(`write ${root}/escape.txt overwrite`)).toMatch(outsideOf);
       expect(yield* say(`write ${root}/dangling.txt create`)).toMatch(/^refused .*link to a file that does not exist/);
       expect(yield* say(`write ${root}/out-dir/new.txt create`)).toMatch(outsideOf);
-      expect(yield* say(`write ${root}/out-dir/../outside/new.txt create`)).toMatch(outsideOf);
-      expect(yield* say(`write ${root}/missing/../new.txt create`)).toMatch(/^refused .*directory that does not exist/);
+      // On Windows the next two target the session directory itself: its missing `outside` directory fails the first
+      // write with a plain error, which the agent gets as `Internal error`, and the second creates the file inside.
+      expect(yield* say(`write ${root}/out-dir/../outside/new.txt create`)).toMatch(
+        lexicalDotDot ? /^refused Internal error$/ : outsideOf
+      );
+      expect(yield* say(`write ${root}/missing/../new.txt create`)).toMatch(
+        lexicalDotDot ? /^wrote$/ : /^refused .*directory that does not exist/
+      );
       expect(readFileSync(join(outside, "secret.txt"), "utf8")).toBe("nothing to see");
       expect(existsSync(join(outside, "new.txt"))).toBe(false);
-      expect(existsSync(join(root, "new.txt"))).toBe(false);
+      expect(existsSync(join(root, "new.txt"))).toBe(lexicalDotDot);
     }).pipe(Effect.scoped, Effect.provide(TestLive))
   );
 

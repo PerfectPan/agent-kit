@@ -1,3 +1,5 @@
+import { resolve } from "node:path";
+
 import { expect, it } from "vite-plus/test";
 
 import { absolutizeRelativeImports, prepareEntrySource } from "./prepare-declaration.ts";
@@ -131,12 +133,14 @@ export declare function sessionAdapterHome(adapter: string, options?: {
 });
 
 it("rewrites relative declaration imports to absolute paths", () => {
+  const from = "/pkg/dist/harness";
   const prepared = absolutizeRelativeImports(
     'import { t as Provider } from "./types-BGDWMU2n.js";\nimport { x } from "../effect-chunk.js";\nimport { y } from "effect/Effect";\n',
-    "/pkg/dist/harness"
+    from
   );
-  expect(prepared).toContain('from "/pkg/dist/harness/types-BGDWMU2n.js"');
-  expect(prepared).toContain('from "/pkg/dist/effect-chunk.js"');
+  // The host's absolute path, separators included: TypeScript resolves either spelling on Windows.
+  expect(prepared).toContain(`from ${JSON.stringify(resolve(from, "./types-BGDWMU2n.js"))}`);
+  expect(prepared).toContain(`from ${JSON.stringify(resolve(from, "../effect-chunk.js"))}`);
   expect(prepared).toContain('from "effect/Effect"');
 });
 

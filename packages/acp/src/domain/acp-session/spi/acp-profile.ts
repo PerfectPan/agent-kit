@@ -15,7 +15,9 @@ export interface AcpProfile {
   readonly args: readonly string[];
   /**
    * The environment variables the agent reads, as exact names or patterns with one `*` (`ANTHROPIC_*`). `agentEnv`
-   * copies the matching ones from an environment the caller chooses; the kit never reads the process environment.
+   * copies the matching ones from an environment the caller chooses; the kit never reads the process environment. On
+   * Windows the started agent still receives the variables libuv requires, copied from the host process by the
+   * platform (`SpawnOptions.env`).
    */
   readonly env: readonly string[];
   readonly systemPrompt: SystemPromptPlacement;
