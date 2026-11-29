@@ -116,6 +116,24 @@ describe("loadLedger", () => {
     }
   );
 
+  it.effect("refuses an external repository's ledger of an unknown version before reading its records", () => {
+    // A repository that leaves the version to the kit hands over what a newer kit wrote: a version this one does not
+    // know, with entries of another shape. Read before its version is judged, such an entry fails as a defect, which
+    // `doctor` cannot report.
+    const newer = {
+      schemaVersion: 4,
+      lineage: "lineage",
+      revision: 1,
+      entries: { k: { target: "C:/x" } },
+      pending: []
+    };
+    return Effect.gen(function* () {
+      expect(yield* Effect.exit(loadLedger(scope))).toEqual(
+        Exit.fail({ _tag: "LedgerVersionUnsupported", schemaVersion: 4, supported: [1, 2, 3] })
+      );
+    }).pipe(Effect.provideService(LedgerRepository, holding(newer)));
+  });
+
   it.effect("refuses an external repository's ledger whose records fall together under one locator", () => {
     const hook = { kind: "file", path: String.raw`C:\me\.claude\hooks\demo` } as const;
     const entry = hookEntry(hook.path);

@@ -2,13 +2,16 @@ import { builtinInstallAdapters as testInstall } from "./support/providers.js";
 import { builtinHookDialects as testHooks } from "./support/providers.js";
 import { afterEach, describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 
+import { LedgerRepository } from "../src/application/ports.js";
 import { applyInstall } from "../src/application/use-cases/apply-install.js";
 import { doctor } from "../src/application/use-cases/doctor.js";
 import { inventory } from "../src/application/use-cases/inventory.js";
 import { planInstall } from "../src/application/use-cases/plan-install.js";
 import { verify } from "../src/application/use-cases/verify.js";
 import { locatorKey } from "../src/domain/install-plan/value-objects/artifact-locator.js";
+import type { LedgerSnapshot } from "../src/domain/ledger/aggregates/ledger.js";
 import { demoBundle, SHIM } from "./support/bundles.js";
 import { removeTestHomes, testHome } from "./support/home.js";
 
@@ -456,6 +459,34 @@ describe("doctor", () => {
       expect(ledger?.message).toContain("delete the other from the ledger file");
       expect(ledger?.message).toContain(`(key ${locatorKey(forward)})`);
     }).pipe(Effect.provide(home.layer()));
+  });
+
+  it.effect("reports a ledger of an unknown version that a repository hands over unread, instead of failing", () => {
+    // A repository that leaves the version to the kit hands over what a newer kit wrote: entries of another shape.
+    // Read before its version is judged, such a record ends the use case as a defect, which nothing reports.
+    const home = testHome();
+    const newer = {
+      schemaVersion: 4,
+      lineage: "lineage",
+      revision: 1,
+      entries: { k: { target: "C:/x" } },
+      pending: []
+    };
+    const unread = Layer.succeed(LedgerRepository, {
+      // A repository that does not honor the port's declared return type.
+      load: () => Effect.succeed(newer as unknown as LedgerSnapshot),
+      save: () => Effect.die("unexpected save"),
+      putPreImage: () => Effect.die("unexpected putPreImage"),
+      getPreImage: () => Effect.die("unexpected getPreImage")
+    });
+    return Effect.gen(function* () {
+      const checks = yield* doctor({ agents: ["grok"], providers: { install: testInstall, hooks: testHooks } });
+      expect(checks.find((check) => check.name === "ledger")).toEqual({
+        name: "ledger",
+        status: "error",
+        message: "the ledger cannot be used: schema version 4 is not supported; this kit reads 1, 2, 3"
+      });
+    }).pipe(Effect.provide(Layer.merge(home.layer(), unread)));
   });
 
   it.effect(

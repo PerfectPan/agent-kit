@@ -5,6 +5,7 @@ import { isPlainObject } from "es-toolkit";
 
 import { type InvalidLedger } from "../../domain/ledger/errors/invalid-ledger.js";
 import {
+  checkLedgerVersion,
   Ledger,
   type LedgerRecovery,
   type LedgerTransition,
@@ -59,8 +60,18 @@ export function loadLedger(
       return { ledger: yield* fromResult(Ledger.create(lineage ?? crypto.randomUUID())), stored: false };
     }
     // An external repository implementation can return invalid containers despite the port's declared type.
-    if (!isPlainObject(snapshot) || !isPlainObject(snapshot.entries) || !Array.isArray(snapshot.pending)) {
-      return yield* Effect.fail({ _tag: "InvalidLedger", reason: "entries or pending are missing" } as const);
+    const invalid: InvalidLedger = { _tag: "InvalidLedger", reason: "entries or pending are missing" };
+    if (!isPlainObject(snapshot)) {
+      return yield* Effect.fail(invalid);
+    }
+    // By its version before anything else reads it: a ledger a newer kit wrote may hold records of a shape this one
+    // does not know, and reading them would end as a defect rather than as the refusal `doctor` reports.
+    const version = checkLedgerVersion(snapshot);
+    if (!version.ok) {
+      return yield* Effect.fail(version.error);
+    }
+    if (!isPlainObject(snapshot.entries) || !Array.isArray(snapshot.pending)) {
+      return yield* Effect.fail(invalid);
     }
     // Whatever repository held it, the ledger is read in the spelling the kit compares paths by, so that every
     // repository yields the one the file repository would; a record that cannot be settled is refused here.
