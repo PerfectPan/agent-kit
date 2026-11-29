@@ -36,10 +36,13 @@ jobs:
           check: release-plan
       - run: pnpm run check
 
-  # Session reading on Windows, where `\` is a path separator: the sessions context, every provider, the conformance
-  # suites and the shell's path and detection cases. The aggregate gate stays on Linux; the other packages' Windows
-  # failures (process locks, hook installation, the architecture tooling) are tracked on their own.
-  # --no-bail and --no-sort report every package, including the dependents of one that failed.
+  # The tests of every workspace package on Windows, where `\` is a path separator and there are no POSIX signals,
+  # file modes or process identity. The aggregate gate stays on Linux.
+  # - @rivus/agent-kit-collab is excluded: its README documents that it does not support win32, which has no process
+  #   identity for its locks.
+  # - @rivus/agent-kit-harness is excluded until its Windows failures are fixed, in the other PR of #351.
+  # Excluding by name keeps a new package on the job by default. --no-bail and --no-sort report every package,
+  # including the dependents of one that failed.
   windows:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: windows
@@ -56,6 +59,4 @@ jobs:
       - run: pnpm --filter @rivus/agent-kit... run build
       - run: >-
           pnpm -r --no-bail --no-sort
-          --filter @rivus/agent-kit-sessions --filter @rivus/agent-kit-catalog --filter @rivus/agent-kit-testing
-          --filter './packages/providers/*' test
-      - run: pnpm --filter @rivus/agent-kit exec vp test run test/windows-paths.test.ts test/session-detection.test.ts
+          --filter '!@rivus/agent-kit-collab' --filter '!@rivus/agent-kit-harness' test
