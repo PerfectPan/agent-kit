@@ -162,14 +162,22 @@ describe("readStoredLedger", () => {
     }
   });
 
-  it("refuses two entries under one locator, naming the key and what to do", () => {
+  it("refuses two entries under one locator, naming the keys both were stored under and what to do", () => {
     const result = readStoredLedger({
       ...empty,
       entries: { [locatorKey(hook)]: entry, [locatorKey(readHook)]: { ...entry, locator: readHook } }
     });
-    expect(result.ok).toBe(false);
-    expect(result).toMatchObject({ error: { _tag: "InvalidLedger", key: locatorKey(readHook) } });
-    expect(result.ok ? undefined : result.error.reason).toContain("delete the other from the ledger file");
+    // One key per spelling, as the ledger holds them, and a remedy that names no file: the repository may have none.
+    expect(result).toStrictEqual({
+      ok: false,
+      error: {
+        _tag: "InvalidLedger",
+        reason:
+          "two entries name one locator once read with forward separators, as an earlier version stored it under both " +
+          `spellings, under the keys ${locatorKey(hook)} and ${locatorKey(readHook)}: keep the entry that describes ` +
+          "what is installed and delete the other from the ledger"
+      }
+    });
   });
 
   it("refuses two directory claims that fall together under one key while naming different paths", () => {

@@ -455,9 +455,13 @@ describe("doctor", () => {
       const checks = yield* doctor({ agents: ["grok"], providers: { install: testInstall, hooks: testHooks } });
       const ledger = checks.find((check) => check.name === "ledger");
       expect(ledger).toMatchObject({ name: "ledger", status: "error" });
-      expect(ledger?.message).toMatch(/^the ledger cannot be used: two entries name one locator/);
-      expect(ledger?.message).toContain("delete the other from the ledger file");
-      expect(ledger?.message).toContain(`(key ${locatorKey(forward)})`);
+      // Both records are named as the file keys them, one per spelling, with the remedy; the file repository names
+      // no file, as the message is the same for a repository that has none.
+      expect(ledger?.message).toBe(
+        "the ledger cannot be used: two entries name one locator once read with forward separators, as an earlier " +
+          `version stored it under both spellings, under the keys ${locatorKey(hook)} and ${locatorKey(forward)}: ` +
+          "keep the entry that describes what is installed and delete the other from the ledger"
+      );
     }).pipe(Effect.provide(home.layer()));
   });
 

@@ -15,7 +15,7 @@ const readLocator = (locator: ArtifactLocatorSnapshot): ArtifactLocatorSnapshot 
 };
 
 /**
- * The key a record is stored under once its locator is read: its own when the file keyed it by its locator, and as
+ * The key a record is stored under once its locator is read: its own when the ledger keyed it by its locator, and as
  * it was otherwise, for the domain to refuse.
  */
 const readKey = (storedKey: string, before: ArtifactLocatorSnapshot, after: ArtifactLocatorSnapshot): string =>
@@ -31,28 +31,30 @@ const readKey = (storedKey: string, before: ArtifactLocatorSnapshot, after: Arti
  * Records that fall together under one key once read are settled as one spelling would have settled them. Directory
  * claims merge, their owners united and the higher revision kept, which is what `updateDirectories` records for a
  * claim that gains an owner. A kept record keeps the latest `keptAt`, as a later keep replaces an earlier one. Two
- * entries are refused, since nothing says which of the two records is true, and so are two claims of one key that
- * name different paths. A record the file keyed by something other than its locator keeps that key for the domain to
- * refuse.
+ * entries are refused, since nothing says which of the two records is true; the refusal names the keys both were
+ * stored under, whichever repository holds the ledger. So are two claims of one key that name different paths. A
+ * record the ledger keyed by something other than its locator keeps that key for the domain to refuse.
  */
 export function readStoredLedger(stored: LedgerSnapshot): Result<LedgerSnapshot, InvalidLedger> {
   // Maps while reading, and `Object.fromEntries` at the end: a record stored under a key such as `constructor` or
   // `__proto__` is kept under it as an own property, neither read off the prototype nor made the map's prototype, so
-  // that it reaches the domain, which refuses a key that is not its record's locator.
-  const entries = new Map<string, LedgerEntrySnapshot>();
+  // that it reaches the domain, which refuses a key that is not its record's locator. An entry keeps the key it was
+  // stored under beside it, since a collision has to name both keys.
+  const entries = new Map<string, { readonly storedKey: string; readonly entry: LedgerEntrySnapshot }>();
   for (const [key, entry] of Object.entries(stored.entries)) {
     const read = { ...entry, locator: readLocator(entry.locator) };
     const at = readKey(key, entry.locator, read.locator);
-    if (entries.has(at)) {
+    const earlier = entries.get(at);
+    if (earlier !== undefined) {
       return err({
         _tag: "InvalidLedger",
         reason:
           "two entries name one locator once read with forward separators, as an earlier version stored it under both " +
-          "spellings: keep the entry that describes what is installed and delete the other from the ledger file",
-        key: at
+          `spellings, under the keys ${earlier.storedKey} and ${key}: keep the entry that describes what is installed ` +
+          "and delete the other from the ledger"
       });
     }
-    entries.set(at, read);
+    entries.set(at, { storedKey: key, entry: read });
   }
   const kept = new Map<string, KeptArtifactSnapshot>();
   for (const [key, record] of Object.entries(stored.kept ?? {})) {
@@ -84,7 +86,7 @@ export function readStoredLedger(stored: LedgerSnapshot): Result<LedgerSnapshot,
   return ok(
     definedFields({
       ...stored,
-      entries: Object.fromEntries(entries),
+      entries: Object.fromEntries([...entries].map(([at, { entry }]) => [at, entry])),
       pending: stored.pending.map((op) => ({ ...op, locator: readLocator(op.locator) })),
       kept: stored.kept === undefined ? undefined : Object.fromEntries(kept),
       directories: stored.directories === undefined ? undefined : Object.fromEntries(directories)

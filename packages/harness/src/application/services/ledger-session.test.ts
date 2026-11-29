@@ -146,11 +146,14 @@ describe("loadLedger", () => {
       pending: []
     };
     return Effect.gen(function* () {
-      expect(yield* Effect.exit(loadLedger(scope))).toEqual(
+      // Both keys as the ledger holds them, and a remedy that names no file: the repository may have none.
+      expect(yield* Effect.exit(loadLedger(scope))).toStrictEqual(
         Exit.fail({
           _tag: "InvalidLedger",
-          reason: expect.stringContaining("delete the other from the ledger file"),
-          key: locatorKey(forward)
+          reason:
+            "two entries name one locator once read with forward separators, as an earlier version stored it under both " +
+            `spellings, under the keys ${locatorKey(hook)} and ${locatorKey(forward)}: keep the entry that describes ` +
+            "what is installed and delete the other from the ledger"
         })
       );
     }).pipe(Effect.provideService(LedgerRepository, holding(stored)));
