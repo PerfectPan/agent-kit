@@ -201,4 +201,29 @@ describe("readStoredLedger", () => {
       error: { _tag: "InvalidLedger", reason: "entry is not keyed by its locator", key: "another-key" }
     });
   });
+
+  it.each([
+    ["an entry", "entries", { entries: { ["__proto__"]: entry } }, "__proto__"],
+    [
+      "a kept record",
+      "kept",
+      { kept: { constructor: { locator: hook, owner: "other-app", keptAt: KEPT_AT } } },
+      "constructor"
+    ],
+    [
+      "a directory claim",
+      "directories",
+      { directories: { toString: { path: SKILL, owners: ["demo-app"], entryRevision: 1 } } },
+      "toString"
+    ]
+  ] as const)(
+    "keeps %s stored under the name of an Object.prototype member as its own record, for the domain to refuse",
+    (_, map, records, key) => {
+      // A plain lookup would read `constructor` off the prototype and take the record for one read earlier; an
+      // assignment under `__proto__` would set a map's prototype instead of adding the record.
+      const readOnce = read({ ...empty, ...records });
+      expect(Object.keys(readOnce[map] ?? {})).toEqual([key]);
+      expect(Ledger.restore(readOnce)).toMatchObject({ ok: false, error: { _tag: "InvalidLedger" } });
+    }
+  );
 });

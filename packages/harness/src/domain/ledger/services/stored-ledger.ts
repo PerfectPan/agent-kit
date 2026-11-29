@@ -36,11 +36,14 @@ const readKey = (storedKey: string, before: ArtifactLocatorSnapshot, after: Arti
  * refuse.
  */
 export function readStoredLedger(stored: LedgerSnapshot): Result<LedgerSnapshot, InvalidLedger> {
-  const entries: Record<string, LedgerEntrySnapshot> = {};
+  // Maps while reading, and `Object.fromEntries` at the end: a record stored under a key such as `constructor` or
+  // `__proto__` is kept under it as an own property, neither read off the prototype nor made the map's prototype, so
+  // that it reaches the domain, which refuses a key that is not its record's locator.
+  const entries = new Map<string, LedgerEntrySnapshot>();
   for (const [key, entry] of Object.entries(stored.entries)) {
     const read = { ...entry, locator: readLocator(entry.locator) };
     const at = readKey(key, entry.locator, read.locator);
-    if (Object.hasOwn(entries, at)) {
+    if (entries.has(at)) {
       return err({
         _tag: "InvalidLedger",
         reason:
@@ -49,42 +52,42 @@ export function readStoredLedger(stored: LedgerSnapshot): Result<LedgerSnapshot,
         key: at
       });
     }
-    entries[at] = read;
+    entries.set(at, read);
   }
-  const kept: Record<string, KeptArtifactSnapshot> = {};
+  const kept = new Map<string, KeptArtifactSnapshot>();
   for (const [key, record] of Object.entries(stored.kept ?? {})) {
     const read = { ...record, locator: readLocator(record.locator) };
     const at = readKey(key, record.locator, read.locator);
-    const earlier = kept[at];
+    const earlier = kept.get(at);
     if (earlier === undefined || Date.parse(earlier.keptAt) < Date.parse(read.keptAt)) {
-      kept[at] = read;
+      kept.set(at, read);
     }
   }
-  const directories: Record<string, DirClaimSnapshot> = {};
+  const directories = new Map<string, DirClaimSnapshot>();
   for (const [key, claim] of Object.entries(stored.directories ?? {})) {
     const path = forwardSeparators(claim.path);
     const at = key === claim.path ? path : key;
-    const existing = directories[at];
+    const existing = directories.get(at);
     if (existing === undefined) {
-      directories[at] = path === claim.path ? claim : { ...claim, path };
+      directories.set(at, path === claim.path ? claim : { ...claim, path });
       continue;
     }
     if (existing.path !== path) {
       return err({ _tag: "InvalidLedger", reason: "two directory claims under one key name different paths", key: at });
     }
-    directories[at] = {
+    directories.set(at, {
       path,
       owners: [...new Set([...existing.owners, ...claim.owners])].toSorted(),
       entryRevision: Math.max(existing.entryRevision, claim.entryRevision)
-    };
+    });
   }
   return ok(
     definedFields({
       ...stored,
-      entries,
+      entries: Object.fromEntries(entries),
       pending: stored.pending.map((op) => ({ ...op, locator: readLocator(op.locator) })),
-      kept: stored.kept === undefined ? undefined : kept,
-      directories: stored.directories === undefined ? undefined : directories
+      kept: stored.kept === undefined ? undefined : Object.fromEntries(kept),
+      directories: stored.directories === undefined ? undefined : Object.fromEntries(directories)
     })
   );
 }
