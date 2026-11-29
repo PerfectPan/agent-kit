@@ -34,7 +34,7 @@ for await (const item of listSessions(platform, { agents: ["claude-code", "codex
 
 ## 列出与读取
 
-`listSessions` 只读取每个文件的头和尾。根目录缺失时产出 `{ ref, error }`，`error` 为 `RootMissing`；根目录读不了时同样产出，`error` 为 `ReadFailed`，`path` 是根目录本身；根下面的文件或目录读不了时也是 `ReadFailed`。然后继续下一项。能进入但不能列出的根目录，对靠列目录找会话的 adapter 来说就是读不了的；改为读取根目录下已知路径数据库的 adapter，对这种根目录照常列出会话。在 `listSessions({ agents })` 中指定没有会话适配器的 Agent，会抛出 `code: "capability-unsupported"` 的 `AgentKitError`。
+`listSessions` 只读取每个文件的头和尾。根目录缺失时产出 `{ ref, error }`，`error` 为 `RootMissing`；根目录 stat 不了或列不出时同样产出，`error` 为 `ReadFailed`，`path` 是根目录本身；根下面的文件或目录读不了时也是 `ReadFailed`。然后继续下一项。能进入但不能列出的根目录，对靠列目录找会话的 adapter 来说就是读不了的；改为读取根目录下已知路径数据库的 adapter，对这种根目录照常列出会话。能列出但不能进入的根目录正好相反：靠列目录的 adapter 对每个进不去的子项各报一个 `ReadFailed`，读根目录下已知路径数据库的 adapter 报根目录自己的 `ReadFailed`。在 `listSessions({ agents })` 中指定没有会话适配器的 Agent，会抛出 `code: "capability-unsupported"` 的 `AgentKitError`。
 
 `loadTranscript` 读取一个会话的每个文件，返回有序的 `events`、子 Agent lane（`agents`），以及跳过的记录。返回的是完整会话。没有跟随文件实时更新的 API。压缩只有在整个会话读完之后，才用 `shadowedBy` 标出被替换的事件。
 

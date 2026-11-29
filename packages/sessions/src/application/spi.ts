@@ -67,11 +67,12 @@ export interface SessionAdapter {
   roots(home: AgentHome): string[];
   /**
    * Lists the sessions under `root`, reading at most 64 KB from each end of each file. A root that is not there
-   * yields one `RootMissing` item for the root, and an unreadable root — one that cannot be stat'ed, entered or
-   * listed — one `ReadFailed` item whose `path` is the root itself, so a caller reports the root and not a file
-   * under it. An adapter that reads known paths below the root instead of listing it, such as its database, still
-   * lists the sessions of a root it can enter but not list. A file below the root that cannot be read, the database
-   * included, yields a `ReadFailed` item naming the file, and the listing goes on. An abort rejects with
+   * yields one `RootMissing` item for the root, and a root that cannot be stat'ed or listed yields one `ReadFailed`
+   * item whose `path` is the root itself. A root that can be listed but not entered is reported by an adapter that
+   * lists directories, as most do, through one `ReadFailed` item for each entry it cannot enter, and by an adapter
+   * that reads known paths below the root instead, such as its database, as the root's own `ReadFailed`; the latter
+   * still lists the sessions of a root it can enter but not list. A file below the root that cannot be read, the
+   * database included, yields a `ReadFailed` item naming the file, and the listing goes on. An abort rejects with
    * `signal.reason`.
    */
   discover(

@@ -1,5 +1,5 @@
 import { mkdirSync } from "node:fs";
-import { copyFile, mkdtemp, rm } from "node:fs/promises";
+import { chmod, copyFile, mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 // The kit joins with `/`, also onto a Windows temp root, so expected paths are joined the same way.
 import { posix } from "node:path";
@@ -364,6 +364,42 @@ describe("zcode adapter", () => {
       }
     ]);
   });
+
+  // Windows cannot make a directory unreadable with chmod, and root bypasses permission checks.
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "names the database, not the root, when cli is a symlink to a directory that cannot be entered",
+    async () => {
+      const root = await mkdtemp(posix.join(tmpdir(), "agent-kit-zcode-link-"));
+      const locked = await mkdtemp(posix.join(tmpdir(), "agent-kit-zcode-locked-"));
+      const linkDb = posix.join(root, "cli", "db", "db.sqlite");
+      try {
+        // The real layout behind the link, under a directory the user cannot enter; the root itself is enterable.
+        mkdirSync(posix.join(locked, "cli", "db"), { recursive: true });
+        await copyFile(dbPath, posix.join(locked, "cli", "db", "db.sqlite"));
+        await symlink(posix.join(locked, "cli"), posix.join(root, "cli"), "dir");
+        await chmod(locked, 0o000);
+        const items = [];
+        for await (const item of zcodeSessionAdapter.discover(createNodePlatform({ home: root }), root)) {
+          items.push(item);
+        }
+        expect(items).toEqual([
+          {
+            ref: { agent: "zcode", path: linkDb },
+            error: {
+              _tag: "ReadFailed",
+              path: linkDb,
+              message: `EACCES: permission denied, stat '${linkDb}'`,
+              cause: expect.any(Error)
+            }
+          }
+        ]);
+      } finally {
+        await chmod(locked, 0o700).catch(() => undefined);
+        await rm(locked, { recursive: true, force: true });
+        await rm(root, { recursive: true, force: true });
+      }
+    }
+  );
 
   it("keeps a manual fork visible and excludes its copied requests from the parent", async () => {
     const ids = [];

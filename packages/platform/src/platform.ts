@@ -37,7 +37,12 @@ export interface ByteRange {
 }
 
 export interface PlatformFs {
-  /** Does not follow a symlink at `path` unless `followSymlinks` is set (lstat semantics). */
+  /**
+   * Does not follow a symlink at `path` unless `followSymlinks` is set (lstat semantics). Resolves to `undefined`
+   * when nothing is at `path`, a dangling symlink followed included, instead of rejecting with `ENOENT`: a session
+   * adapter tells a missing root (`RootMissing`) by it, and a platform that rejects there reports every root the
+   * user does not have as unreadable (`ReadFailed`).
+   */
   stat(path: string, options?: { readonly followSymlinks?: boolean }): Promise<FileStat | undefined>;
   /** Resolves to `undefined` when the target does not exist; path checks then resolve the nearest existing parent. */
   realpath(path: string): Promise<string | undefined>;

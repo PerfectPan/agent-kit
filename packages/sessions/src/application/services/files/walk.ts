@@ -70,13 +70,14 @@ export async function walkFiles(
  * the errno codes `catchIoFailure` knows (`EINVAL`, `ENOTSUP` or an unknown code on Windows included), so that one
  * adapter's odd file system error does not reject the whole `listSessions` and end the listing of the agents after
  * it; a host fixing the root is told the right path either way. Only an abort still rejects, with `signal.reason`.
- * Reads below the root keep the strict distinction of `catchIoFailure`, where an error that is not a file system
- * error is a defect and rejects; the one exception is the probe of the first path below the root that
- * `fileBelowRootFailure` runs through here, whose failure only tells that the root cannot be entered and is not
- * reported.
+ * The reads below the root are not all that forgiving: `listSubdirectory` and `readEdgesResult` go through
+ * `catchIoFailure`, where an error that is not a file system error is a defect and rejects, while `statBelowRoot`
+ * and the walk of `walkFiles` turn any error into a failure item, as the root does. This helper also serves the probe
+ * of the first path below the root that `fileBelowRootFailure` runs through here, whose failure only tells that the
+ * root cannot be entered and is not reported.
  */
 async function rootReadFailed<T>(
-  root: string,
+  path: string,
   signal: AbortSignal | undefined,
   read: () => Promise<T>
 ): Promise<Result<T, ReadFailed>> {
@@ -85,7 +86,7 @@ async function rootReadFailed<T>(
     return ok(await read());
   } catch (error) {
     signal?.throwIfAborted();
-    return err(thrown(root, error));
+    return err(thrown(path, error));
   }
 }
 
@@ -108,7 +109,7 @@ export async function rootFailure(
 
 /**
  * The entries of `root` for a `discover` that reads the directory tree itself, as `walkFiles` serves one that walks
- * it: a missing or unreadable root is the failure of the root instead of its entries.
+ * it: a missing root, or one that cannot be stat'ed or listed, is the failure of the root instead of its entries.
  */
 async function listRoot(
   platform: SessionPlatform,
@@ -154,8 +155,9 @@ export async function* discoverDirectories(
 /**
  * The entries of a directory below the root that `discover` listed a moment ago: none when it is gone (`ENOENT`),
  * since a directory removed since is not a failure, and `err` with the failure of `dir` when it cannot be listed. An
- * abort rejects, and an error that is not a file system error rejects as a defect, as for every read below the
- * root (`rootReadFailed` says why the root differs).
+ * abort rejects, and an error that is not a file system error rejects as a defect: this and `readEdgesResult` are
+ * the reads below the root that keep `catchIoFailure`'s distinction, which the walk's own reads do not
+ * (`rootReadFailed` says why the root differs).
  */
 export async function listSubdirectory(
   platform: SessionPlatform,
@@ -188,11 +190,13 @@ function firstBelow(root: string, path: string): string {
 /**
  * The failure of a `discover` that reads the file at `path` below `root` instead of listing the root, when the
  * `stat` of that file raised: the root's own when the root is gone or its `stat` raises, since none of its sessions
- * can be listed then, as for an adapter that walks its root; otherwise the file's, as for any file below the root
- * that cannot be read. The root can be entered when the first path below it can be stat'ed — reaching `<root>/cli`
- * takes the root's execute permission alone — so a directory on the way to the file that cannot be entered, such as
- * ZCode's `<root>/cli/db`, is reported as the file's failure and not taken for the root. An abort rejects with
- * `signal.reason`.
+ * can be listed then, as for an adapter that walks its root, or when the first path below the root cannot be stat'ed;
+ * otherwise the file's, as for any file below the root that cannot be read. That probe does not follow a symlink:
+ * stat'ing `<root>/cli` without following it takes the root's execute permission alone, so it fails exactly when the
+ * root cannot be entered, and a directory on the way to the file that cannot be entered, such as ZCode's
+ * `<root>/cli/db`, or one that `cli` links to, is reported as the file's failure and not taken for the root. The
+ * probe is the database itself when it lies directly below the root, as OpenCode's and DimCode's do. An abort
+ * rejects with `signal.reason`.
  */
 async function fileBelowRootFailure(
   platform: SessionPlatform,
@@ -205,14 +209,9 @@ async function fileBelowRootFailure(
   if (missing !== undefined) {
     return missing;
   }
-  const first = firstBelow(root, path);
-  if (first !== path) {
-    const entered = await rootReadFailed(first, signal, () => platform.fs.stat(first, { followSymlinks: true }));
-    if (entered.ok) {
-      return thrown(path, error);
-    }
-  }
-  return thrown(root, error);
+  const probe = firstBelow(root, path);
+  const entered = await rootReadFailed(probe, signal, () => platform.fs.stat(probe, { followSymlinks: false }));
+  return entered.ok ? thrown(path, error) : thrown(root, error);
 }
 
 /**

@@ -1,4 +1,4 @@
-import { chmod, copyFile, mkdtemp, rm } from "node:fs/promises";
+import { chmod, copyFile, mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 // The kit joins with `/`, also onto a Windows temp root, so expected paths are joined the same way.
 import { posix } from "node:path";
@@ -441,6 +441,58 @@ describe("opencode adapter", () => {
         ]);
       } finally {
         await chmod(root, 0o700).catch(() => undefined);
+        await rm(root, { recursive: true, force: true });
+      }
+    }
+  );
+
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "names the database, not the root, when the root can be entered and only the database is out of reach",
+    async () => {
+      const root = await mkdtemp(posix.join(tmpdir(), "agent-kit-opencode-db-"));
+      const locked = await mkdtemp(posix.join(tmpdir(), "agent-kit-opencode-locked-"));
+      const file = posix.join(root, "opencode.db");
+      const discoverOn = async (): Promise<unknown[]> => {
+        const items: unknown[] = [];
+        for await (const item of opencodeSessionAdapter.discover(platform, root)) {
+          items.push(item);
+        }
+        return items;
+      };
+      try {
+        await copyFile(dbPath, file);
+        // The database can be stat'ed but not opened.
+        await chmod(file, 0o000);
+        expect(await discoverOn()).toEqual([
+          {
+            ref: { agent: "opencode", path: file },
+            error: {
+              _tag: "ReadFailed",
+              path: file,
+              message: "unable to open database file",
+              cause: expect.any(Error)
+            }
+          }
+        ]);
+        // One that links into a directory the user cannot enter cannot even be stat'ed, while the link itself
+        // can, so the root is not the one to fix.
+        await rm(file);
+        await symlink(posix.join(locked, "opencode.db"), file);
+        await chmod(locked, 0o000);
+        expect(await discoverOn()).toEqual([
+          {
+            ref: { agent: "opencode", path: file },
+            error: {
+              _tag: "ReadFailed",
+              path: file,
+              message: `EACCES: permission denied, stat '${file}'`,
+              cause: expect.any(Error)
+            }
+          }
+        ]);
+      } finally {
+        await chmod(locked, 0o700).catch(() => undefined);
+        await rm(locked, { recursive: true, force: true });
         await rm(root, { recursive: true, force: true });
       }
     }

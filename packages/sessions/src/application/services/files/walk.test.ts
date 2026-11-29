@@ -310,12 +310,16 @@ describe("statBelowRoot", () => {
   });
   /**
    * A platform whose `stat` is a directory for every path but those `absent`, for which it resolves `undefined`,
-   * and rejects with the `Error` a path of `raises` names.
+   * rejects with the `Error` a path of `raises` names whatever the options, and rejects with the `Error` a path of
+   * `links` names only when the stat follows symlinks, as the stat of a link into a directory that cannot be
+   * entered does.
    */
-  const stated = (options: { absent?: string[]; raises?: Record<string, Error> } = {}): SessionPlatform => ({
+  const stated = (
+    options: { absent?: string[]; raises?: Record<string, Error>; links?: Record<string, Error> } = {}
+  ): SessionPlatform => ({
     fs: {
-      stat: (path) => {
-        const error = options.raises?.[path];
+      stat: (path, statOptions) => {
+        const error = options.raises?.[path] ?? (statOptions?.followSymlinks ? options.links?.[path] : undefined);
         if (error !== undefined) {
           return Promise.reject(error);
         }
@@ -342,18 +346,13 @@ describe("statBelowRoot", () => {
     });
   });
 
-  it("is RootMissing when the root is gone meanwhile, and the root's own failure when the file lies directly below it", async () => {
+  it("is RootMissing when the root is gone meanwhile, and the root's own failure when the database directly below it cannot be stat'ed", async () => {
     expect(await database(stated({ absent: ["/r"], raises: { [nested]: denied } }))).toEqual({
       ok: false,
       error: failed("/r", { _tag: "RootMissing", path: "/r" })
     });
-    // Nothing to probe between the root and the file: the root's state is not guessed at.
+    // OpenCode's database is its own probe: a root whose entry cannot be stat'ed cannot be entered.
     expect(await database(stated({ raises: { "/r/opencode.db": denied } }), "/r/opencode.db")).toEqual({
-      ok: false,
-      error: failed("/r", rootFailureOf(denied))
-    });
-    // Nor for a path that is not below the root at all.
-    expect(await database(stated({ raises: { "/elsewhere/db.sqlite": denied } }), "/elsewhere/db.sqlite")).toEqual({
       ok: false,
       error: failed("/r", rootFailureOf(denied))
     });
@@ -383,6 +382,28 @@ describe("statBelowRoot", () => {
         error: failed(file, { _tag: "ReadFailed", path: file, message: error.message, cause: error })
       });
     }
+  });
+
+  it("names the file, not the root, when only following a symlink below the root fails", async () => {
+    // `cli` links to a directory that cannot be entered: following it fails, while stat'ing `cli` itself, which
+    // is all entering the root takes, succeeds, so the root is not the one to fix.
+    expect(
+      await database(stated({ raises: { [nested]: denied }, links: { "/r/cli": fsError("EACCES", "stat", "/r/cli") } }))
+    ).toEqual({
+      ok: false,
+      error: failed(nested, { _tag: "ReadFailed", path: nested, message: denied.message, cause: denied })
+    });
+    // The same for a database directly below the root that links to a file out of reach.
+    const loop = fsError("ELOOP", "stat", "/r/opencode.db");
+    expect(await database(stated({ links: { "/r/opencode.db": loop } }), "/r/opencode.db")).toEqual({
+      ok: false,
+      error: failed("/r/opencode.db", {
+        _tag: "ReadFailed",
+        path: "/r/opencode.db",
+        message: loop.message,
+        cause: loop
+      })
+    });
   });
 
   it("is the root's own failure when the root itself cannot be stat'ed, without probing below it", async () => {
