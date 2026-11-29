@@ -51,9 +51,12 @@ export interface PlatformFs {
   /**
    * Writes a temp file next to `path` and renames it over `path`. Without `mode`, an existing file keeps its mode.
    * A symlink at `path` is replaced by a regular file, not written through, so callers `realpath` first. `mode` is
-   * POSIX permission bits. Windows has none: `stat` reports 0o666 for a writable file and 0o444 for a read-only one,
-   * and `chmod` only sets or clears the read-only attribute, so there a mode without write bits makes the file
-   * read-only and nothing else follows from it.
+   * POSIX permission bits. Windows has none: Node's `fs.stat` reports 0o666 for a writable file and 0o444 for a
+   * read-only one, while this port's `stat` carries no mode. There `chmod` looks only at the owner write bit 0o200:
+   * a `mode` without it sets the read-only attribute, and nothing else follows from the bits. That attribute is not
+   * without effect, though: libuv renames with `MoveFileExW(..., MOVEFILE_REPLACE_EXISTING)`, which fails with
+   * `EPERM` over a read-only `path`, where POSIX `rename(2)` replaces a read-only file. A `writeAtomic` on a file a
+   * caller made read-only, an agent configuration for one, therefore fails on Windows only.
    */
   writeAtomic(path: string, data: Uint8Array | string, options?: { readonly mode?: number }): Promise<void>;
   /** Creates an empty file only if `path` does not exist; resolves to `false` when it already exists. */
