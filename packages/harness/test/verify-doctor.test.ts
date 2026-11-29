@@ -8,6 +8,7 @@ import { doctor } from "../src/application/use-cases/doctor.js";
 import { inventory } from "../src/application/use-cases/inventory.js";
 import { planInstall } from "../src/application/use-cases/plan-install.js";
 import { verify } from "../src/application/use-cases/verify.js";
+import { locatorKey } from "../src/domain/install-plan/value-objects/artifact-locator.js";
 import { demoBundle, SHIM } from "./support/bundles.js";
 import { removeTestHomes, testHome } from "./support/home.js";
 
@@ -409,6 +410,50 @@ describe("doctor", () => {
       ["drift", "user-modified"],
       ["lock", "the platform has no SQLite, and no other LedgerLock was provided"]
     ]);
+  });
+
+  it.effect("says why the ledger cannot be used and which record was refused, not the error's tag alone", () => {
+    const home = testHome();
+    const hook = {
+      kind: "json-entry",
+      path: String.raw`C:\me\.claude/settings.json`,
+      pointer: "/hooks/Stop",
+      member: "/opt/demo/bin/demo-hook --agent claude-code",
+      memberIn: "hook-group"
+    } as const;
+    const entry = {
+      locator: hook,
+      owners: ["demo-app"],
+      activeOwner: "demo-app",
+      agents: ["claude-code"],
+      bundleVersion: "1",
+      toolVersion: "0.28.0",
+      contentHash: `sha256:${"a".repeat(64)}`,
+      preImage: { existed: false },
+      appliedAt: "2026-11-01T00:00:00.000Z",
+      entryRevision: 1
+    };
+    const forward = { ...hook, path: "C:/me/.claude/settings.json" };
+    // Two entries for one hook, one spelled as 0.28.0 spelled the path and one as the kit does: nothing says which
+    // record is true, so the ledger is refused, and the user is told which record to look at and what to do.
+    home.write(
+      ".local/state/agent-kit/harness/user/ledger.json",
+      `${JSON.stringify({
+        schemaVersion: 2,
+        lineage: "lineage",
+        revision: 1,
+        entries: { [locatorKey(hook)]: entry, [locatorKey(forward)]: { ...entry, locator: forward } },
+        pending: []
+      })}\n`
+    );
+    return Effect.gen(function* () {
+      const checks = yield* doctor({ agents: ["grok"], providers: { install: testInstall, hooks: testHooks } });
+      const ledger = checks.find((check) => check.name === "ledger");
+      expect(ledger).toMatchObject({ name: "ledger", status: "error" });
+      expect(ledger?.message).toMatch(/^the ledger cannot be used: two entries name one locator/);
+      expect(ledger?.message).toContain("delete the other from the ledger file");
+      expect(ledger?.message).toContain(`(key ${locatorKey(forward)})`);
+    }).pipe(Effect.provide(home.layer()));
   });
 
   it.effect(

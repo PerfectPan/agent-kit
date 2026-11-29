@@ -26,7 +26,7 @@ import {
 import { hookProgram, programCandidates } from "../services/hook-program.js";
 import { expandHookSourcePattern } from "../services/hook-source-pattern.js";
 import { ledgerScope, type ScopeOptions } from "../services/ledger-scope.js";
-import { loadLedger } from "../services/ledger-session.js";
+import { type LedgerReadError, loadLedger } from "../services/ledger-session.js";
 import { observe, registrationLookup } from "../services/observe.js";
 import { type HarnessServices, planSetup, type PlanSetup, requireUserScope } from "./plan-install.js";
 import { resolvePath } from "../services/resolve-path.js";
@@ -62,6 +62,18 @@ const hookCheck = (finding: HookFinding): Check => ({
   message: hookMessage(finding),
   locator: finding.locator
 });
+
+/** What keeps a ledger from being used, from the failure `loadLedger` reported; a refused record names its key. */
+function ledgerMessage(failure: LedgerReadError): string {
+  switch (failure._tag) {
+    case "LedgerRepositoryFailure":
+      return `${failure.reason}: ${failure.message}`;
+    case "LedgerVersionUnsupported":
+      return `schema version ${String(failure.schemaVersion)} is not supported; this kit reads ${failure.supported.join(", ")}`;
+    case "InvalidLedger":
+      return failure.key === undefined ? failure.reason : `${failure.reason} (key ${failure.key})`;
+  }
+}
 
 export interface DoctorOptions extends ScopeOptions {
   /** Only this owner's ledger entries are compared with the disk; every owner's by default. */
@@ -320,7 +332,11 @@ export function doctor(options: DoctorOptions): Effect.Effect<readonly Check[], 
 
     const loaded = yield* Effect.result(loadLedger(scope));
     if (loaded._tag === "Failure") {
-      checks.push({ name: "ledger", status: "error", message: `the ledger cannot be used: ${loaded.failure._tag}` });
+      checks.push({
+        name: "ledger",
+        status: "error",
+        message: `the ledger cannot be used: ${ledgerMessage(loaded.failure)}`
+      });
     } else {
       const { ledger } = loaded.success;
       checks.push({
