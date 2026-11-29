@@ -190,6 +190,49 @@ describe("doctor", () => {
     }
   );
 
+  it.effect("on Windows counts a program without an extension as present under an executable extension", () => {
+    const home = testHome();
+    const present = String.raw`"C:\tools\notify" --x`;
+    const missing = "C:/tools/other --x";
+    home.write(
+      ".gemini/settings.json",
+      `${JSON.stringify(
+        {
+          hooks: {
+            Stop: [
+              { hooks: [{ type: "command", command: present }] },
+              { hooks: [{ type: "command", command: missing }] }
+            ]
+          }
+        },
+        null,
+        2
+      )}\n`
+    );
+    const stat = home.platform.fs.stat.bind(home.platform.fs);
+    // The disk holds `notify.exe` only, as a Windows installation commonly does.
+    const platform = {
+      ...home.platform,
+      os: "win32",
+      fs: {
+        ...home.platform.fs,
+        stat: (path: string, options?: { readonly followSymlinks?: boolean }) =>
+          path === String.raw`C:\tools\notify.exe`
+            ? Promise.resolve({ kind: "file", size: 0, mtimeMs: 0 })
+            : stat(path, options)
+      }
+    } satisfies typeof home.platform;
+    return Effect.gen(function* () {
+      const checks = yield* doctor({
+        agents: ["gemini-cli"],
+        providers: { install: testInstall, hooks: testHooks }
+      });
+      expect(checks.filter((check) => check.name === "stale-path").map((check) => check.message)).toEqual([
+        "C:/tools/other does not exist"
+      ]);
+    }).pipe(Effect.provide(home.layer(platform)));
+  });
+
   it.effect(
     "reads a hook file leniently: a timeout of another type counts as absent, and hooks it cannot read are skipped",
     () => {

@@ -1,6 +1,8 @@
 import type { OperatingSystem } from "@rivus/agent-kit-platform/public";
 import { parse, type ParseEntry } from "shell-quote";
 
+import { fromDriveRoot } from "../../lib/windows-path.js";
+
 /**
  * Marks a `$` lookup inside the word `shell-quote` was reading, including a bare `$`. A file path cannot contain
  * NUL, so the mark cannot be a real program path.
@@ -8,8 +10,8 @@ import { parse, type ParseEntry } from "shell-quote";
 const PARAMETER_LOOKUP = "\u0000";
 
 /** Whether the word is an absolute path from a drive root, which only Windows has. */
-function fromDriveRoot(word: string, os: OperatingSystem): boolean {
-  return os === "win32" && /^[A-Za-z]:[\\/]/.test(word);
+function fromDriveRootOn(word: string, os: OperatingSystem): boolean {
+  return os === "win32" && fromDriveRoot(word);
 }
 
 /**
@@ -23,7 +25,7 @@ function intactDriveWord(word: string, command: string): boolean {
 
 function certainWord(word: string, command: string, os: OperatingSystem): boolean {
   return (
-    (word.startsWith("/") || (fromDriveRoot(word, os) && intactDriveWord(word, command))) &&
+    (word.startsWith("/") || (fromDriveRootOn(word, os) && intactDriveWord(word, command))) &&
     !word.includes(PARAMETER_LOOKUP) &&
     !word.includes("`") &&
     !word.includes("{") &&
@@ -58,4 +60,20 @@ export function hookProgram(command: string, os: OperatingSystem): string | unde
     return undefined;
   }
   return first;
+}
+
+/** The extensions cmd and PowerShell try after the name itself when a command has no extension; Git Bash tries the first. */
+const WINDOWS_EXTENSIONS = [".exe", ".cmd", ".bat", ".com"];
+
+/**
+ * The files, any one of which being there means the absolute `program` exists on `os`: the program itself, and on
+ * Windows, when its last segment has no extension, the same name under each executable extension the shells append
+ * when they look a command up. A name with an extension is never extended; the shells do not extend it either.
+ */
+export function programCandidates(program: string, os: OperatingSystem): readonly string[] {
+  const last = program.slice(Math.max(program.lastIndexOf("/"), program.lastIndexOf("\\")) + 1);
+  if (os !== "win32" || last === "" || last.includes(".")) {
+    return [program];
+  }
+  return [program, ...WINDOWS_EXTENSIONS.map((extension) => `${program}${extension}`)];
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { hookProgram } from "./hook-program.js";
+import { hookProgram, programCandidates } from "./hook-program.js";
 
 /** The root-spelled paths below are absolute on every system but Windows. */
 const programOf = (command: string) => hookProgram(command, "linux");
@@ -97,5 +97,34 @@ describe("hookProgram", () => {
   it.each(["darwin", "linux"] as const)("a drive root is relative on %s", (os) => {
     expect(hookProgram("C:/me/demo/hook --x", os)).toBeUndefined();
     expect(hookProgram(String.raw`"C:\me\demo\hook" --x`, os)).toBeUndefined();
+  });
+});
+
+describe("programCandidates", () => {
+  it("is the program itself, and elsewhere than Windows nothing else", () => {
+    expect(programCandidates("/opt/notify", "linux")).toEqual(["/opt/notify"]);
+    expect(programCandidates("/opt/notify", "darwin")).toEqual(["/opt/notify"]);
+  });
+
+  it.each([String.raw`C:\tools\notify.exe`, "C:/tools/notify.exe"])(
+    "is %s itself on Windows, a name whose last segment has an extension",
+    (program) => {
+      expect(programCandidates(program, "win32")).toEqual([program]);
+    }
+  );
+
+  it.each([
+    String.raw`C:\tools\notify`,
+    "C:/tools/notify",
+    String.raw`C:\tools\v1.2\notify`,
+    String.raw`C:\tools\notify.d\hook`
+  ])("adds the executable extensions to %s on Windows, a name without an extension", (program) => {
+    expect(programCandidates(program, "win32")).toEqual([
+      program,
+      `${program}.exe`,
+      `${program}.cmd`,
+      `${program}.bat`,
+      `${program}.com`
+    ]);
   });
 });
