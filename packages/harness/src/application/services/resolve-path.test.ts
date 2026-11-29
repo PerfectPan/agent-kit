@@ -31,4 +31,36 @@ describe("resolvePath", () => {
     expect(await run("/u/me/agents\\archive/skills/demo-skill")).toBe("/u/me/agents\\archive/skills/demo-skill");
     expect(await run("/u/me/agents /skills/demo-skill")).toBe("/u/me/agents /skills/demo-skill");
   });
+
+  it("answers with forward separators on Windows, where realpath answers with backslashes", async () => {
+    const known = new Map<string, string>([
+      ["C:\\runneradmin\\work", "C:\\runneradmin\\work"],
+      // The native realpath expands an 8.3 short name.
+      ["C:\\RUNNER~1\\Temp\\agent-kit-harness-1", "C:\\runneradmin\\Temp\\agent-kit-harness-1"],
+      [
+        "C:\\runneradmin\\Temp\\agent-kit-harness-1\\.grok\\hooks",
+        "C:\\runneradmin\\Temp\\agent-kit-harness-1\\.grok\\hooks"
+      ]
+    ]);
+    const platform = {
+      os: "win32",
+      fs: {
+        realpath: async (path: string) => known.get(path.replaceAll("/", "\\"))
+      }
+    } as unknown as Platform;
+    const run = (target: string, follow = false) =>
+      Effect.runPromise(resolvePath(target, follow).pipe(Effect.provideService(PlatformService, platform)));
+
+    expect(await run("C:\\runneradmin\\work\\new-agents", true)).toBe("C:/runneradmin/work/new-agents");
+    expect(await run("C:\\runneradmin\\work\\.grok\\hooks\\demo.json")).toBe(
+      "C:/runneradmin/work/.grok/hooks/demo.json"
+    );
+    expect(await run("C:/runneradmin/work/.grok/hooks/demo.json")).toBe("C:/runneradmin/work/.grok/hooks/demo.json");
+    expect(await run("C:\\RUNNER~1\\Temp\\agent-kit-harness-1/.grok/hooks/demo.json")).toBe(
+      "C:/runneradmin/Temp/agent-kit-harness-1/.grok/hooks/demo.json"
+    );
+    expect(await run("C:\\runneradmin\\work\\not-created\\..\\.grok\\hooks\\demo.json")).toBe(
+      "C:/runneradmin/work/.grok/hooks/demo.json"
+    );
+  });
 });
