@@ -406,8 +406,10 @@ For another `env` or `home`, provide `Layer.succeed(PlatformService, createNodeP
 ### Driving an agent over ACP
 
 `connectAgent` starts an agent's ACP program with exactly the environment you pass, completes the handshake and
-returns a connection that belongs to your Scope; closing the Scope closes its sessions and stops the process. A
-session runs one turn at a time, and `prompt` streams the turn: deltas named after AI SDK's stream parts
+returns a connection that belongs to your Scope; closing the Scope closes its sessions and stops the process.
+On Windows the platform still copies the variables libuv requires there, such as `PATH` and `USERPROFILE`, from its
+own process into the agent when the environment you pass lacks them.
+A session runs one turn at a time, and `prompt` streams the turn: deltas named after AI SDK's stream parts
 (`text-delta`, `reasoning-delta`, `tool-input-*`, `tool-output-partial`, `tool-output-available`, `tool-output-error`,
 `finish`) and `event` parts carrying the
 completed `TranscriptEvent`s. The turn opens with the updates that arrived while no turn ran, so a background
@@ -429,7 +431,7 @@ const turn = Effect.scoped(
   Effect.gen(function* () {
     const connection = yield* connectAgent("claude-code", {
       cwd: "/work/project",
-      // Only the variables the agent reads; nothing is inherited.
+      // Only the variables the agent reads; nothing is inherited. On Windows, libuv adds the ones it requires, such as PATH.
       env: agentEnv(profile, process.env),
       onPermission: (request) => Effect.succeed(askTheUser(request))
     });
@@ -450,7 +452,8 @@ default); when it does not end in time, the session's binding is removed and the
 other sessions with `ConnectionClosed` — `unsettledCancel: "session"` closes only that session instead, with
 `session/close` when the agent supports it, and keeps the others running. Stopping the connection's process sends
 SIGTERM first and SIGKILL after `killGraceMs` (2 s by default), which a host that terminates on its own schedule
-sets shorter. `sessionKey` binds a key to the session in
+sets shorter; on Windows the first signal ends the agent at once, so it has no time to save its sessions and the
+processes it started keep running. `sessionKey` binds a key to the session in
 the `SessionBindingStore`
 (`MemorySessionBindingStoreLive` or `FileSessionBindingStoreLive(path)`), so a later connection can
 `loadSession({ sessionKey })`. A session already open on the connection is returned as is; `session.detach()` forgets it locally instead, so the next `loadSession` re-sends `session/load` — with the MCP servers of that call,
