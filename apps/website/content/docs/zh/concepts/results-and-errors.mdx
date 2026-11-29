@@ -9,7 +9,7 @@ description: Result、读失败、Effect 的 _tag，以及抛出的 AgentKitErro
 
 - `loadTranscript` 和 `summarizeSession` 解析为 `Result`：`{ ok: true, value }` 或 `{ ok: false, error }`，其中 `error._tag` 标出失败原因。`loadTranscript` 和 `summarizeSession` 的失败为 `SessionNotFound`、`ReadFailed`、`UnknownFormatGeneration`、`NoAdapterAccepted` 或 `CapabilityUnsupported`。
 - `detectAgents` 解析为 `Installation[]`。探测失败记在该 Agent 的 `problems` 里。
-- `listSessions` 遇到缺失的根（`RootMissing`）或读不了的文件（`ReadFailed`）时，产出 `{ ref, error }`，然后继续下一项。`scanUsage` 同样产出 `{ agent, path, error }`。
+- `listSessions` 遇到缺失的根（`RootMissing`）、读不了的根（`ReadFailed`；什么时候 `path` 是根本身，见 [会话](/docs/connection/sessions)）或根下面读不了的文件、目录（`ReadFailed`）时，产出 `{ ref, error }`，然后继续下一项。`scanUsage` 同样产出 `{ agent, path, error }`。
 - `signal` 中止时，调用以 `signal.reason` 拒绝。
 - `/acp` 用同类 `_tag` 让 Effect 失败。`connectAgent` 产生 `AgentUnavailable` 和 `HandshakeFailed`。打开会话产生 `AuthRequired`、`AcpTimeout`、`AcpRequestFailed`、`ConnectionClosed`、`BindingNotFound`、`LoadUnsupported` 和 `SessionBindingStoreFailure`。回合产生 `TurnInProgress`、`SessionClosed` 和 `CancelUnsettled`。
 

@@ -1,7 +1,10 @@
+import { definedFields, err, ok, type Result } from "@rivus/agent-kit-catalog/public";
 import * as z from "zod/mini";
 
-import { readBytes } from "./read-file.js";
+import type { ReadFailed } from "../../../domain/session/errors/session-read-error.js";
 import type { SessionPlatform } from "../../spi.js";
+import { catchIoFailure } from "./io-failure.js";
+import { readBytes } from "./read-file.js";
 
 /** Listing reads at most this many bytes from each end of a session file. */
 export const EDGE_BYTES: number = 64 * 1024;
@@ -52,6 +55,26 @@ export async function readEdges(
     : await readBytes(platform, path, { start: tailStart, end: info.size }, options);
   const head = new TextDecoder().decode(headBytes);
   return { head, headBytes, tailBytes, tailStart, size: info.size, mtimeMs: info.mtimeMs, whole };
+}
+
+/**
+ * `readEdges` for a `discover` that yields a file it cannot read as a failure item and goes on, as `discoverSessions`
+ * does: `ok` with the edges, or with `undefined` when nothing is at `path` or it is gone since, and `err` with the
+ * `ReadFailed` of `path`. An abort still rejects with `signal.reason`, and an error that is not a file system error
+ * rejects as a defect.
+ */
+export async function readEdgesResult(
+  platform: SessionPlatform,
+  path: string,
+  signal: AbortSignal | undefined
+): Promise<Result<FileEdges | undefined, ReadFailed>> {
+  const outcome = await catchIoFailure(platform, path, signal, (guarded) =>
+    readEdges(guarded, path, definedFields({ signal }))
+  );
+  if (!outcome.ok) {
+    return outcome.error._tag === "SessionNotFound" ? ok(undefined) : err(outcome.error);
+  }
+  return outcome;
 }
 
 /**

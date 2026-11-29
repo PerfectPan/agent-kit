@@ -1,8 +1,14 @@
 /** Interfaces and shared helpers for provider implementations. */
 export { discoverSessions } from "./application/services/discover-sessions.js";
-export { EDGE_BYTES, edgeRecords, readEdges } from "./application/services/files/edges.js";
+export { EDGE_BYTES, edgeRecords, readEdges, readEdgesResult } from "./application/services/files/edges.js";
 export { sessionHead } from "./domain/session/factories/session-head.js";
-export { catchIoFailure, catchSessionRead, guardIo } from "./application/services/files/io-failure.js";
+export {
+  catchIoFailure,
+  catchSessionRead,
+  guardIo,
+  readFailed,
+  thrown
+} from "./application/services/files/io-failure.js";
 export {
   type JsonlRecords,
   readJsonlRecords,
@@ -17,16 +23,21 @@ export {
   readText
 } from "./application/services/files/read-file.js";
 export { type RecordSummary, summarizeRecords } from "./application/services/summarize-records.js";
-export { type WalkSpec, walkFiles } from "./application/services/files/walk.js";
+export {
+  type WalkSpec,
+  discoverDirectories,
+  listSubdirectory,
+  rootFailure,
+  statBelowRoot,
+  walkFiles
+} from "./application/services/files/walk.js";
 export {
   type SqliteDatabase,
   type SqliteSessionLayout,
   type SqliteSessionMessage,
   createSqliteSessionAdapter,
   openDatabase,
-  readFailed,
-  sqliteSource,
-  thrown
+  sqliteSource
 } from "./application/services/session-adapters/sqlite.js";
 export {
   type JsonlUsageLayout,

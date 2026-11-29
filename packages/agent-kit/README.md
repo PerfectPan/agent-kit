@@ -468,8 +468,13 @@ inside the session's directory after links are resolved. `probeAgent` opens one 
   `error._tag` names the failure. `loadTranscript` and `summarizeSession` fail with `SessionNotFound`, `ReadFailed`,
   `UnknownFormatGeneration`, `NoAdapterAccepted` or `CapabilityUnsupported`.
 - `detectAgents` resolves to `Installation[]`; a failed probe is recorded in that agent's `problems`.
-- `listSessions` yields `{ ref, error }` for a missing root (`RootMissing`) or an unreadable file (`ReadFailed`) and
-  goes on with the next one; `scanUsage` yields `{ agent, path, error }` items the same way.
+- `listSessions` yields `{ ref, error }` for a missing root (`RootMissing`), a root that cannot be stat'ed, or can be
+  neither listed nor entered (`ReadFailed`, naming the root itself) or an unreadable file or directory below it
+  (`ReadFailed`) and goes on with the next one; `scanUsage` yields `{ agent, path, error }` items the same way. An
+  adapter that lists directories also reports a root it can enter but not list as the root's `ReadFailed`, and one it
+  can list but not enter through one `ReadFailed` item per entry it cannot enter; an adapter that reads a database at
+  a known path below the root, as OpenCode, ZCode and DimCode do, lists the sessions of a root it can enter but not
+  list as usual and reports one it can list but not enter as the root's own `ReadFailed`.
 - When the `signal` option aborts, the call rejects with `signal.reason`.
 - `/acp` fails Effects with the same kind of `_tag` errors: `AgentUnavailable` and `HandshakeFailed` from
   `connectAgent`; `AuthRequired`, `AcpTimeout`, `AcpRequestFailed`, `ConnectionClosed`, `BindingNotFound`,

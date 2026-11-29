@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import type { SessionPlatform } from "../../spi.js";
-import { EDGE_BYTES, edgeRecords, readEdges } from "./edges.js";
+import { EDGE_BYTES, edgeRecords, readEdges, readEdgesResult } from "./edges.js";
 
 function bytesPlatform(file: Uint8Array, reads: { start: number; end: number }[] = []): SessionPlatform {
   return {
@@ -101,5 +101,65 @@ describe("readEdges cancellation", () => {
     };
     await expect(readEdges(aborting, "session.jsonl", { signal: controller.signal })).rejects.toThrow("stop");
     expect(reads).toEqual([{ start: 0, end: EDGE_BYTES }]);
+  });
+});
+
+describe("readEdgesResult", () => {
+  const file = new TextEncoder().encode('{"n":0}\n');
+  const denied = Object.assign(new Error("EACCES: permission denied, stat 'session.jsonl'"), { code: "EACCES" });
+
+  it("is ok with the edges of a file, and ok with undefined when nothing is at the path", async () => {
+    expect(await readEdgesResult(bytesPlatform(file), "session.jsonl", undefined)).toEqual({
+      ok: true,
+      value: expect.objectContaining({ size: file.length })
+    });
+    const absent: SessionPlatform = { fs: { ...bytesPlatform(file).fs, stat: () => Promise.resolve(undefined) } };
+    expect(await readEdgesResult(absent, "session.jsonl", undefined)).toEqual({ ok: true, value: undefined });
+  });
+
+  it("is err with the ReadFailed of the path when it cannot be read, and rejects with signal.reason once aborted", async () => {
+    const failing: SessionPlatform = { fs: { ...bytesPlatform(file).fs, stat: () => Promise.reject(denied) } };
+    expect(await readEdgesResult(failing, "session.jsonl", undefined)).toEqual({
+      ok: false,
+      error: {
+        _tag: "ReadFailed",
+        path: "session.jsonl",
+        message: "EACCES: permission denied, stat 'session.jsonl'",
+        cause: denied
+      }
+    });
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    const aborting: SessionPlatform = {
+      fs: {
+        ...bytesPlatform(file).fs,
+        stat: () => {
+          controller.abort(reason);
+          return Promise.reject(denied);
+        }
+      }
+    };
+    await expect(readEdgesResult(aborting, "session.jsonl", controller.signal)).rejects.toBe(reason);
+  });
+
+  it("is ok with undefined for a file gone since, and rejects for an error that is not one of the file system", async () => {
+    const gone: SessionPlatform = {
+      fs: {
+        ...bytesPlatform(file).fs,
+        read: () => {
+          throw Object.assign(new Error("ENOENT: no such file, open 'session.jsonl'"), { code: "ENOENT" });
+        }
+      }
+    };
+    expect(await readEdgesResult(gone, "session.jsonl", undefined)).toEqual({ ok: true, value: undefined });
+    const defect: SessionPlatform = {
+      fs: {
+        ...bytesPlatform(file).fs,
+        read: () => {
+          throw new TypeError("not a buffer");
+        }
+      }
+    };
+    await expect(readEdgesResult(defect, "session.jsonl", undefined)).rejects.toThrow("not a buffer");
   });
 });

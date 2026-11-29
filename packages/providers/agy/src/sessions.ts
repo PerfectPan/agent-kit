@@ -3,14 +3,17 @@ import {
   assignSeq,
   catchIoFailure,
   createTranscript,
+  discoverDirectories,
   edgeRecords,
-  readEdges,
+  readEdgesResult,
   readJsonlStream,
   readSessionJsonl,
   sessionHead,
   type JsonlRecords,
   type Lane,
   type SessionAdapter,
+  type SessionHead,
+  type SessionListFailure,
   type SessionPlatform,
   type SessionReadError,
   type TranscriptEvent
@@ -58,6 +61,47 @@ async function readAgyChild(
   return read.ok ? { path, records: read.value } : undefined;
 }
 
+/**
+ * The session of the conversation in `dir`: none for a conversation that is no session of its own, the failure item
+ * of a transcript that cannot be read — listing goes on, as `discoverSessions` does — and the head otherwise.
+ */
+async function* readAgyConversation(
+  platform: SessionPlatform,
+  dir: string,
+  conversation: string,
+  signal: AbortSignal | undefined
+): AsyncGenerator<SessionHead | SessionListFailure, void, undefined> {
+  const fullPath = `${dir}/${AGY_TRANSCRIPT_FULL_REL}`;
+  const compactPath = `${dir}/${AGY_TRANSCRIPT_REL}`;
+  const full = await readEdgesResult(platform, fullPath, signal);
+  if (!full.ok) {
+    yield { ref: { agent: AGY_ID, path: fullPath }, error: full.error };
+    return;
+  }
+  const path = full.value !== undefined ? fullPath : compactPath;
+  let edges = full.value;
+  if (edges === undefined) {
+    const compact = await readEdgesResult(platform, compactPath, signal);
+    if (!compact.ok) {
+      yield { ref: { agent: AGY_ID, path: compactPath }, error: compact.error };
+      return;
+    }
+    edges = compact.value;
+  }
+  if (edges === undefined) {
+    return;
+  }
+  const records = edgeRecords(edges);
+  if (agyIsSpawnedConversation(records[0], conversation)) {
+    return;
+  }
+  const preview = previewAgyRecords(records);
+  yield sessionHead(definedFields({ agent: AGY_ID, path, sessionId: conversation }), preview, {
+    sizeBytes: edges.size,
+    mtimeMs: edges.mtimeMs
+  });
+}
+
 export const agySessionAdapter: SessionAdapter = {
   specificationVersion: "sessions-v1",
   agent: AGY_ID,
@@ -66,37 +110,9 @@ export const agySessionAdapter: SessionAdapter = {
   home: AGY_HOME,
   roots: agyRoots,
   async *discover(platform, root, options = {}) {
-    const { signal } = options;
-    signal?.throwIfAborted();
-    if ((await platform.fs.stat(root, { followSymlinks: true })) === undefined) {
-      yield { ref: { agent: AGY_ID, path: root }, error: { _tag: "RootMissing", path: root } as const };
-      return;
-    }
-    const conversations = await platform.fs.list(root).catch(() => []);
-    signal?.throwIfAborted();
-    for (const entry of conversations) {
-      signal?.throwIfAborted();
-      if (entry.kind !== "dir") {
-        continue;
-      }
-      const fullPath = `${root}/${entry.name}/${AGY_TRANSCRIPT_FULL_REL}`;
-      const compactPath = `${root}/${entry.name}/${AGY_TRANSCRIPT_REL}`;
-      const fullEdges = await readEdges(platform, fullPath, definedFields({ signal }));
-      const path = fullEdges !== undefined ? fullPath : compactPath;
-      const edges = fullEdges ?? (await readEdges(platform, compactPath, definedFields({ signal })));
-      if (edges === undefined) {
-        continue;
-      }
-      const records = edgeRecords(edges);
-      if (agyIsSpawnedConversation(records[0], entry.name)) {
-        continue;
-      }
-      const preview = previewAgyRecords(records);
-      yield sessionHead(definedFields({ agent: AGY_ID, path, sessionId: entry.name }), preview, {
-        sizeBytes: edges.size,
-        mtimeMs: edges.mtimeMs
-      });
-    }
+    yield* discoverDirectories(platform, AGY_ID, root, options, (entry) =>
+      readAgyConversation(platform, `${root}/${entry.name}`, entry.name, options.signal)
+    );
   },
   async detect(platform, ref) {
     const info = await platform.fs.stat(ref.path, { followSymlinks: true });

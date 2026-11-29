@@ -5,6 +5,16 @@ import type { ReadFailed, SessionNotFound } from "../../../domain/session/errors
 import { lenient } from "../../../lib/lenient.js";
 import type { SessionPlatform } from "../../spi.js";
 
+/** A `ReadFailed` with the message and, when given, the cause. */
+export function readFailed(path: string, message: string, cause?: unknown): ReadFailed {
+  return definedFields({ _tag: "ReadFailed" as const, path, message, cause });
+}
+
+/** A `ReadFailed` from a thrown value. */
+export function thrown(path: string, error: unknown): ReadFailed {
+  return readFailed(path, error instanceof Error ? error.message : String(error), error);
+}
+
 /** Errno codes of file system failures a read can meet. Any other error is a defect and is not turned into a value. */
 const FS_ERRNO = new Set([
   "EACCES",

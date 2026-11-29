@@ -65,7 +65,17 @@ export interface SessionAdapter {
   readonly home?: HomeRule;
   /** Directories that hold this agent's sessions, such as `<home>/projects`. */
   roots(home: AgentHome): string[];
-  /** Lists the sessions under `root`, reading at most 64 KB from each end of each file. */
+  /**
+   * Lists the sessions under `root`, reading at most 64 KB from each end of each file. A root that is not there
+   * yields one `RootMissing` item for the root, and a root that cannot be stat'ed, or can be neither listed nor
+   * entered, yields one `ReadFailed` item whose `path` is the root itself. An adapter that lists directories, as
+   * most do, also reports a root it can enter but not list as the root's own `ReadFailed`, and a root it can list
+   * but not enter through one `ReadFailed` item for each entry it cannot enter; an adapter that reads known paths
+   * below the root instead, such as its database, lists the sessions of a root it can enter but not list as usual
+   * and reports a root it can list but not enter as the root's own `ReadFailed`. A file below the root that cannot
+   * be read, the database included, yields a `ReadFailed` item naming the file, and the listing goes on. An abort
+   * rejects with `signal.reason`.
+   */
   discover(
     platform: SessionPlatform,
     root: string,

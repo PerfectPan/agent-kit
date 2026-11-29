@@ -49,7 +49,7 @@ import { loadTranscript } from "@rivus/agent-kit/transcript";
 const platform = createNodePlatform();
 
 for await (const item of listSessions(platform, { agents: ["claude-code", "codex", "grok"] })) {
-  if (!isSessionHead(item)) continue; // an unreadable file, with item.error
+  if (!isSessionHead(item)) continue; // a missing or unreadable root, or an unreadable file, with item.error
   const result = await loadTranscript(platform, item.ref);
   if (!result.ok) continue; // result.error._tag names the failure
   const { events } = result.value;

@@ -4,11 +4,13 @@ import {
   assignSeq,
   catchIoFailure,
   createTranscript,
+  discoverDirectories,
   EDGE_BYTES,
   type JsonlRecords,
   type Lane,
+  listSubdirectory,
   type LoadOptions,
-  readEdges,
+  readEdgesResult,
   edgeRecords,
   readJsonlRecords,
   readProgress,
@@ -16,6 +18,7 @@ import {
   readJsonlStream,
   type SessionAdapter,
   type SessionHead,
+  type SessionListFailure,
   type SessionPlatform,
   type SessionReadError,
   type SessionRef,
@@ -218,6 +221,54 @@ async function loadKimi(
   return ok(createTranscript(KIMI_ID, kimiCapabilities(parsed.session, events), parsed));
 }
 
+/**
+ * The sessions under the work directory `dir`: `sessions/<workDirKey>/<sessionId>/agents/main/wire.jsonl` is the
+ * main lane of one session. The failure item of `dir` when it cannot be listed, and of a session's wire file when it
+ * cannot be read, with listing going on, as `discoverSessions` does; a directory gone since the root listed it lists
+ * nothing.
+ */
+async function* readKimiWorkDirectory(
+  platform: SessionPlatform,
+  workDir: string,
+  signal: AbortSignal | undefined
+): AsyncGenerator<SessionHead | SessionListFailure, void, undefined> {
+  const sessions = await listSubdirectory(platform, workDir, signal);
+  if (!sessions.ok) {
+    yield { ref: { agent: KIMI_ID, path: workDir }, error: sessions.error };
+    return;
+  }
+  for (const session of sessions.value) {
+    signal?.throwIfAborted();
+    if (session.kind !== "dir") {
+      continue;
+    }
+    const sessionDir = `${workDir}/${session.name}`;
+    const wirePath = `${sessionDir}/agents/main/wire.jsonl`;
+    const read = await readEdgesResult(platform, wirePath, signal);
+    if (!read.ok) {
+      yield { ref: { agent: KIMI_ID, path: wirePath }, error: read.error };
+      continue;
+    }
+    const edges = read.value;
+    if (!edges) {
+      continue;
+    }
+    const state = await readState(platform, sessionDir, signal);
+    const preview = previewKimiRecords(edgeRecords(edges), wirePath);
+    yield sessionHead(
+      definedFields({ agent: KIMI_ID, path: wirePath, sessionId: state?.id ?? session.name }),
+      definedFields({
+        ...preview,
+        ...(state?.cwd !== undefined ? { cwd: state.cwd } : {}),
+        ...(state?.createdAt !== undefined && preview.startedAt === undefined ? { startedAt: state.createdAt } : {}),
+        ...(state?.updatedAt !== undefined ? { lastAt: state.updatedAt } : {}),
+        ...(state?.title !== undefined ? { title: state.title } : {})
+      }),
+      { sizeBytes: edges.size, mtimeMs: edges.mtimeMs }
+    );
+  }
+}
+
 export const kimiSessionAdapter: SessionAdapter = {
   specificationVersion: "sessions-v1",
   agent: KIMI_ID,
@@ -226,48 +277,9 @@ export const kimiSessionAdapter: SessionAdapter = {
   home: KIMI_HOME,
   roots: kimiRoots,
   async *discover(platform, root, options = {}) {
-    const { signal } = options;
-    if ((await platform.fs.stat(root, { followSymlinks: true })) === undefined) {
-      yield { ref: { agent: KIMI_ID, path: root }, error: { _tag: "RootMissing", path: root } as const };
-      return;
-    }
-    // `sessions/<workDirKey>/<sessionId>/agents/main/wire.jsonl` is the main lane of one session.
-    const workDirs = await platform.fs.list(root).catch(() => []);
-    for (const work of workDirs) {
-      signal?.throwIfAborted();
-      if (work.kind !== "dir") {
-        continue;
-      }
-      const sessions = await platform.fs.list(`${root}/${work.name}`).catch(() => []);
-      for (const session of sessions) {
-        signal?.throwIfAborted();
-        if (session.kind !== "dir") {
-          continue;
-        }
-        const sessionDir = `${root}/${work.name}/${session.name}`;
-        const wirePath = `${sessionDir}/agents/main/wire.jsonl`;
-        const edges = await readEdges(platform, wirePath, definedFields({ signal }));
-        if (!edges) {
-          continue;
-        }
-        const state = await readState(platform, sessionDir, signal);
-        const preview = previewKimiRecords(edgeRecords(edges), wirePath);
-        const head = sessionHead(
-          definedFields({ agent: KIMI_ID, path: wirePath, sessionId: state?.id ?? session.name }),
-          definedFields({
-            ...preview,
-            ...(state?.cwd !== undefined ? { cwd: state.cwd } : {}),
-            ...(state?.createdAt !== undefined && preview.startedAt === undefined
-              ? { startedAt: state.createdAt }
-              : {}),
-            ...(state?.updatedAt !== undefined ? { lastAt: state.updatedAt } : {}),
-            ...(state?.title !== undefined ? { title: state.title } : {})
-          }),
-          { sizeBytes: edges.size, mtimeMs: edges.mtimeMs }
-        );
-        yield head;
-      }
-    }
+    yield* discoverDirectories(platform, KIMI_ID, root, options, (work) =>
+      readKimiWorkDirectory(platform, `${root}/${work.name}`, options.signal)
+    );
   },
   async detect(platform, ref) {
     const info = await platform.fs.stat(ref.path, { followSymlinks: true });

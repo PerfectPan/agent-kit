@@ -6,7 +6,7 @@ import {
   usageDecoderConformance
 } from "@rivus/agent-kit-testing/public";
 import { homeFromRule } from "@rivus/agent-kit-catalog/spi";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { chmod, copyFile, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 // The kit joins with `/`, also onto a Windows temp root, so expected paths are joined the same way.
 import { posix } from "node:path";
@@ -212,6 +212,7 @@ const sessionRoot = posix.join(work, "dimcode", "v2");
 const sessionChecks = sessionAdapterConformance(dimSessionAdapter, {
   platform: { fs: node.fs, sqlite: node.sqlite },
   root: sessionRoot,
+  listsRoot: false,
   sessions: [
     {
       path: database,
@@ -311,6 +312,40 @@ describe("dim session root and lastActiveAt", () => {
       await rm(isolated, { recursive: true, force: true });
     }
   });
+
+  // Windows cannot make a file unreadable with chmod, and root bypasses permission checks.
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "names the database, not the root, when the root can be entered and the database cannot be opened",
+    async () => {
+      const isolated = await mkdtemp(posix.join(tmpdir(), "agent-kit-dim-unreadable-"));
+      // The real layout: the root is `dimcode/v2` below the home and the database lies directly in it.
+      const root = posix.join(isolated, "dimcode", "v2");
+      const isolatedDbPath = posix.join(root, "dimcode.sqlite");
+      try {
+        await mkdir(root, { recursive: true });
+        await copyFile(database, isolatedDbPath);
+        // The database can be stat'ed but not opened.
+        await chmod(isolatedDbPath, 0o000);
+        const items = [];
+        for await (const item of dimSessionAdapter.discover({ fs: node.fs, sqlite: node.sqlite }, root)) {
+          items.push(item);
+        }
+        expect(items).toEqual([
+          {
+            ref: { agent: "dim", path: isolatedDbPath },
+            error: {
+              _tag: "ReadFailed",
+              path: isolatedDbPath,
+              message: "unable to open database file",
+              cause: expect.any(Error)
+            }
+          }
+        ]);
+      } finally {
+        await rm(isolated, { recursive: true, force: true });
+      }
+    }
+  );
 
   it("deduplicates usage_run_stats durationMs per runId, ignores negative values, and tolerates missing usage_run_stats", async () => {
     const isolated = await mkdtemp(posix.join(tmpdir(), "agent-kit-dim-durations-"));

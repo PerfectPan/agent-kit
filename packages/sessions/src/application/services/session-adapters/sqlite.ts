@@ -5,7 +5,11 @@ import { lenient } from "../../../lib/lenient.js";
 import { joinPath } from "../../../lib/paths.js";
 import { type ReadFailed, type SessionNotFound } from "../../../domain/session/errors/session-read-error.js";
 import { SESSION_TITLE_MAX } from "../../../domain/session/factories/session-head.js";
-import { type SessionHead, type SessionListFailure } from "../../../domain/session/value-objects/session-head.js";
+import {
+  type SessionHead,
+  type SessionListError,
+  type SessionListFailure
+} from "../../../domain/session/value-objects/session-head.js";
 import { type SessionRef } from "../../../domain/session/value-objects/session-ref.js";
 import {
   type SessionPromptsOptions,
@@ -37,6 +41,8 @@ import {
 } from "../../../domain/transcript/value-objects/transcript.js";
 import { type Usage } from "../../../domain/usage/value-objects/usage.js";
 import type { LoadOptions, SessionAdapter, SessionPlatform, SessionReadError } from "../../spi.js";
+import { readFailed, thrown } from "../files/io-failure.js";
+import { statBelowRoot } from "../files/walk.js";
 import { advanceTime, mergeLanes } from "./lane-merge.js";
 import { type Compaction, partOf, rememberCompaction, type SqliteSessionPart } from "./sqlite-parts.js";
 
@@ -191,16 +197,6 @@ interface SessionRows {
 /** An open SQLite database of the platform. */
 export type SqliteDatabase = ReturnType<NonNullable<SessionPlatform["sqlite"]>["open"]>;
 type Database = SqliteDatabase;
-
-/** A `ReadFailed` with the message and, when given, the cause. */
-export function readFailed(path: string, message: string, cause?: unknown): ReadFailed {
-  return definedFields({ _tag: "ReadFailed" as const, path, message, cause });
-}
-
-/** A `ReadFailed` from a thrown value. */
-export function thrown(path: string, error: unknown): ReadFailed {
-  return readFailed(path, error instanceof Error ? error.message : String(error), error);
-}
 
 /** A `SourcePointer` for one SQLite row and column. */
 export function sqliteSource(file: string, table: string, column: string, rowid: number, line: number): SourcePointer {
@@ -841,7 +837,7 @@ function summarize(
 export function createSqliteSessionAdapter(layout: SqliteSessionLayout): SessionAdapter {
   const { agent } = layout;
   const extension = layout.databaseFile.slice(layout.databaseFile.lastIndexOf("."));
-  const failure = (path: string, error: ReadFailed): SessionListFailure => ({ ref: { agent, path }, error });
+  const failure = (path: string, error: SessionListError): SessionListFailure => ({ ref: { agent, path }, error });
 
   /** Opens the ref's database for one session, closing it after `read`. */
   async function withSession<T>(
@@ -880,18 +876,12 @@ export function createSqliteSessionAdapter(layout: SqliteSessionLayout): Session
     roots: (home) => [home.path],
     async *discover(platform, root, options = {}) {
       const path = joinPath(root, layout.databaseFile);
-      let info;
-      try {
-        info = await platform.fs.stat(path, { followSymlinks: true });
-      } catch (error) {
-        options.signal?.throwIfAborted();
-        yield failure(path, readFailed(path, String(error), error));
+      const stated = await statBelowRoot(platform, agent, root, path, options.signal);
+      if (!stated.ok) {
+        yield stated.error;
         return;
       }
-      if (info?.kind !== "file") {
-        yield { ref: { agent, path: root }, error: { _tag: "RootMissing", path: root } };
-        return;
-      }
+      const info = stated.value;
       const database = openDatabase(platform, path);
       if (!database.ok) {
         yield failure(path, database.error);

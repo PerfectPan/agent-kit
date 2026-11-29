@@ -6,6 +6,7 @@ import {
   joinPath,
   openDatabase,
   SESSION_TITLE_MAX,
+  statBelowRoot,
   thrown,
   type Lane,
   type LoadOptions,
@@ -98,21 +99,12 @@ export const dimSessionAdapter: SessionAdapter = {
   async *discover(platform, root, options = {}) {
     const { signal } = options;
     const path = joinPath(root, DIM_DATABASE);
-    let info;
-    try {
-      info = await platform.fs.stat(path, { followSymlinks: true });
-    } catch (error) {
-      signal?.throwIfAborted();
-      yield {
-        ref: { agent: DIM_ID, path },
-        error: thrown(path, error)
-      };
+    const stated = await statBelowRoot(platform, DIM_ID, root, path, signal);
+    if (!stated.ok) {
+      yield stated.error;
       return;
     }
-    if (info?.kind !== "file") {
-      yield { ref: { agent: DIM_ID, path: root }, error: { _tag: "RootMissing", path: root } as const };
-      return;
-    }
+    const info = stated.value;
     const opened = openDatabase(platform, path);
     if (!opened.ok) {
       yield { ref: { agent: DIM_ID, path }, error: opened.error };

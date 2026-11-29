@@ -1,5 +1,5 @@
 import { mkdirSync } from "node:fs";
-import { copyFile, mkdtemp, rm } from "node:fs/promises";
+import { chmod, copyFile, mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 // The kit joins with `/`, also onto a Windows temp root, so expected paths are joined the same way.
 import { posix } from "node:path";
@@ -14,7 +14,11 @@ import {
   sessionRequestUsage,
   type SessionPlatform
 } from "@rivus/agent-kit-sessions/public";
-import { sessionAdapterConformance, type ConformanceSession } from "@rivus/agent-kit-testing/public";
+import {
+  sessionAdapterConformance,
+  type ConformanceSession,
+  unreadableDirectory
+} from "@rivus/agent-kit-testing/public";
 import { zcodeSessionAdapter } from "../src/sessions.js";
 
 const tempRoot = await mkdtemp(posix.join(tmpdir(), "agent-kit-zcode-"));
@@ -310,7 +314,8 @@ describe("zcode conformance (sqlite)", () => {
   const checks = sessionAdapterConformance(zcodeSessionAdapter, {
     platform,
     root: tempRoot,
-    sessions
+    sessions,
+    listsRoot: false
   });
   for (const { name, run } of checks) {
     it(`${name}`, async () => {
@@ -321,6 +326,80 @@ describe("zcode conformance (sqlite)", () => {
 
 describe("zcode adapter", () => {
   const platform = createNodePlatform({ home: tempRoot });
+
+  it("names the root only when the root itself cannot be entered, and the database when only a directory on the way to it cannot", async () => {
+    // The failures are injected, since Windows cannot make a directory unreadable with chmod.
+    const discoverOn = async (on: SessionPlatform): Promise<unknown[]> => {
+      const items: unknown[] = [];
+      for await (const item of zcodeSessionAdapter.discover(on, tempRoot)) {
+        items.push(item);
+      }
+      return items;
+    };
+    // `<root>/cli/db` is mode 000 and the root can be entered: the host has to fix `cli/db`, not the root.
+    const below = await discoverOn(unreadableDirectory(platform, `${tempRoot}/cli/db`, { list: true, enter: true }));
+    expect(below).toEqual([
+      {
+        ref: { agent: "zcode", path: dbPath },
+        error: {
+          _tag: "ReadFailed",
+          path: dbPath,
+          message: `EACCES: permission denied, stat '${dbPath}'`,
+          cause: expect.any(Error)
+        }
+      }
+    ]);
+    // The root is mode 000: no session of it can be listed, so the failure is the root's, keeping the message
+    // that names what could not be reached.
+    const whole = await discoverOn(unreadableDirectory(platform, tempRoot, { list: true, enter: true }));
+    expect(whole).toEqual([
+      {
+        ref: { agent: "zcode", path: tempRoot },
+        error: {
+          _tag: "ReadFailed",
+          path: tempRoot,
+          message: `EACCES: permission denied, stat '${dbPath}'`,
+          cause: expect.any(Error)
+        }
+      }
+    ]);
+  });
+
+  // Windows cannot make a directory unreadable with chmod, and root bypasses permission checks.
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "names the database, not the root, when cli is a symlink to a directory that cannot be entered",
+    async () => {
+      const root = await mkdtemp(posix.join(tmpdir(), "agent-kit-zcode-link-"));
+      const locked = await mkdtemp(posix.join(tmpdir(), "agent-kit-zcode-locked-"));
+      const linkDb = posix.join(root, "cli", "db", "db.sqlite");
+      try {
+        // The real layout behind the link, under a directory the user cannot enter; the root itself is enterable.
+        mkdirSync(posix.join(locked, "cli", "db"), { recursive: true });
+        await copyFile(dbPath, posix.join(locked, "cli", "db", "db.sqlite"));
+        await symlink(posix.join(locked, "cli"), posix.join(root, "cli"), "dir");
+        await chmod(locked, 0o000);
+        const items = [];
+        for await (const item of zcodeSessionAdapter.discover(createNodePlatform({ home: root }), root)) {
+          items.push(item);
+        }
+        expect(items).toEqual([
+          {
+            ref: { agent: "zcode", path: linkDb },
+            error: {
+              _tag: "ReadFailed",
+              path: linkDb,
+              message: `EACCES: permission denied, stat '${linkDb}'`,
+              cause: expect.any(Error)
+            }
+          }
+        ]);
+      } finally {
+        await chmod(locked, 0o700).catch(() => undefined);
+        await rm(locked, { recursive: true, force: true });
+        await rm(root, { recursive: true, force: true });
+      }
+    }
+  );
 
   it("keeps a manual fork visible and excludes its copied requests from the parent", async () => {
     const ids = [];

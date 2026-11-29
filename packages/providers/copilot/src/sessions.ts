@@ -2,11 +2,15 @@ import { definedFields, err, ok } from "@rivus/agent-kit-catalog/spi";
 import {
   catchIoFailure,
   createTranscript,
+  discoverDirectories,
   edgeRecords,
-  readEdges,
+  readEdgesResult,
   readSessionJsonl,
   sessionHead,
   type SessionAdapter,
+  type SessionHead,
+  type SessionListFailure,
+  type SessionPlatform,
   type SessionReadError,
   type SkippedRecord
 } from "@rivus/agent-kit-sessions/spi";
@@ -21,6 +25,36 @@ import { summarizeCopilotSession } from "./sessions/summarize.js";
 // predecessor segments linked via `session.journal_link.data.previousFile`). Every event for the main lane and any
 // subagent lanes lives in this journal; subagent events carry `agentId`.
 
+/**
+ * The session of the directory `dir`: none for a hidden directory or one without an events file, the failure item of
+ * an events file that cannot be read — listing goes on, as `discoverSessions` does — and the head otherwise.
+ */
+async function* readCopilotSession(
+  platform: SessionPlatform,
+  dir: string,
+  session: string,
+  signal: AbortSignal | undefined
+): AsyncGenerator<SessionHead | SessionListFailure, void, undefined> {
+  if (session.startsWith(".")) {
+    return;
+  }
+  const path = `${dir}/${COPILOT_EVENTS_FILE}`;
+  const read = await readEdgesResult(platform, path, signal);
+  if (!read.ok) {
+    yield { ref: { agent: COPILOT_ID, path }, error: read.error };
+    return;
+  }
+  const edges = read.value;
+  if (edges === undefined) {
+    return;
+  }
+  const ref = definedFields({ agent: COPILOT_ID, path, sessionId: session });
+  yield sessionHead(ref, previewCopilotRecords(edgeRecords(edges)), {
+    sizeBytes: edges.size,
+    mtimeMs: edges.mtimeMs
+  });
+}
+
 export const copilotSessionAdapter: SessionAdapter = {
   specificationVersion: "sessions-v1",
   agent: COPILOT_ID,
@@ -29,30 +63,9 @@ export const copilotSessionAdapter: SessionAdapter = {
   home: COPILOT_HOME,
   roots: copilotRoots,
   async *discover(platform, root, options = {}) {
-    const { signal } = options;
-    signal?.throwIfAborted();
-    if ((await platform.fs.stat(root, { followSymlinks: true })) === undefined) {
-      yield { ref: { agent: COPILOT_ID, path: root }, error: { _tag: "RootMissing", path: root } as const };
-      return;
-    }
-    const entries = await platform.fs.list(root).catch(() => []);
-    signal?.throwIfAborted();
-    for (const entry of entries) {
-      signal?.throwIfAborted();
-      if (entry.kind !== "dir" || entry.name.startsWith(".")) {
-        continue;
-      }
-      const path = `${root}/${entry.name}/${COPILOT_EVENTS_FILE}`;
-      const edges = await readEdges(platform, path, definedFields({ signal }));
-      if (edges === undefined) {
-        continue;
-      }
-      const ref = definedFields({ agent: COPILOT_ID, path, sessionId: entry.name });
-      yield sessionHead(ref, previewCopilotRecords(edgeRecords(edges)), {
-        sizeBytes: edges.size,
-        mtimeMs: edges.mtimeMs
-      });
-    }
+    yield* discoverDirectories(platform, COPILOT_ID, root, options, (entry) =>
+      readCopilotSession(platform, `${root}/${entry.name}`, entry.name, options.signal)
+    );
   },
   detect: async (platform, ref) =>
     copilotSessionIdFromPath(ref.path) !== undefined &&
