@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import { describe, expect, it } from "vite-plus/test";
 
 import { expandHookSourcePattern } from "./hook-source-pattern.js";
+import { resolvePath } from "./resolve-path.js";
 
 const file = (name: string): DirEntry => ({ name, kind: "file" });
 const dir = (name: string): DirEntry => ({ name, kind: "dir" });
@@ -70,7 +71,7 @@ describe("expandHookSourcePattern", () => {
     expect(await run("/u/me/plugins/other*/hooks.json")).toEqual(["/u/me/plugins/other/hooks.json"]);
   });
 
-  it("keeps the drive of a Windows path, which the agent homes spell with forward separators", async () => {
+  it("keeps the first segment of a Windows path, its drive for a home spelled with forward separators", async () => {
     const listed: string[] = [];
     const platform = {
       os: "win32",
@@ -88,6 +89,47 @@ describe("expandHookSourcePattern", () => {
 
     expect(paths).toEqual(["C:/me/.codex/plugins/cache/demo-app/plugins/demo-app/hooks/hooks.json"]);
     expect(listed).toEqual(["C:/me/.codex/plugins/cache"]);
+  });
+
+  it("expands a pattern over the home as os.homedir() spells it, which resolvePath then answers with forward separators", async () => {
+    const listed: string[] = [];
+    const directories = new Set([
+      "C:\\me",
+      "C:\\me\\.codex",
+      "C:\\me\\.codex\\plugins",
+      "C:\\me\\.codex\\plugins\\cache",
+      "C:\\me\\.codex\\plugins\\cache\\demo-app"
+    ]);
+    const platform = {
+      os: "win32",
+      home: "C:\\me",
+      fs: {
+        list: async (path: string) => {
+          listed.push(path);
+          return path === "C:\\me/.codex/plugins/cache" ? [dir("demo-app"), file("notes.txt")] : [];
+        },
+        // The platform's realpath answers with backslashes.
+        realpath: async (path: string) => {
+          const native = path.replaceAll("/", "\\");
+          return directories.has(native) ? native : undefined;
+        }
+      }
+    } as unknown as Platform;
+    const run = <A, E>(effect: Effect.Effect<A, E, PlatformService>) =>
+      Effect.runPromise(effect.pipe(Effect.provideService(PlatformService, platform)));
+    // The kit joins the home's segments with `/`, on top of the backslashes `os.homedir()` used.
+    const paths = await run(expandHookSourcePattern("C:\\me/.codex/plugins/cache/*/hooks.json"));
+
+    expect(paths).toEqual([
+      "C:\\me/.codex/plugins/cache/demo-app/hooks.json",
+      "C:\\me/.codex/plugins/cache/notes.txt/hooks.json"
+    ]);
+    expect(listed).toEqual(["C:\\me/.codex/plugins/cache"]);
+    // A file the pattern lists as a directory resolves below the nearest existing directory.
+    expect(await run(Effect.forEach(paths, (path) => resolvePath(path)))).toEqual([
+      "C:/me/.codex/plugins/cache/demo-app/hooks.json",
+      "C:/me/.codex/plugins/cache/notes.txt/hooks.json"
+    ]);
   });
 
   it("expands a directory that cannot be listed to nothing", async () => {

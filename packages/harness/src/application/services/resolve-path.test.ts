@@ -63,4 +63,26 @@ describe("resolvePath", () => {
       "C:/runneradmin/work/.grok/hooks/demo.json"
     );
   });
+
+  it("answers a home as os.homedir() spells it, joined with forward separators, in forward separators", async () => {
+    const platform = {
+      os: "win32",
+      home: "C:\\me",
+      fs: {
+        realpath: async (path: string) => {
+          const native = path.replaceAll("/", "\\");
+          return native === "C:\\me" || native === "C:\\me\\.codex" ? native : undefined;
+        }
+      }
+    } as unknown as Platform;
+    const run = (target: string, follow = false) =>
+      Effect.runPromise(resolvePath(target, follow).pipe(Effect.provideService(PlatformService, platform)));
+
+    expect(await run("C:\\me/.codex/config.toml")).toBe("C:/me/.codex/config.toml");
+    expect(await run("C:\\me/.codex", true)).toBe("C:/me/.codex");
+    // Below a directory that does not exist yet, the nearest existing one is resolved and the rest appended.
+    expect(await run("C:\\me/.codex/plugins/cache/demo-app/hooks.json")).toBe(
+      "C:/me/.codex/plugins/cache/demo-app/hooks.json"
+    );
+  });
 });

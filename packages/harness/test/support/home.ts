@@ -102,16 +102,18 @@ export function testHome(extraEnv: Readonly<Record<string, string>> = {}): TestH
 }
 
 export function removeTestHomes(): void {
+  const left: unknown[] = [];
   for (const home of homes.splice(0)) {
-    if (!isWin) {
-      rmSync(home, { recursive: true, force: true });
-      continue;
-    }
     try {
-      // A process that outlives its test, such as a lock holder, keeps its files undeletable until it exits.
-      rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
-    } catch {
-      // Left behind: the next test gets a home of its own.
+      // On Windows a handle a test left open, such as a lock's database, keeps its files undeletable; the retries give
+      // a process that is still exiting, such as a lock holder, time to let go.
+      rmSync(home, { recursive: true, force: true, ...(isWin ? { maxRetries: 10, retryDelay: 100 } : {}) });
+    } catch (error) {
+      left.push(error);
     }
+  }
+  if (left.length > 0) {
+    // The one place a leaked handle shows: a home that stays behind fails its test instead of lingering in the temp dir.
+    throw new AggregateError(left, "a test home could not be removed");
   }
 }

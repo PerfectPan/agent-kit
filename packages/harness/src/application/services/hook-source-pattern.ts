@@ -3,8 +3,10 @@ import * as Effect from "effect/Effect";
 
 /**
  * The file paths a hook source pattern names: its segments by `/`, each `*` segment expanded to the entries of its
- * directory that match it. The first segment is kept as written: empty for a root path, the drive for a Windows
- * path. A directory that cannot be listed expands to nothing.
+ * directory that match it. The first segment is kept as written: empty for a root path; on Windows whatever precedes
+ * the first `/`, the drive alone for a home spelled with forward separators and the backslash-spelled home itself for
+ * the one `os.homedir()` returns. The caller resolves the resulting paths. A directory that cannot be listed expands
+ * to nothing.
  */
 export function expandHookSourcePattern(pattern: string): Effect.Effect<readonly string[], never, PlatformService> {
   return Effect.gen(function* () {

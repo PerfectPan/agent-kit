@@ -186,7 +186,6 @@ describe("conflicts and foreign owners", () => {
   it.effect("S95: resolves a symlinked agent home and writes into the directory it points to", () => {
     const home = testHome();
     mkdirSync(home.path("dotfiles/claude"), { recursive: true });
-    // The link type: on Windows a file link to a directory, the default, cannot be entered as a directory.
     symlinkSync(home.path("dotfiles/claude"), home.path(".claude"), "dir");
     return Effect.gen(function* () {
       const plan = yield* planInstall(demoBundle(), {

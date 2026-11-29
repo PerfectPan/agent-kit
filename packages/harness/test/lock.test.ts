@@ -5,8 +5,6 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 
-import type { Platform } from "@rivus/agent-kit-platform/public";
-
 import { applyInstall } from "../src/application/use-cases/apply-install.js";
 import { inventory } from "../src/application/use-cases/inventory.js";
 import { planInstall } from "../src/application/use-cases/plan-install.js";
@@ -19,16 +17,6 @@ afterEach(async () => {
   await stopWorkers();
   removeTestHomes();
 });
-
-/** Whether the platform can identify a process; Windows cannot, so its lock holder record carries the time only. */
-function identifiesProcesses(platform: Platform): boolean {
-  try {
-    void platform.process.self;
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 const scope = { key: "user", scope: "user" } as const;
 
@@ -121,10 +109,11 @@ describe("SqliteLedgerLockLive across processes", () => {
         const busy = yield* Effect.flip(Effect.scoped(lock.acquire(scope, { waitMs: 0 })));
         expect(busy).toMatchObject({ _tag: "LedgerBusy", scope: "user" });
         const recorded = busy._tag === "LedgerBusy" ? busy.holder : undefined;
-        if (identifiesProcesses(home.platform)) {
-          expect(recorded).toContain(`"pid":${holder.pid}`);
-        } else {
+        // Windows identifies no process, so its holder record carries the acquisition time only.
+        if (home.platform.os === "win32") {
           expect(recorded).toMatch(/^\{"acquiredAt":"[^"]+"\}$/);
+        } else {
+          expect(recorded).toContain(`"pid":${holder.pid}`);
         }
       }).pipe(Effect.provide(layer))
     );

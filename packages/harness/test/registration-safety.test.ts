@@ -38,7 +38,6 @@ function replaceWithLink(home: TestHome, location: "ancestor" | "directory" | "i
     }
     rmSync(home.path(relative), { recursive: true, force: true });
     mkdirSync(home.path(relative.slice(0, relative.lastIndexOf("/"))), { recursive: true });
-    // The link type: on Windows a file link to a directory, the default, cannot be entered as a directory.
     symlinkSync(home.path("outside"), home.path(relative), "dir");
   }
 }

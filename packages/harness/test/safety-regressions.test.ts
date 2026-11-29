@@ -42,7 +42,6 @@ describe("directory write safety", () => {
       home.write(".claude/skills/placeholder", "unchanged");
       home.write("outside/demo-skill/SKILL.md", "user data");
       rmSync(home.path(".claude/skills"), { recursive: true });
-      // The link type: on Windows a file link to a directory, the default, cannot be entered as a directory.
       symlinkSync(home.path("outside"), home.path(".claude/skills"), "dir");
       const failure = yield* Effect.flip(applyInstall(plan));
       expect(failure).toMatchObject({ _tag: "TargetChanged", completed: 0 });
