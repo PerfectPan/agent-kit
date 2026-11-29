@@ -50,6 +50,8 @@ function makeLayer(home: string, cwd: string, env: Record<string, string | undef
 }
 
 describe("DeepSeek Harness skill installation lifecycle", () => {
+  // One install, verify and uninstall cycle takes about 3 s on a Windows runner, where SQLite and file creation are
+  // slower; the tests below are about the paths, not the speed, so they get a wider budget than the 5 s default.
   it("installs, verifies, doctors, and uninstalls when DSH_AGENTS_HOME is a non-existent relative path", async () => {
     const root = createTempDir("dsh-rel-");
     const home = join(root, "home");
@@ -77,10 +79,8 @@ describe("DeepSeek Harness skill installation lifecycle", () => {
         expect(existsSync(skillFile)).toBe(false);
       }).pipe(Effect.provide(layer))
     );
-  });
+  }, 30_000);
 
-  // One install, verify and uninstall cycle takes about 3 s on a Windows runner, where SQLite and file creation are
-  // slower; the tests below are about the paths, not the speed, so they get a wider budget than the 5 s default.
   it("preserves trailing spaces in non-empty DSH_AGENTS_HOME during install, verify, and uninstall", async () => {
     const root = createTempDir("dsh-space-");
     const home = join(root, "home");
