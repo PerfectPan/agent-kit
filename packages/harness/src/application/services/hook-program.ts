@@ -62,13 +62,17 @@ export function hookProgram(command: string, os: OperatingSystem): string | unde
   return first;
 }
 
-/** The extensions cmd and PowerShell try after the name itself when a command has no extension; Git Bash tries the first. */
+/**
+ * The common executable extensions cmd and PowerShell try after a command name without an extension, from PATHEXT;
+ * Git Bash appends `.exe` only.
+ */
 const WINDOWS_EXTENSIONS = [".exe", ".cmd", ".bat", ".com"];
 
 /**
  * The files, any one of which being there means the absolute `program` exists on `os`: the program itself, and on
- * Windows, when its last segment has no extension, the same name under each executable extension the shells append
- * when they look a command up. A name with an extension is never extended; the shells do not extend it either.
+ * Windows, when its last segment has no extension, the same name under each extension in `WINDOWS_EXTENSIONS`: cmd and
+ * PowerShell try these among others, Git Bash `.exe` alone. A name with an extension is taken as spelled, as the
+ * shells run a name under an executable extension; whether a shell completes a name under another is left open.
  */
 export function programCandidates(program: string, os: OperatingSystem): readonly string[] {
   const last = program.slice(Math.max(program.lastIndexOf("/"), program.lastIndexOf("\\")) + 1);
