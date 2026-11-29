@@ -4,7 +4,9 @@ import { afterEach, describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 
 import { LedgerRepository } from "../src/application/ports.js";
+import { locatorKey } from "../src/domain/install-plan/value-objects/artifact-locator.js";
 import { Ledger, LEDGER_SCHEMA_VERSION } from "../src/domain/ledger/aggregates/ledger.js";
+import { type ContentHash } from "../src/domain/ledger/value-objects/content-hash.js";
 import { removeTestHomes, testHome } from "./support/home.js";
 
 afterEach(removeTestHomes);
@@ -95,6 +97,72 @@ describe("FileLedgerRepositoryLive", () => {
     return Effect.gen(function* () {
       expect(yield* Effect.flip((yield* LedgerRepository).load(scope))).toMatchObject({ _tag: "InvalidLedger" });
       expect(home.read(".local/state/agent-kit/harness/user/ledger.json")).toBe(stored);
+    }).pipe(Effect.provide(home.layer()));
+  });
+
+  it.effect("reads a ledger stored with backslash separators in forward ones, and writes it back that way", () => {
+    const home = testHome();
+    const hook = {
+      kind: "json-entry",
+      path: String.raw`C:\me\.claude/settings.json`,
+      pointer: "/hooks/Stop",
+      member: "/opt/demo/bin/demo-hook --agent claude-code",
+      memberIn: "hook-group"
+    } as const;
+    const entry = {
+      locator: hook,
+      owners: ["demo-app"],
+      activeOwner: "demo-app",
+      agents: ["claude-code"],
+      bundleVersion: "1",
+      toolVersion: "0.28.0",
+      contentHash: `sha256:${"a".repeat(64)}`,
+      preImage: { existed: false },
+      appliedAt: "2026-11-01T00:00:00.000Z",
+      entryRevision: 1
+    };
+    // As 0.28.0 wrote it on Windows: the directories realpath resolved with backslashes, the file appended with `/`.
+    home.write(
+      ".local/state/agent-kit/harness/user/ledger.json",
+      `${JSON.stringify({
+        schemaVersion: LEDGER_SCHEMA_VERSION,
+        lineage: "lineage-1",
+        revision: 1,
+        entries: { [locatorKey(hook)]: entry },
+        pending: []
+      })}\n`
+    );
+    const forward = { ...hook, path: "C:/me/.claude/settings.json" };
+    const acknowledged: ContentHash = `sha256:${"b".repeat(64)}`;
+    return Effect.gen(function* () {
+      const repository = yield* LedgerRepository;
+      const loaded = yield* repository.load(scope);
+      expect(loaded).toEqual({
+        schemaVersion: LEDGER_SCHEMA_VERSION,
+        lineage: "lineage-1",
+        revision: 1,
+        entries: { [locatorKey(forward)]: { ...entry, locator: forward } },
+        pending: []
+      });
+      if (loaded === undefined) {
+        throw new Error("the ledger was not loaded");
+      }
+      const restored = Ledger.restore(loaded);
+      if (!restored.ok) {
+        throw new Error(JSON.stringify(restored.error));
+      }
+      // A change finds the entry by the locator the kit resolves, and the save leaves one record, in that spelling.
+      const verified = restored.value.acknowledge([{ locator: forward, contentHash: acknowledged }], {
+        at: "2026-11-02T00:00:00.000Z"
+      });
+      if (!verified.ok) {
+        throw new Error("pending operations");
+      }
+      yield* repository.save(scope, verified.value.state.toSnapshot(), loaded.revision);
+      const written = JSON.parse(home.read(".local/state/agent-kit/harness/user/ledger.json") ?? "{}");
+      expect(Object.keys(written.entries)).toEqual([locatorKey(forward)]);
+      expect(written.entries[locatorKey(forward)]).toMatchObject({ locator: forward, contentHash: acknowledged });
+      expect(yield* repository.load(scope)).toEqual(verified.value.state.toSnapshot());
     }).pipe(Effect.provide(home.layer()));
   });
 });

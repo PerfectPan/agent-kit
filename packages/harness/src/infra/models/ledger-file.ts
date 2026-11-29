@@ -2,10 +2,15 @@ import { err, ok, type Result } from "@rivus/agent-kit-catalog/public";
 import { isPlainObject } from "es-toolkit";
 import * as z from "zod/mini";
 
-import { type ArtifactContent } from "../../domain/ledger/value-objects/content-hash.js";
+import { type ArtifactLocatorSnapshot, locatorKey } from "../../domain/install-plan/value-objects/artifact-locator.js";
 import { checkLedgerVersion, type LedgerSnapshot } from "../../domain/ledger/aggregates/ledger.js";
+import { type KeptArtifactSnapshot } from "../../domain/ledger/entities/kept-artifact.js";
+import { type LedgerEntrySnapshot } from "../../domain/ledger/entities/ledger-entry.js";
 import { type InvalidLedger } from "../../domain/ledger/errors/invalid-ledger.js";
 import { type LedgerVersionUnsupported } from "../../domain/ledger/errors/ledger-version-unsupported.js";
+import { type DirClaimSnapshot } from "../../domain/ledger/value-objects/dir-claim.js";
+import { type ArtifactContent } from "../../domain/ledger/value-objects/content-hash.js";
+import { forwardSeparators } from "../../lib/windows-path.js";
 
 const Locator = z.object({
   kind: z.enum(["file", "dir", "symlink", "json-entry", "toml-entry", "managed-block", "cli-registration"]),
@@ -96,8 +101,61 @@ export function storedLedgerEnvelope(json: unknown): {
 }
 
 /**
- * Reads a stored ledger: the version first, so that a file a newer kit wrote is refused as it is, then its shape. The
- * domain checks the invariants when it restores the snapshot.
+ * A stored ledger's paths as the kit compares them, with forward separators. A ledger written on Windows by an
+ * earlier version of the kit spells the directories realpath resolved with backslashes, while locators, kept records
+ * and directory claims are all compared as strings; such a path is read in the spelling the kit resolves today, and
+ * its record is keyed by the locator it holds. A pointer and a hook's member are not paths and stay as stored, and a
+ * record the file keyed by something other than its locator keeps that key for the domain to refuse. A record that
+ * then shares its key with another is refused here: the ledger described one locator twice.
+ */
+function readLedger(stored: LedgerSnapshot): Result<LedgerSnapshot, InvalidLedger> {
+  const readLocator = (locator: ArtifactLocatorSnapshot): ArtifactLocatorSnapshot => {
+    const path = forwardSeparators(locator.path);
+    return path === locator.path ? locator : { ...locator, path };
+  };
+  const readKey = (storedKey: string, before: ArtifactLocatorSnapshot, after: ArtifactLocatorSnapshot): string =>
+    storedKey === locatorKey(before) ? locatorKey(after) : storedKey;
+  const twice = (key: string): Result<LedgerSnapshot, InvalidLedger> =>
+    err({ _tag: "InvalidLedger", reason: "two records name one locator", key });
+  const entries: Record<string, LedgerEntrySnapshot> = {};
+  for (const [key, entry] of Object.entries(stored.entries)) {
+    const read = { ...entry, locator: readLocator(entry.locator) };
+    const at = readKey(key, entry.locator, read.locator);
+    if (Object.hasOwn(entries, at)) {
+      return twice(at);
+    }
+    entries[at] = read;
+  }
+  const kept: Record<string, KeptArtifactSnapshot> = {};
+  for (const [key, record] of Object.entries(stored.kept ?? {})) {
+    const read = { ...record, locator: readLocator(record.locator) };
+    const at = readKey(key, record.locator, read.locator);
+    if (Object.hasOwn(kept, at)) {
+      return twice(at);
+    }
+    kept[at] = read;
+  }
+  const directories: Record<string, DirClaimSnapshot> = {};
+  for (const [key, claim] of Object.entries(stored.directories ?? {})) {
+    const path = forwardSeparators(claim.path);
+    const at = key === claim.path ? path : key;
+    if (Object.hasOwn(directories, at)) {
+      return twice(at);
+    }
+    directories[at] = path === claim.path ? claim : { ...claim, path };
+  }
+  return ok({
+    ...stored,
+    entries,
+    pending: stored.pending.map((op) => ({ ...op, locator: readLocator(op.locator) })),
+    ...(stored.kept === undefined ? {} : { kept }),
+    ...(stored.directories === undefined ? {} : { directories })
+  });
+}
+
+/**
+ * Reads a stored ledger: the version first, so that a file a newer kit wrote is refused as it is, then its shape and
+ * its paths. The domain checks the invariants when it restores the snapshot.
  */
 export function decodeLedger(text: string): Result<LedgerSnapshot, LedgerVersionUnsupported | InvalidLedger> {
   let json: unknown;
@@ -111,12 +169,13 @@ export function decodeLedger(text: string): Result<LedgerSnapshot, LedgerVersion
     return version;
   }
   const parsed = Snapshot.safeParse(json);
-  return parsed.success
-    ? ok(parsed.data as LedgerSnapshot)
-    : err({
-        _tag: "InvalidLedger",
-        reason: `the ledger file has an unexpected shape: ${parsed.error.issues[0]?.message}`
-      });
+  if (!parsed.success) {
+    return err({
+      _tag: "InvalidLedger",
+      reason: `the ledger file has an unexpected shape: ${parsed.error.issues[0]?.message}`
+    });
+  }
+  return readLedger(parsed.data as LedgerSnapshot);
 }
 
 export function encodeLedger(snapshot: LedgerSnapshot): string {
