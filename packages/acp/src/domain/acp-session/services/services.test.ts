@@ -154,4 +154,22 @@ describe("clientPathVerdict", () => {
       })
     ).toEqual({ _tag: "refused", reason: "outside-root" });
   });
+
+  it("judges by the file a call would reach on Windows, where the platform resolves `..` lexically", () => {
+    const windows = AbsolutePath.parse("C:\\work\\project") as AbsolutePath;
+    // `out-dir\..` is the session directory before the link is followed, so the target is a missing file inside it.
+    expect(
+      clientPathVerdict(windows, target("C:\\work\\project\\out-dir\\..\\outside\\secret.txt"), {
+        realpaths: new Map([["C:\\work\\project\\out-dir\\..", "C:\\work\\project"]]),
+        targetIsSymlink: false
+      })
+    ).toEqual({ _tag: "resolved", path: "C:\\work\\project\\outside\\secret.txt" });
+    // A `..` that leaves the session directory lexically lands outside, where the target itself resolves.
+    expect(
+      clientPathVerdict(windows, target("C:\\work\\project\\sub\\..\\..\\outside\\secret.txt"), {
+        realpaths: new Map([["C:\\work\\project\\sub\\..\\..\\outside\\secret.txt", "C:\\work\\outside\\secret.txt"]]),
+        targetIsSymlink: false
+      })
+    ).toEqual({ _tag: "refused", reason: "outside-root" });
+  });
 });

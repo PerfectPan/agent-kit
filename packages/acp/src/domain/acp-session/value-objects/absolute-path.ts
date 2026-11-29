@@ -2,7 +2,7 @@ const DRIVE = /^[A-Za-z]:[\\/]/;
 
 /**
  * An ACP client path split into its absolute root and parts, without empty and `.` parts. `..` stays for the platform
- * to resolve after any links before it: `link/..` is the link target's parent.
+ * to resolve, as `clientPathVerdict` describes.
  */
 export class AbsolutePath {
   /** `undefined` for a relative path, which names no place the session chose. */
