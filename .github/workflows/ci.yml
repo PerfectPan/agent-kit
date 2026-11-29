@@ -40,7 +40,8 @@ jobs:
   # file modes or process identity. The aggregate gate stays on Linux.
   # - @rivus/agent-kit-collab is excluded: its README documents that it does not support win32, which has no process
   #   identity for its locks.
-  # - @rivus/agent-kit-harness is excluded until its Windows failures are fixed, in the other PR of #351.
+  # - @rivus/agent-kit-harness runs here because it installs, verifies and uninstalls hooks and configuration files
+  #   on the user's machine, where Windows spells a path two ways.
   # Excluding by name keeps a new package on the job by default. --no-bail and --no-sort report every package,
   # including the dependents of one that failed.
   windows:
@@ -59,4 +60,4 @@ jobs:
       - run: pnpm --filter @rivus/agent-kit... run build
       - run: >-
           pnpm -r --no-bail --no-sort
-          --filter '!@rivus/agent-kit-collab' --filter '!@rivus/agent-kit-harness' test
+          --filter '!@rivus/agent-kit-collab' test
