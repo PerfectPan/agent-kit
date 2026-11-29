@@ -1,6 +1,8 @@
 import { builtinInstallAdapters as testInstall } from "./support/providers.js";
 import { builtinHookDialects as testHooks } from "./support/providers.js";
+import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, statSync } from "node:fs";
+import { normalize } from "node:path";
 
 import { parse as parseToml } from "@decimalturn/toml-patch";
 import { afterEach, describe, expect, it } from "@effect/vitest";
@@ -21,6 +23,32 @@ import { demoBundle } from "./support/bundles.js";
 import { removeTestHomes, type TestHome, testHome } from "./support/home.js";
 
 afterEach(removeTestHomes);
+
+/** Everyone's SID, which `icacls` takes instead of a localized account name. */
+const EVERYONE = "*S-1-1-0";
+/** The code of a denied read: `EACCES` from a mode; on Windows `EPERM`, to which libuv maps `ERROR_ACCESS_DENIED`. */
+const DENIED_READ = process.platform === "win32" ? "EPERM" : "EACCES";
+
+/**
+ * Makes `path` unreadable to this process: by its mode where modes restrict reads, and on Windows, where they do not,
+ * by an ACL that denies everyone read access.
+ */
+function denyRead(path: string): void {
+  if (process.platform === "win32") {
+    execFileSync("icacls", [normalize(path), "/deny", `${EVERYONE}:(R)`], { stdio: "ignore" });
+    return;
+  }
+  chmodSync(path, 0o000);
+}
+
+/** Undoes `denyRead`. */
+function allowRead(path: string, mode: number): void {
+  if (process.platform === "win32") {
+    execFileSync("icacls", [normalize(path), "/remove:d", EVERYONE], { stdio: "ignore" });
+    return;
+  }
+  chmodSync(path, mode);
+}
 
 const EVENTS = ["SessionStart", "UserPromptSubmit", "PostToolUse", "Stop"];
 const LEDGER_PATH = ".local/state/agent-kit/harness/user/ledger.json";
@@ -759,7 +787,7 @@ describe("uninstall of configuration files created by install", () => {
                     const result = yield* files.preview(previewPath, format, changes);
                     if (previewPath === path) {
                       previewed = true;
-                      chmodSync(path, 0o000);
+                      denyRead(path);
                     }
                     return result;
                   })
@@ -767,7 +795,7 @@ describe("uninstall of configuration files created by install", () => {
             })
           ).pipe(Layer.provide(base));
           if (stage === "install") {
-            chmodSync(path, 0o000);
+            denyRead(path);
           }
           const operation =
             plan === undefined
@@ -775,13 +803,13 @@ describe("uninstall of configuration files created by install", () => {
                   providers: { install: testInstall, hooks: testHooks }
                 }).pipe(Effect.provide(Layer.merge(base, denyAfterPreview)))
               : applyInstall(plan);
-          const failure = yield* Effect.flip(operation).pipe(Effect.ensuring(Effect.sync(() => chmodSync(path, mode))));
+          const failure = yield* Effect.flip(operation).pipe(Effect.ensuring(Effect.sync(() => allowRead(path, mode))));
           expect(previewed).toBe(stage === "uninstall");
           expect(failure).toMatchObject({
             _tag: "ArtifactIoFailure",
             path,
             operation: "read",
-            cause: { code: "EACCES" }
+            cause: { code: DENIED_READ }
           });
           expect(home.read(testCase.path)).toBe(installed);
           expect((yield* inventory()).entries).toEqual([expect.objectContaining({ createdConfigFile: true })]);

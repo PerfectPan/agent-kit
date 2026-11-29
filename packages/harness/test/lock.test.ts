@@ -108,7 +108,13 @@ describe("SqliteLedgerLockLive across processes", () => {
         yield* Fiber.interrupt(waiter);
         const busy = yield* Effect.flip(Effect.scoped(lock.acquire(scope, { waitMs: 0 })));
         expect(busy).toMatchObject({ _tag: "LedgerBusy", scope: "user" });
-        expect(busy._tag === "LedgerBusy" ? busy.holder : undefined).toContain(`"pid":${holder.pid}`);
+        const recorded = busy._tag === "LedgerBusy" ? busy.holder : undefined;
+        // Windows identifies no process, so its holder record carries the acquisition time only.
+        if (home.platform.os === "win32") {
+          expect(recorded).toMatch(/^\{"acquiredAt":"[^"]+"\}$/);
+        } else {
+          expect(recorded).toContain(`"pid":${holder.pid}`);
+        }
       }).pipe(Effect.provide(layer))
     );
     holder.signal("SIGKILL");

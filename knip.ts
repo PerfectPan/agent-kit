@@ -93,6 +93,8 @@ const config: KnipConfig = {
     'packages/harness': {
       // The ledger worker and legacy OpenCode plugin are loaded by path from the tests (default-mode only).
       entry: ['test/workers/*.ts', 'test/fixtures/*.js'],
+      // The Windows read-denial fixture denies read access with `icacls`.
+      ignoreBinaries: ['icacls'],
       project: productionPackage
     },
     'apps/website': {

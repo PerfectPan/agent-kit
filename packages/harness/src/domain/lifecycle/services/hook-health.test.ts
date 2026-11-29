@@ -64,6 +64,14 @@ describe("hookHealth", () => {
     expect(hookHealth(gemini, at("/hooks/Stop", "npx demo-hook"), {}, () => false, "npx demo-hook")).toEqual([]);
     expect(hookHealth(gemini, at("/hooks/Stop", missing), {}, () => false)).toEqual([]);
   });
+
+  it("flags a program from a drive root, which is absolute on Windows, when it does not exist", () => {
+    const missing = "C:/gone/bin/old-hook";
+    expect(hookHealth(gemini, at("/hooks/Stop", missing), {}, () => false, missing)).toEqual([
+      { problem: "stale-path", locator: at("/hooks/Stop", missing), program: missing }
+    ]);
+    expect(hookHealth(gemini, at("/hooks/Stop", missing), {}, () => true, missing)).toEqual([]);
+  });
 });
 
 describe("duplicateHooks", () => {

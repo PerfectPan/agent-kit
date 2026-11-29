@@ -2,7 +2,8 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 
-const hook = fileURLToPath(new URL("resolve-ts.ts", import.meta.url));
+// A file URL: an absolute Windows path is not a valid module specifier for `--import`.
+const hook = new URL("resolve-ts.ts", import.meta.url).href;
 
 /** One JSON line a worker printed. */
 interface WorkerLine {

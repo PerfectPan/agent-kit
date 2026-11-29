@@ -42,7 +42,7 @@ describe("directory write safety", () => {
       home.write(".claude/skills/placeholder", "unchanged");
       home.write("outside/demo-skill/SKILL.md", "user data");
       rmSync(home.path(".claude/skills"), { recursive: true });
-      symlinkSync(home.path("outside"), home.path(".claude/skills"));
+      symlinkSync(home.path("outside"), home.path(".claude/skills"), "dir");
       const failure = yield* Effect.flip(applyInstall(plan));
       expect(failure).toMatchObject({ _tag: "TargetChanged", completed: 0 });
       expect(home.read("outside/demo-skill/SKILL.md")).toBe("user data");
@@ -62,7 +62,7 @@ describe("directory write safety", () => {
       );
       const before = yield* inventory();
       home.write("outside/keep.txt", "user data");
-      symlinkSync(home.path("outside"), home.path(".claude/skills/demo-skill/extras"));
+      symlinkSync(home.path("outside"), home.path(".claude/skills/demo-skill/extras"), "dir");
 
       const failure = yield* Effect.flip(
         planInstall(skill("2", true), {
@@ -114,10 +114,10 @@ describe("directory write safety", () => {
           if (location === "artifact") {
             cpSync(installed, home.path("outside"), { recursive: true });
             rmSync(installed, { recursive: true });
-            symlinkSync(home.path("outside"), installed);
+            symlinkSync(home.path("outside"), installed, "dir");
           } else {
             home.write("outside/keep.txt", "user data");
-            symlinkSync(home.path("outside"), `${installed}/extras`);
+            symlinkSync(home.path("outside"), `${installed}/extras`, "dir");
           }
           const failure = yield* Effect.flip(applyInstall(plan));
           expect(failure).toMatchObject({ _tag: "TargetChanged", completed: 0 });
@@ -140,7 +140,7 @@ describe("directory write safety", () => {
         async writeAtomic(path, content, options) {
           if (armed && !injected && path.endsWith("/ledger.json")) {
             injected = true;
-            symlinkSync(home.path("outside"), home.path(".claude/skills/demo-skill/extras"));
+            symlinkSync(home.path("outside"), home.path(".claude/skills/demo-skill/extras"), "dir");
           }
           return home.platform.fs.writeAtomic(path, content, options);
         }
@@ -185,7 +185,7 @@ describe("directory write safety", () => {
         });
         yield* applyInstall(plan);
         home.write("outside/keep.txt", "user data");
-        symlinkSync(home.path("outside"), home.path(".claude/skills/demo-skill/extras"));
+        symlinkSync(home.path("outside"), home.path(".claude/skills/demo-skill/extras"), "dir");
         const report = yield* uninstall("demo-app", {
           providers: { install: testInstall, hooks: testHooks }
         });

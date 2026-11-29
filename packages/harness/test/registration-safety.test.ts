@@ -38,7 +38,7 @@ function replaceWithLink(home: TestHome, location: "ancestor" | "directory" | "i
     }
     rmSync(home.path(relative), { recursive: true, force: true });
     mkdirSync(home.path(relative.slice(0, relative.lastIndexOf("/"))), { recursive: true });
-    symlinkSync(home.path("outside"), home.path(relative));
+    symlinkSync(home.path("outside"), home.path(relative), "dir");
   }
 }
 
@@ -181,7 +181,7 @@ describe("CLI registration side-effect paths", () => {
         const home = testHome();
         home.command("codex", FAKE_CODEX);
         home.write(`${destination}/config.toml`, 'model = "user-model"\n');
-        symlinkSync(home.path(destination), home.path(".codex"));
+        symlinkSync(home.path(destination), home.path(".codex"), "dir");
         return Effect.gen(function* () {
           yield* applyInstall(
             yield* planInstall(initial, {
@@ -196,7 +196,7 @@ describe("CLI registration side-effect paths", () => {
             })
           );
           expect(home.read(copy)).toContain('"timeout": 6');
-          rmSync(home.path("bin/codex"));
+          home.removeCommand("codex");
           yield* uninstall("demo-app", {
             providers: { install: testInstall, hooks: testHooks }
           });
@@ -211,18 +211,18 @@ describe("CLI registration side-effect paths", () => {
     const home = testHome();
     home.command("codex", FAKE_CODEX);
     let armed = false;
+    const base = home.platform.process;
+    const run: typeof base.run = async (command, args, options) => {
+      const result = await base.run(command, args, options);
+      if (armed && args.join(" ") === "plugin remove demo-app@demo-app") {
+        replaceWithLink(home, "ancestor");
+      }
+      return result;
+    };
     const platform = {
       ...home.platform,
-      process: {
-        ...home.platform.process,
-        async run(command, args, options) {
-          const result = await home.platform.process.run(command, args, options);
-          if (armed && args.join(" ") === "plugin remove demo-app@demo-app") {
-            replaceWithLink(home, "ancestor");
-          }
-          return result;
-        }
-      }
+      // Inherited, not spread: reading `self` throws on Windows, where the platform cannot identify processes.
+      process: Object.assign(Object.create(base), { run })
     } satisfies typeof home.platform;
     return Effect.gen(function* () {
       yield* applyInstall(
@@ -249,7 +249,7 @@ describe("CLI registration side-effect paths", () => {
     const home = testHome();
     home.command("codex", FAKE_CODEX);
     home.write("dotfiles/codex/config.toml", 'model = "user-model"\n');
-    symlinkSync(home.path("dotfiles/codex"), home.path(".codex"));
+    symlinkSync(home.path("dotfiles/codex"), home.path(".codex"), "dir");
     return Effect.gen(function* () {
       yield* applyInstall(
         yield* planInstall(initial, {
@@ -264,7 +264,7 @@ describe("CLI registration side-effect paths", () => {
       const calls = home.read("codex-calls.log");
       cpSync(home.path("dotfiles/codex"), home.path("outside"), { recursive: true });
       rmSync(home.path(".codex"));
-      symlinkSync(home.path("outside"), home.path(".codex"));
+      symlinkSync(home.path("outside"), home.path(".codex"), "dir");
       home.write("outside/plugins/cache/demo-app/demo-app/personal.txt", "user data");
       const failure = yield* Effect.flip(applyInstall(plan));
       expect(failure).toMatchObject({ _tag: "TargetChanged", completed: 0 });
@@ -277,7 +277,7 @@ describe("CLI registration side-effect paths", () => {
     const home = testHome();
     home.command("codex", FAKE_CODEX);
     home.write(".agents/codex/config.toml", 'model = "user-model"\n');
-    symlinkSync(home.path(".agents/codex"), home.path(".codex"));
+    symlinkSync(home.path(".agents/codex"), home.path(".codex"), "dir");
     return Effect.gen(function* () {
       yield* applyInstall(
         yield* planInstall(initial, {
@@ -293,7 +293,7 @@ describe("CLI registration side-effect paths", () => {
       const calls = home.read("codex-calls.log");
       cpSync(home.path(".agents/codex"), home.path("outside"), { recursive: true });
       rmSync(home.path(".codex"));
-      symlinkSync(home.path("outside"), home.path(".codex"));
+      symlinkSync(home.path("outside"), home.path(".codex"), "dir");
       home.write("outside/plugins/cache/demo-app/demo-app/personal.txt", "user data");
       const config = home.read("outside/config.toml");
       const result = yield* Effect.result(applyInstall(plan));

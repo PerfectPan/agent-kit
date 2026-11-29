@@ -24,6 +24,18 @@ import { removeTestHomes, type TestHome, testHome } from "./support/home.js";
 
 afterEach(removeTestHomes);
 
+/**
+ * A hook command that never exits. On Windows a `spawnSync` under a shell waits for the grandchildren that hold the
+ * shell's stdin after the shell itself is killed, so the loop has to be the shell's own there.
+ */
+const NEVER_EXITS = process.platform === "win32" ? "for /l %i in (1,1,1000000000) do @rem" : "sleep 9";
+
+/**
+ * The budget of a cutoff case, whose command runs until the bridge's own timeout kills it. On Windows it is the
+ * suite's default: starting the shell and the bridge alone takes seconds on the CI runner there.
+ */
+const CUTOFF_MS = process.platform === "win32" ? 20_000 : 3000;
+
 /** A hook command that appends each payload it gets on stdin, as one line, to `payloads.log` in the home. */
 function captureCommand(home: TestHome): string {
   home.command(
@@ -32,7 +44,7 @@ function captureCommand(home: TestHome): string {
 process.stdin.on("data", (chunk) => chunks.push(chunk));
 process.stdin.on("end", () => require("node:fs").appendFileSync(${JSON.stringify(home.path("payloads.log"))}, Buffer.concat(chunks).toString() + "\\n"));`
   );
-  return `${home.bin}/capture --agent {agent}`;
+  return `${home.shellCommand("capture")} --agent {agent}`;
 }
 
 async function payloads(home: TestHome, count: number): Promise<unknown[]> {
@@ -466,7 +478,7 @@ process.stdin.on("end", () => {
   }
 });`
     );
-    return `${home.bin}/order --agent {agent}`;
+    return `${home.shellCommand("order")} --agent {agent}`;
   }
 
   /** Records native spawn results: a PID and ETIMEDOUT prove a child was killed without racing its first instruction. */
@@ -737,7 +749,11 @@ export function spawnSync(command, options) {
         version: "1",
         digest: "d",
         artifacts: [
-          { type: "hooks", command: `${home.bin}/exit3 --agent {agent}`, events: { opencode: ["session.idle"] } }
+          {
+            type: "hooks",
+            command: `${home.shellCommand("exit3")} --agent {agent}`,
+            events: { opencode: ["session.idle"] }
+          }
         ]
       },
       "opencode"
@@ -754,42 +770,46 @@ export function spawnSync(command, options) {
     expect(outcome).toBe("resolved");
   });
 
-  it("opencode: the send's timeout cuts off a finish command that never exits", async () => {
-    const home = testHome();
-    await install(
-      home,
-      {
-        owner: "demo-app",
-        version: "1",
-        digest: "d",
-        artifacts: [{ type: "hooks", command: "sleep 9", events: { opencode: ["session.idle"] } }]
-      },
-      "opencode"
-    );
-    const source = home.read(".config/opencode/plugins/demo-app.js");
-    if (source === undefined) {
-      throw new Error("the opencode bridge was not installed");
-    }
-    const { module, results } = await timeoutBridgeModule<OpencodePlugin>(
-      home,
-      source,
-      ".config/opencode/plugins/demo-app-short.js"
-    );
-    const hooks = await module.AgentKitHooks!({ directory: "/u/me/work" });
-    const outcome = await hooks.event!({ event: { type: "session.idle", properties: {} } }).then(
-      () => "resolved",
-      (error: unknown) => `rejected: ${String(error)}`
-    );
-    expect(outcome).toBe("resolved");
-    expect(results).toEqual([
-      expect.objectContaining({
-        error: expect.objectContaining({ code: "ETIMEDOUT" }),
-        status: null,
-        signal: "SIGTERM"
-      })
-    ]);
-    expect(results[0]!.pid).toBeGreaterThan(0);
-  }, 3000);
+  it(
+    "opencode: the send's timeout cuts off a finish command that never exits",
+    async () => {
+      const home = testHome();
+      await install(
+        home,
+        {
+          owner: "demo-app",
+          version: "1",
+          digest: "d",
+          artifacts: [{ type: "hooks", command: NEVER_EXITS, events: { opencode: ["session.idle"] } }]
+        },
+        "opencode"
+      );
+      const source = home.read(".config/opencode/plugins/demo-app.js");
+      if (source === undefined) {
+        throw new Error("the opencode bridge was not installed");
+      }
+      const { module, results } = await timeoutBridgeModule<OpencodePlugin>(
+        home,
+        source,
+        ".config/opencode/plugins/demo-app-short.js"
+      );
+      const hooks = await module.AgentKitHooks!({ directory: "/u/me/work" });
+      const outcome = await hooks.event!({ event: { type: "session.idle", properties: {} } }).then(
+        () => "resolved",
+        (error: unknown) => `rejected: ${String(error)}`
+      );
+      expect(outcome).toBe("resolved");
+      expect(results).toEqual([
+        expect.objectContaining({
+          error: expect.objectContaining({ code: "ETIMEDOUT" }),
+          status: null,
+          signal: "SIGTERM"
+        })
+      ]);
+      expect(results[0]!.pid).toBeGreaterThan(0);
+    },
+    CUTOFF_MS
+  );
 
   it("Pi: a synchronous send whose command exits non-zero still resolves the callback", async () => {
     const home = testHome();
@@ -801,7 +821,9 @@ export function spawnSync(command, options) {
         owner: "demo-app",
         version: "1",
         digest: "d",
-        artifacts: [{ type: "hooks", command: `${home.bin}/exit3 --agent {agent}`, events: { pi: ["agent_end"] } }]
+        artifacts: [
+          { type: "hooks", command: `${home.shellCommand("exit3")} --agent {agent}`, events: { pi: ["agent_end"] } }
+        ]
       },
       "pi"
     );
@@ -819,41 +841,45 @@ export function spawnSync(command, options) {
     expect(outcome).toBe("resolved");
   });
 
-  it("Pi: the send's timeout cuts off a finish command that never exits", async () => {
-    const home = testHome();
-    await install(
-      home,
-      {
-        owner: "demo-app",
-        version: "1",
-        digest: "d",
-        artifacts: [{ type: "hooks", command: "sleep 9", events: { pi: ["agent_end"] } }]
-      },
-      "pi"
-    );
-    const source = home.read(".pi/agent/extensions/demo-app.ts");
-    if (source === undefined) {
-      throw new Error("the Pi bridge was not installed");
-    }
-    const { module, results } = await timeoutBridgeModule<{
-      default: (pi: object) => void;
-    }>(home, source, ".pi/agent/extensions/demo-app-short.ts");
-    const handlers = new Map<string, (event: object, ctx: object) => Promise<void>>();
-    module.default({
-      on: (type: string, handler: (event: object, ctx: object) => Promise<void>) => handlers.set(type, handler)
-    });
-    const outcome = await handlers.get("agent_end")!({ type: "agent_end" }, { cwd: "/u/me/work" }).then(
-      () => "resolved",
-      (error: unknown) => `rejected: ${String(error)}`
-    );
-    expect(outcome).toBe("resolved");
-    expect(results).toEqual([
-      expect.objectContaining({
-        error: expect.objectContaining({ code: "ETIMEDOUT" }),
-        status: null,
-        signal: "SIGTERM"
-      })
-    ]);
-    expect(results[0]!.pid).toBeGreaterThan(0);
-  }, 3000);
+  it(
+    "Pi: the send's timeout cuts off a finish command that never exits",
+    async () => {
+      const home = testHome();
+      await install(
+        home,
+        {
+          owner: "demo-app",
+          version: "1",
+          digest: "d",
+          artifacts: [{ type: "hooks", command: NEVER_EXITS, events: { pi: ["agent_end"] } }]
+        },
+        "pi"
+      );
+      const source = home.read(".pi/agent/extensions/demo-app.ts");
+      if (source === undefined) {
+        throw new Error("the Pi bridge was not installed");
+      }
+      const { module, results } = await timeoutBridgeModule<{
+        default: (pi: object) => void;
+      }>(home, source, ".pi/agent/extensions/demo-app-short.ts");
+      const handlers = new Map<string, (event: object, ctx: object) => Promise<void>>();
+      module.default({
+        on: (type: string, handler: (event: object, ctx: object) => Promise<void>) => handlers.set(type, handler)
+      });
+      const outcome = await handlers.get("agent_end")!({ type: "agent_end" }, { cwd: "/u/me/work" }).then(
+        () => "resolved",
+        (error: unknown) => `rejected: ${String(error)}`
+      );
+      expect(outcome).toBe("resolved");
+      expect(results).toEqual([
+        expect.objectContaining({
+          error: expect.objectContaining({ code: "ETIMEDOUT" }),
+          status: null,
+          signal: "SIGTERM"
+        })
+      ]);
+      expect(results[0]!.pid).toBeGreaterThan(0);
+    },
+    CUTOFF_MS
+  );
 });

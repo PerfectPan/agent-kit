@@ -1,4 +1,5 @@
 import { deepFreeze } from "../../../lib/deep-freeze.js";
+import { fromDriveRoot } from "../../../lib/windows-path.js";
 import {
   AgentKitError,
   definedFields,
@@ -38,8 +39,20 @@ import { type DirClaimSnapshot, dirClaimProblem } from "../value-objects/dir-cla
 
 export const LEDGER_SCHEMA_VERSION = 2;
 
-/** The versions this binary reads: a schema-1 ledger migrates on load, an older binary refuses schema 2 as it is. */
-export const LEDGER_SCHEMA_VERSIONS_READ: readonly [1, 2] = [1, LEDGER_SCHEMA_VERSION];
+/**
+ * The version of a ledger that holds a path from a drive root. A binary that reads versions up to 2 compares such a
+ * path as it is written, so a ledger in the spelling the kit resolves today, forward separators, would have it act
+ * on paths it never resolves; it refuses a version it does not know (`LedgerVersionUnsupported`). A ledger with such
+ * a path is therefore stored in this version and every other in `LEDGER_SCHEMA_VERSION`, so a POSIX ledger stays what
+ * it was. In memory every ledger is `LEDGER_SCHEMA_VERSION`.
+ */
+const LEDGER_SCHEMA_VERSION_DRIVE_ROOT = 3;
+
+/**
+ * The versions this binary reads: a schema-1 ledger migrates on load, the others are read as they are, and an older
+ * binary refuses a version after its own as it is.
+ */
+const LEDGER_SCHEMA_VERSIONS_READ: readonly [1, 2, 3] = [1, LEDGER_SCHEMA_VERSION, LEDGER_SCHEMA_VERSION_DRIVE_ROOT];
 
 export interface LedgerSnapshot {
   readonly schemaVersion: number;
@@ -83,18 +96,39 @@ export interface BeginContext {
   readonly revokedConfigFiles?: readonly string[];
 }
 
+/** A `schemaVersion` of the ledger this binary knows. */
+export type LedgerSchemaVersion = (typeof LEDGER_SCHEMA_VERSIONS_READ)[number];
+
 /**
- * Judges the `schemaVersion` of a stored ledger, so that a store checks the version before it parses the rest: a file
- * of an unknown version is refused as it is, never parsed as the current version and never replaced. The stored
- * record arrives with its envelope parsed (the reading layer reads that one field); this judges the version.
+ * Judges the `schemaVersion` of a stored ledger, so that a ledger is judged by its version before anything reads the
+ * rest of it: a ledger of an unknown version is refused as it is, never read as the current version and never
+ * replaced. The stored record arrives with its envelope read (the reading layer reads that one field); this judges
+ * the version against the versions this binary reads.
  */
 export function checkLedgerVersion(stored: {
   readonly schemaVersion: unknown;
-}): Result<(typeof LEDGER_SCHEMA_VERSIONS_READ)[number], LedgerVersionUnsupported> {
+}): Result<LedgerSchemaVersion, LedgerVersionUnsupported> {
   const { schemaVersion } = stored;
-  return LEDGER_SCHEMA_VERSIONS_READ.includes(schemaVersion as (typeof LEDGER_SCHEMA_VERSIONS_READ)[number])
-    ? ok(schemaVersion as (typeof LEDGER_SCHEMA_VERSIONS_READ)[number])
+  const version = schemaVersion as LedgerSchemaVersion;
+  return LEDGER_SCHEMA_VERSIONS_READ.includes(version)
+    ? ok(version)
     : err({ _tag: "LedgerVersionUnsupported", schemaVersion, supported: [...LEDGER_SCHEMA_VERSIONS_READ] });
+}
+
+/**
+ * The version a ledger is stored in: `LEDGER_SCHEMA_VERSION_DRIVE_ROOT` when it holds a path from a drive root, be it
+ * an entry's, a pending operation's, a kept record's or a directory claim's, and `LEDGER_SCHEMA_VERSION` for every
+ * other. In memory a ledger is always `LEDGER_SCHEMA_VERSION`; `saveLedger` stamps this on the snapshot it hands the
+ * repository, so that every repository stores the version, none having to know the rule.
+ */
+export function storedLedgerVersion(snapshot: LedgerSnapshot): LedgerSchemaVersion {
+  const paths = [
+    ...Object.values(snapshot.entries).map((entry) => entry.locator.path),
+    ...snapshot.pending.map((op) => op.locator.path),
+    ...Object.values(snapshot.kept ?? {}).map((record) => record.locator.path),
+    ...Object.values(snapshot.directories ?? {}).map((claim) => claim.path)
+  ];
+  return paths.some(fromDriveRoot) ? LEDGER_SCHEMA_VERSION_DRIVE_ROOT : LEDGER_SCHEMA_VERSION;
 }
 
 const samePreImage = (a: PreImage, b: PreImage): boolean =>
@@ -147,10 +181,13 @@ export class Ledger {
     }
     // A schema-1 ledger migrates as it is, with no directory claims: what it predates has unknown provenance, which
     // stays unknown, never inferred from today's emptiness. Lineage, revision, entries and pre-images carry over.
-    const snapshot: LedgerSnapshot =
-      version.value === LEDGER_SCHEMA_VERSION
-        ? stored
-        : (({ directories: _unknown, ...rest }) => ({ ...rest, schemaVersion: LEDGER_SCHEMA_VERSION }))(stored);
+    // Every ledger is the current version in memory; the version it is stored in is decided when it is saved, by
+    // `saveLedger`, from the paths it holds.
+    const { directories: _unknown, ...rest } = stored;
+    const snapshot: LedgerSnapshot = {
+      ...(version.value === 1 ? rest : stored),
+      schemaVersion: LEDGER_SCHEMA_VERSION
+    };
     const invalid = (reason: string, key?: LocatorKey): Result<never, InvalidLedger> =>
       err(key === undefined ? { _tag: "InvalidLedger", reason } : { _tag: "InvalidLedger", reason, key });
     if (snapshot.lineage === "") {

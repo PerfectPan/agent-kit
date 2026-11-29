@@ -2,12 +2,16 @@ import { builtinInstallAdapters as testInstall } from "./support/providers.js";
 import { builtinHookDialects as testHooks } from "./support/providers.js";
 import { afterEach, describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 
+import { LedgerRepository } from "../src/application/ports.js";
 import { applyInstall } from "../src/application/use-cases/apply-install.js";
 import { doctor } from "../src/application/use-cases/doctor.js";
 import { inventory } from "../src/application/use-cases/inventory.js";
 import { planInstall } from "../src/application/use-cases/plan-install.js";
 import { verify } from "../src/application/use-cases/verify.js";
+import { locatorKey } from "../src/domain/install-plan/value-objects/artifact-locator.js";
+import type { LedgerSnapshot } from "../src/domain/ledger/aggregates/ledger.js";
 import { demoBundle, SHIM } from "./support/bundles.js";
 import { removeTestHomes, testHome } from "./support/home.js";
 
@@ -190,6 +194,51 @@ describe("doctor", () => {
     }
   );
 
+  it.effect("on Windows counts a program as present under an executable extension, a dot in its name or not", () => {
+    const home = testHome();
+    const present = String.raw`"C:\tools\notify" --x`;
+    // A version in the name is no extension to the shells: cmd and PowerShell run `tool-1.2.exe` for it too.
+    const versioned = String.raw`"C:\tools\tool-1.2" --x`;
+    const missing = "C:/tools/other --x";
+    home.write(
+      ".gemini/settings.json",
+      `${JSON.stringify(
+        {
+          hooks: {
+            Stop: [
+              { hooks: [{ type: "command", command: present }] },
+              { hooks: [{ type: "command", command: versioned }] },
+              { hooks: [{ type: "command", command: missing }] }
+            ]
+          }
+        },
+        null,
+        2
+      )}\n`
+    );
+    const stat = home.platform.fs.stat.bind(home.platform.fs);
+    // The disk holds `notify.exe` and `tool-1.2.exe` only, as a Windows installation commonly does.
+    const onDisk = new Set([String.raw`C:\tools\notify.exe`, String.raw`C:\tools\tool-1.2.exe`]);
+    const platform = {
+      ...home.platform,
+      os: "win32",
+      fs: {
+        ...home.platform.fs,
+        stat: (path: string, options?: { readonly followSymlinks?: boolean }) =>
+          onDisk.has(path) ? Promise.resolve({ kind: "file", size: 0, mtimeMs: 0 }) : stat(path, options)
+      }
+    } satisfies typeof home.platform;
+    return Effect.gen(function* () {
+      const checks = yield* doctor({
+        agents: ["gemini-cli"],
+        providers: { install: testInstall, hooks: testHooks }
+      });
+      expect(checks.filter((check) => check.name === "stale-path").map((check) => check.message)).toEqual([
+        "C:/tools/other does not exist"
+      ]);
+    }).pipe(Effect.provide(home.layer(platform)));
+  });
+
   it.effect(
     "reads a hook file leniently: a timeout of another type counts as absent, and hooks it cannot read are skipped",
     () => {
@@ -366,6 +415,82 @@ describe("doctor", () => {
       ["drift", "user-modified"],
       ["lock", "the platform has no SQLite, and no other LedgerLock was provided"]
     ]);
+  });
+
+  it.effect("says why the ledger cannot be used and which record was refused, not the error's tag alone", () => {
+    const home = testHome();
+    const hook = {
+      kind: "json-entry",
+      path: String.raw`C:\me\.claude/settings.json`,
+      pointer: "/hooks/Stop",
+      member: "/opt/demo/bin/demo-hook --agent claude-code",
+      memberIn: "hook-group"
+    } as const;
+    const entry = {
+      locator: hook,
+      owners: ["demo-app"],
+      activeOwner: "demo-app",
+      agents: ["claude-code"],
+      bundleVersion: "1",
+      toolVersion: "0.28.0",
+      contentHash: `sha256:${"a".repeat(64)}`,
+      preImage: { existed: false },
+      appliedAt: "2026-11-01T00:00:00.000Z",
+      entryRevision: 1
+    };
+    const forward = { ...hook, path: "C:/me/.claude/settings.json" };
+    // Two entries for one hook, one spelled as 0.28.0 spelled the path and one as the kit does: nothing says which
+    // record is true, so the ledger is refused, and the user is told which record to look at and what to do.
+    home.write(
+      ".local/state/agent-kit/harness/user/ledger.json",
+      `${JSON.stringify({
+        schemaVersion: 2,
+        lineage: "lineage",
+        revision: 1,
+        entries: { [locatorKey(hook)]: entry, [locatorKey(forward)]: { ...entry, locator: forward } },
+        pending: []
+      })}\n`
+    );
+    return Effect.gen(function* () {
+      const checks = yield* doctor({ agents: ["grok"], providers: { install: testInstall, hooks: testHooks } });
+      const ledger = checks.find((check) => check.name === "ledger");
+      expect(ledger).toMatchObject({ name: "ledger", status: "error" });
+      // Both records are named as the file keys them, one per spelling, with the remedy; the file repository names
+      // no file, as the message is the same for a repository that has none.
+      expect(ledger?.message).toBe(
+        "the ledger cannot be used: two entries name one locator once read with forward separators, as an earlier " +
+          `version stored it under both spellings, under the keys ${locatorKey(hook)} and ${locatorKey(forward)}: ` +
+          "keep the entry that describes what is installed and delete the other from the ledger"
+      );
+    }).pipe(Effect.provide(home.layer()));
+  });
+
+  it.effect("reports a ledger of an unknown version that a repository hands over unread, instead of failing", () => {
+    // A repository that leaves the version to the kit hands over what a newer kit wrote: entries of another shape.
+    // Read before its version is judged, such a record ends the use case as a defect, which nothing reports.
+    const home = testHome();
+    const newer = {
+      schemaVersion: 4,
+      lineage: "lineage",
+      revision: 1,
+      entries: { k: { target: "C:/x" } },
+      pending: []
+    };
+    const unread = Layer.succeed(LedgerRepository, {
+      // A repository that does not honor the port's declared return type.
+      load: () => Effect.succeed(newer as unknown as LedgerSnapshot),
+      save: () => Effect.die("unexpected save"),
+      putPreImage: () => Effect.die("unexpected putPreImage"),
+      getPreImage: () => Effect.die("unexpected getPreImage")
+    });
+    return Effect.gen(function* () {
+      const checks = yield* doctor({ agents: ["grok"], providers: { install: testInstall, hooks: testHooks } });
+      expect(checks.find((check) => check.name === "ledger")).toEqual({
+        name: "ledger",
+        status: "error",
+        message: "the ledger cannot be used: schema version 4 is not supported; this kit reads 1, 2, 3"
+      });
+    }).pipe(Effect.provide(Layer.merge(home.layer(), unread)));
   });
 
   it.effect(

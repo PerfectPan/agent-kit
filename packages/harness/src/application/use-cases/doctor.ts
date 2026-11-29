@@ -1,6 +1,7 @@
 import { definedFields, lookupService } from "@rivus/agent-kit-catalog/public";
 import type { InstallProviders } from "../providers.js";
 import type { CodingAgentId } from "@rivus/agent-kit-catalog/public";
+import type { Platform } from "@rivus/agent-kit-platform/public";
 import { PlatformService } from "@rivus/agent-kit-platform/effect";
 import * as Effect from "effect/Effect";
 import * as z from "zod/mini";
@@ -22,9 +23,10 @@ import {
   hookHealth,
   type HookProblem
 } from "../../domain/lifecycle/services/hook-health.js";
-import { hookProgram } from "../services/hook-program.js";
+import { hookProgram, programCandidates } from "../services/hook-program.js";
+import { expandHookSourcePattern } from "../services/hook-source-pattern.js";
 import { ledgerScope, type ScopeOptions } from "../services/ledger-scope.js";
-import { loadLedger } from "../services/ledger-session.js";
+import { type LedgerReadError, loadLedger } from "../services/ledger-session.js";
 import { observe, registrationLookup } from "../services/observe.js";
 import { type HarnessServices, planSetup, type PlanSetup, requireUserScope } from "./plan-install.js";
 import { resolvePath } from "../services/resolve-path.js";
@@ -60,6 +62,18 @@ const hookCheck = (finding: HookFinding): Check => ({
   message: hookMessage(finding),
   locator: finding.locator
 });
+
+/** What keeps a ledger from being used, from the failure `loadLedger` reported; a refused record names its key. */
+function ledgerMessage(failure: LedgerReadError): string {
+  switch (failure._tag) {
+    case "LedgerRepositoryFailure":
+      return `${failure.reason}: ${failure.message}`;
+    case "LedgerVersionUnsupported":
+      return `schema version ${String(failure.schemaVersion)} is not supported; this kit reads ${failure.supported.join(", ")}`;
+    case "InvalidLedger":
+      return failure.key === undefined ? failure.reason : `${failure.reason} (key ${failure.key})`;
+  }
+}
 
 export interface DoctorOptions extends ScopeOptions {
   /** Only this owner's ledger entries are compared with the disk; every owner's by default. */
@@ -103,33 +117,6 @@ const HookListElement = z.looseObject({
 });
 const NamedHookGroup = z.looseObject({ hooks: z.array(z.unknown()) });
 const NamedHooks = z.record(z.string(), z.unknown());
-
-/** The paths a source names, with each `*` segment expanded to the entries of its directory. */
-function expand(pattern: string): Effect.Effect<readonly string[], never, PlatformService> {
-  return Effect.gen(function* () {
-    const { fs } = yield* PlatformService;
-    let paths = [""];
-    for (const segment of pattern.split("/").slice(1)) {
-      if (!segment.includes("*")) {
-        paths = paths.map((path) => `${path}/${segment}`);
-        continue;
-      }
-      const matcher = new RegExp(
-        `^${segment
-          .split("*")
-          .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
-          .join(".*")}$`
-      );
-      const next: string[] = [];
-      for (const dir of paths) {
-        const entries = yield* Effect.promise(() => fs.list(dir).catch(() => []));
-        next.push(...entries.filter((entry) => matcher.test(entry.name)).map((entry) => `${dir}/${entry.name}`));
-      }
-      paths = next;
-    }
-    return paths;
-  });
-}
 
 /** The command hooks in one file, by the event the file names them under. */
 function hooksInFile(
@@ -242,6 +229,18 @@ function hooksInFile(
   });
 }
 
+/** Whether the absolute program of a hook command is on disk, under any of the names a shell would run it as. */
+function programExists(program: string, platform: Platform): Effect.Effect<boolean> {
+  return Effect.promise(async () => {
+    for (const candidate of programCandidates(program, platform.os)) {
+      if ((await platform.fs.stat(candidate, { followSymlinks: true }).catch(() => undefined)) !== undefined) {
+        return true;
+      }
+    }
+    return false;
+  });
+}
+
 /**
  * Every command hook `agent` runs: from its own files, and from the files of other agents it runs by default (Grok
  * and Cursor run Claude Code's settings file), renamed to its own event names.
@@ -257,7 +256,7 @@ function agentHooks(
       own: boolean,
       rename?: Readonly<Record<string, string>>
     ) {
-      for (const path of yield* expand(source.path)) {
+      for (const path of yield* expandHookSourcePattern(source.path)) {
         const resolved = yield* Effect.orElseSucceed(resolvePath(path), () => path);
         for (const hook of yield* hooksInFile(source, resolved)) {
           const event = rename === undefined ? hook.event : rename[hook.event];
@@ -333,7 +332,11 @@ export function doctor(options: DoctorOptions): Effect.Effect<readonly Check[], 
 
     const loaded = yield* Effect.result(loadLedger(scope));
     if (loaded._tag === "Failure") {
-      checks.push({ name: "ledger", status: "error", message: `the ledger cannot be used: ${loaded.failure._tag}` });
+      checks.push({
+        name: "ledger",
+        status: "error",
+        message: `the ledger cannot be used: ${ledgerMessage(loaded.failure)}`
+      });
     } else {
       const { ledger } = loaded.success;
       checks.push({
@@ -394,12 +397,9 @@ export function doctor(options: DoctorOptions): Effect.Effect<readonly Check[], 
       const hooks = yield* agentHooks(agent, setup);
       const findings: HookFinding[] = [];
       for (const hook of hooks.filter((found) => found.own)) {
-        const program = hookProgram(hook.command);
+        const program = hookProgram(hook.command, platform.os);
         if (program !== undefined && !exists.has(program)) {
-          const stat = yield* Effect.promise(() =>
-            platform.fs.stat(program, { followSymlinks: true }).catch(() => undefined)
-          );
-          exists.set(program, stat !== undefined);
+          exists.set(program, yield* programExists(program, platform));
         }
         findings.push(
           ...hookHealth(

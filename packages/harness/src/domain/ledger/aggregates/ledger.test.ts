@@ -9,7 +9,13 @@ import type { ObservedArtifact } from "../../install-plan/spi/observed-artifact.
 import type { ContentHash } from "../value-objects/content-hash.js";
 import type { LedgerEntrySnapshot } from "../entities/ledger-entry.js";
 import type { PendingOperationSnapshot } from "../entities/pending-operation.js";
-import { checkLedgerVersion, LEDGER_SCHEMA_VERSION, Ledger, type LedgerSnapshot } from "./ledger.js";
+import {
+  checkLedgerVersion,
+  LEDGER_SCHEMA_VERSION,
+  Ledger,
+  type LedgerSnapshot,
+  storedLedgerVersion
+} from "./ledger.js";
 
 const HOME = "/u/me";
 const OWNER = "agent-presence";
@@ -236,11 +242,11 @@ describe("Ledger", () => {
   });
 
   it("refuses an unknown schema version and leaves the stored data as it was", () => {
-    const stored = { ...snapshot([entry(file("a"))]), schemaVersion: 3 };
+    const stored = { ...snapshot([entry(file("a"))]), schemaVersion: 4 };
     const before = JSON.stringify(stored);
     expect(Ledger.restore(stored)).toEqual({
       ok: false,
-      error: { _tag: "LedgerVersionUnsupported", schemaVersion: 3, supported: [1, LEDGER_SCHEMA_VERSION] }
+      error: { _tag: "LedgerVersionUnsupported", schemaVersion: 4, supported: [1, 2, 3] }
     });
     expect(JSON.stringify(stored)).toBe(before);
     for (const schemaVersion of ["2", 0, undefined]) {
@@ -251,22 +257,60 @@ describe("Ledger", () => {
     }
     expect(checkLedgerVersion({ schemaVersion: 1 })).toEqual({ ok: true, value: 1 });
     expect(checkLedgerVersion({ schemaVersion: 2 })).toEqual({ ok: true, value: 2 });
+    expect(checkLedgerVersion({ schemaVersion: 3 })).toEqual({ ok: true, value: 3 });
   });
 
-  it("migrates a schema-1 ledger on load without claiming its directories", () => {
-    const stored = { ...snapshot([entry(file("a"))]), schemaVersion: 1 };
-    const restored = Ledger.restore(stored);
-    expect(restored.ok).toBe(true);
-    if (!restored.ok) {
-      throw new Error("not restored");
-    }
-    const migrated = restored.value.toSnapshot();
+  it("reads a schema-1 ledger without claiming its directories, and a schema-3 ledger as it is", () => {
+    const stored = { ...snapshot([entry(file("a"))]) };
+    const claimed = {
+      ...stored,
+      directories: { "/u/me/.claude/skills": { path: "/u/me/.claude/skills", owners: [OWNER], entryRevision: 1 } }
+    };
     // Provenance stays unknown: the directories a schema-1 ledger predates are never inferred from emptiness.
-    expect(migrated.schemaVersion).toBe(LEDGER_SCHEMA_VERSION);
-    expect(migrated.directories).toBeUndefined();
-    expect(migrated.lineage).toBe(stored.lineage);
-    expect(migrated.revision).toBe(stored.revision);
-    expect(migrated.entries).toEqual(stored.entries);
+    expect(restore({ ...claimed, schemaVersion: 1 }).toSnapshot()).toEqual({
+      ...stored,
+      schemaVersion: LEDGER_SCHEMA_VERSION
+    });
+    // Which version a ledger is stored in is decided when it is saved; in memory every ledger is the current version.
+    expect(restore({ ...claimed, schemaVersion: 3 }).toSnapshot()).toEqual({
+      ...claimed,
+      schemaVersion: LEDGER_SCHEMA_VERSION
+    });
+  });
+
+  it("stores a ledger in the drive-root version when any record of it holds a path from a drive root", () => {
+    const posix = file("a");
+    const directory = `${HOME}/.claude/skills/a`;
+    const operation: PendingOperationSnapshot = {
+      planId: "plan-1",
+      owner: OWNER,
+      bundleVersion: "1.0.0",
+      toolVersion: "0.1.0",
+      locator: posix,
+      action: "create",
+      agents: ["claude-code"],
+      precondition: { absent: true },
+      startedAt: AT
+    };
+    const base = snapshot([entry(posix)], {
+      pending: [operation],
+      kept: { [locatorKey(posix)]: { locator: posix, owner: "other-app", keptAt: AT } },
+      directories: { [directory]: { path: directory, owners: [OWNER], entryRevision: 1 } }
+    });
+    expect(storedLedgerVersion(base)).toBe(LEDGER_SCHEMA_VERSION);
+    const drive = { ...posix, path: "C:/me/.claude/skills/a/SKILL.md" };
+    const driveDirectory = "C:/me/.claude/skills/a";
+    for (const [map, records] of [
+      ["entries", { [locatorKey(drive)]: entry(drive) }],
+      ["pending", [{ ...operation, locator: drive }]],
+      ["kept", { [locatorKey(drive)]: { locator: drive, owner: "other-app", keptAt: AT } }],
+      ["directories", { [driveDirectory]: { path: driveDirectory, owners: [OWNER], entryRevision: 1 } }]
+    ] as const) {
+      expect(storedLedgerVersion({ ...base, [map]: records })).toBe(3);
+    }
+    // As 0.28.0 spelled it: the directories realpath resolved with backslashes, the file appended with `/`.
+    const spelled = { ...posix, path: String.raw`C:\me\.claude\skills\a/SKILL.md` };
+    expect(storedLedgerVersion({ ...base, entries: { [locatorKey(spelled)]: entry(spelled) } })).toBe(3);
   });
 
   it.each([

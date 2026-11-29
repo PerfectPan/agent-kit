@@ -132,10 +132,17 @@ export interface RevisionConflict {
  * Where ledgers and their pre-images live. Calling convention:
  *
  * - `load` checks `schemaVersion` before anything else and fails with `LedgerVersionUnsupported` for a ledger it does
- *   not know, which stays on disk untouched; it never returns a ledger it could not validate.
+ *   not know, which is left stored as it is; it never returns a ledger it could not validate. It returns the ledger as
+ *   stored, paths and keys alike: `loadLedger` reads the paths in the kit's spelling, whatever the repository did with
+ *   them, so that every repository yields the same ledger.
  * - `save` writes only over the revision `expectedRevision` (`undefined`: nothing stored) and fails with
  *   `RevisionConflict` instead of writing otherwise. That comparison is enough because every writer holds the scope's
  *   LedgerLock; the repository does not lock by itself.
+ * - The snapshot `save` gets is stored as it is, `schemaVersion` included, and `load` returns it as stored: `saveLedger`
+ *   has set the version already, 3 for a ledger with a path from a drive root and 2 for every other, so that a binary
+ *   of an earlier version refuses the former instead of reading it as it resolves paths. The repository decides
+ *   nothing about the version and calls nothing to find it; one that stored 2 for every ledger would have the earlier
+ *   binary read a Windows ledger under its own path spelling.
  * - Pre-images are content-addressed and never deleted by `save`, so a ledger always finds the blobs it names.
  * - Only local directories are supported.
  */

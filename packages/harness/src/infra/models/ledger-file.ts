@@ -2,10 +2,10 @@ import { err, ok, type Result } from "@rivus/agent-kit-catalog/public";
 import { isPlainObject } from "es-toolkit";
 import * as z from "zod/mini";
 
-import { type ArtifactContent } from "../../domain/ledger/value-objects/content-hash.js";
 import { checkLedgerVersion, type LedgerSnapshot } from "../../domain/ledger/aggregates/ledger.js";
 import { type InvalidLedger } from "../../domain/ledger/errors/invalid-ledger.js";
 import { type LedgerVersionUnsupported } from "../../domain/ledger/errors/ledger-version-unsupported.js";
+import { type ArtifactContent } from "../../domain/ledger/value-objects/content-hash.js";
 
 const Locator = z.object({
   kind: z.enum(["file", "dir", "symlink", "json-entry", "toml-entry", "managed-block", "cli-registration"]),
@@ -97,7 +97,8 @@ export function storedLedgerEnvelope(json: unknown): {
 
 /**
  * Reads a stored ledger: the version first, so that a file a newer kit wrote is refused as it is, then its shape. The
- * domain checks the invariants when it restores the snapshot.
+ * paths stay as stored; `loadLedger` reads them in the kit's spelling before the domain restores the snapshot and
+ * checks the invariants.
  */
 export function decodeLedger(text: string): Result<LedgerSnapshot, LedgerVersionUnsupported | InvalidLedger> {
   let json: unknown;
@@ -111,14 +112,19 @@ export function decodeLedger(text: string): Result<LedgerSnapshot, LedgerVersion
     return version;
   }
   const parsed = Snapshot.safeParse(json);
-  return parsed.success
-    ? ok(parsed.data as LedgerSnapshot)
-    : err({
-        _tag: "InvalidLedger",
-        reason: `the ledger file has an unexpected shape: ${parsed.error.issues[0]?.message}`
-      });
+  if (!parsed.success) {
+    return err({
+      _tag: "InvalidLedger",
+      reason: `the ledger file has an unexpected shape: ${parsed.error.issues[0]?.message}`
+    });
+  }
+  return ok(parsed.data as LedgerSnapshot);
 }
 
+/**
+ * The ledger as a file stores it: as given, the version `saveLedger` stamped included, which a binary of an earlier
+ * version refuses rather than misreads.
+ */
 export function encodeLedger(snapshot: LedgerSnapshot): string {
   return `${JSON.stringify(snapshot, null, 2)}\n`;
 }

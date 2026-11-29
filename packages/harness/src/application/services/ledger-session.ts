@@ -4,10 +4,17 @@ import type * as Scope from "effect/Scope";
 import { isPlainObject } from "es-toolkit";
 
 import { type InvalidLedger } from "../../domain/ledger/errors/invalid-ledger.js";
-import { Ledger, type LedgerRecovery, type LedgerTransition } from "../../domain/ledger/aggregates/ledger.js";
+import {
+  checkLedgerVersion,
+  Ledger,
+  type LedgerRecovery,
+  type LedgerTransition,
+  storedLedgerVersion
+} from "../../domain/ledger/aggregates/ledger.js";
 import { type LedgerBusy } from "../../domain/ledger/errors/ledger-busy.js";
 import { type LedgerVersionUnsupported } from "../../domain/ledger/errors/ledger-version-unsupported.js";
 import { type PendingProbe } from "../../domain/ledger/entities/pending-operation.js";
+import { readStoredLedger } from "../../domain/ledger/services/stored-ledger.js";
 import { fromResult } from "./from-result.js";
 import { observe, type RegistrationLookup } from "./observe.js";
 import {
@@ -53,10 +60,26 @@ export function loadLedger(
       return { ledger: yield* fromResult(Ledger.create(lineage ?? crypto.randomUUID())), stored: false };
     }
     // An external repository implementation can return invalid containers despite the port's declared type.
-    if (!isPlainObject(snapshot) || !isPlainObject(snapshot.entries) || !Array.isArray(snapshot.pending)) {
-      return yield* Effect.fail({ _tag: "InvalidLedger", reason: "entries or pending are missing" } as const);
+    const invalid: InvalidLedger = { _tag: "InvalidLedger", reason: "entries or pending are missing" };
+    if (!isPlainObject(snapshot)) {
+      return yield* Effect.fail(invalid);
     }
-    return { ledger: yield* fromResult(Ledger.restore(snapshot)), stored: true };
+    // By its version before anything else reads it: a ledger a newer kit wrote may hold records of a shape this one
+    // does not know, and reading them would end as a defect rather than as the refusal `doctor` reports.
+    const version = checkLedgerVersion(snapshot);
+    if (!version.ok) {
+      return yield* Effect.fail(version.error);
+    }
+    if (!isPlainObject(snapshot.entries) || !Array.isArray(snapshot.pending)) {
+      return yield* Effect.fail(invalid);
+    }
+    // Whatever repository held it, the ledger is read in the spelling the kit compares paths by, so that every
+    // repository yields the one the file repository would; a record that cannot be settled is refused here.
+    const read = readStoredLedger(snapshot);
+    if (!read.ok) {
+      return yield* Effect.fail(read.error);
+    }
+    return { ledger: yield* fromResult(Ledger.restore(read.value)), stored: true };
   });
 }
 
@@ -78,10 +101,18 @@ export function saveLedger(
       return from;
     }
     const repository = yield* LedgerRepository;
+    // The version to store is decided here, as the migration is decided in `loadLedger`, for every repository alike:
+    // a repository stores the snapshot as it is given, and none has to know the rule. In memory the ledger is always
+    // `LEDGER_SCHEMA_VERSION`; one with a path from a drive root is stored in a version an earlier binary refuses.
+    const snapshot = transition.state.toSnapshot();
     // Uninterruptible, so that an interrupted caller releases the LedgerLock only after the write has landed: a late
     // rename after another process took the lock would roll the ledger back.
     yield* Effect.uninterruptible(
-      repository.save(scope, transition.state.toSnapshot(), from.stored ? from.ledger.revision : undefined)
+      repository.save(
+        scope,
+        { ...snapshot, schemaVersion: storedLedgerVersion(snapshot) },
+        from.stored ? from.ledger.revision : undefined
+      )
     );
     return { ledger: transition.state, stored: true };
   });
