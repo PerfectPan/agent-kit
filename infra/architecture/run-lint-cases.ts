@@ -267,7 +267,9 @@ function report(name: string, path: string, expected: readonly string[], diagnos
   return pass;
 }
 
-const copy = realpathSync(mkdtempSync(join(tmpdir(), "boundary-cases-")));
+// The native realpath, which is the one pnpm reports project paths with: the JavaScript walk of `realpathSync` keeps
+// the 8.3 short names of a Windows temp directory, and `ROOT` of the copy, derived from this path, has to match them.
+const copy = realpathSync.native(mkdtempSync(join(tmpdir(), "boundary-cases-")));
 const removeCopy = (): void => rmSync(copy, { recursive: true, force: true });
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
   process.once(signal, () => {
@@ -280,6 +282,13 @@ const started = performance.now();
 let failures = 0;
 try {
   copyRepository(copy);
+  // Every case relies on the copy's `vite.config.ts` files listing the workspace projects under their real paths.
+  const listed = workspaceProjects(copy).map(({ folder }) => folder);
+  if (!listed.includes("packages/sessions")) {
+    throw new Error(
+      `The copy at ${copy} lists no packages/sessions project; pnpm reports: ${listed.join(", ") || "nothing"}`
+    );
+  }
   // Context adapter targets must resolve even after the last agent implementation moves out.
   const adapters = join(copy, "packages/sessions/src/domain/session/adapters/probe");
   mkdirSync(adapters, { recursive: true });
