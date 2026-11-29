@@ -2,12 +2,12 @@ import { PlatformService } from "@rivus/agent-kit-platform/effect";
 import * as Effect from "effect/Effect";
 
 import type { ArtifactIoFailure } from "../ports.js";
+import { fromDriveRoot } from "../../lib/windows-path.js";
 
 const separator = (path: string, isWin: boolean): number =>
   isWin ? Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) : path.lastIndexOf("/");
 
-const isAbsolute = (path: string, isWin: boolean): boolean =>
-  path.startsWith("/") || (isWin && /^[A-Za-z]:[\\/]/.test(path));
+const isAbsolute = (path: string, isWin: boolean): boolean => path.startsWith("/") || (isWin && fromDriveRoot(path));
 
 function normalizeAbsolute(path: string, isWin: boolean): string {
   const drive = isWin ? (/^[A-Za-z]:/.exec(path)?.[0] ?? "") : "";

@@ -1,5 +1,6 @@
 import type { CodingAgentId } from "@rivus/agent-kit-catalog/public";
 
+import { fromDriveRoot } from "../../../lib/windows-path.js";
 import { hasLegacyMarker } from "../../bundle/services/legacy-markers.js";
 import { type ArtifactLocatorSnapshot, pointerTail } from "../../install-plan/value-objects/artifact-locator.js";
 import type { HookDialect } from "../spi/hook-dialect.js";
@@ -49,9 +50,8 @@ export interface CommandHook {
 /** The event a locator addresses, as the file names it: the pointer's last segment, unescaped. No pointer names none. */
 const eventOf = (locator: ArtifactLocatorSnapshot): string => pointerTail(locator.pointer) ?? "";
 
-/** A path from a drive root, absolute on Windows, where the caller supplies such a program. */
-const DRIVE_ROOT = /^[A-Za-z]:[\\/]/;
-const isAbsolute = (program: string): boolean => program.startsWith("/") || DRIVE_ROOT.test(program);
+/** A program from `/`, or from a drive root where the caller supplies one, which is absolute on Windows. */
+const isAbsolute = (program: string): boolean => program.startsWith("/") || fromDriveRoot(program);
 
 /**
  * Problems with one hook registration: an event its dialect does not know, under none of its alias spellings either,
