@@ -8,14 +8,14 @@ import { registrationLookup, registrationState } from "../src/application/servic
 import { buildInstallPlan } from "../src/domain/install-plan/factories/build-install-plan.js";
 import { type ArtifactLocatorSnapshot, locatorKey } from "../src/domain/install-plan/value-objects/artifact-locator.js";
 import { Ledger } from "../src/domain/ledger/aggregates/ledger.js";
+import { readStoredLedger } from "../src/domain/ledger/services/stored-ledger.js";
 import { type ContentHash } from "../src/domain/ledger/value-objects/content-hash.js";
-import { decodeLedger } from "../src/infra/models/ledger-file.js";
 import { builtinInstallAdapters } from "./support/providers.js";
 
 /**
  * A ledger that 0.28.0 and earlier wrote on Windows spells the directories realpath resolved with backslashes and
  * appends the file with `/`. The kit now resolves the same file with forward separators and compares locators as
- * strings, so the stored text is read through `decodeLedger` before the domain sees it.
+ * strings, so a stored snapshot is read through `readStoredLedger`, as `loadLedger` does, before the domain sees it.
  */
 const OLD = String.raw`C:\me\.claude/settings.json`;
 const NEW = "C:/me/.claude/settings.json";
@@ -42,9 +42,9 @@ const entryOf = (locator: ArtifactLocatorSnapshot, agent = "claude-code") => ({
   entryRevision: 1
 });
 
-/** The ledger as the repository hands it over: the stored text through `decodeLedger`, then the domain's checks. */
+/** The ledger as `loadLedger` hands it over: the stored snapshot read in the kit's spelling, then the domain's checks. */
 function storedLedger(snapshot: object) {
-  const decoded = decodeLedger(`${JSON.stringify(snapshot)}\n`);
+  const decoded = readStoredLedger(snapshot as Parameters<typeof readStoredLedger>[0]);
   if (!decoded.ok) {
     throw new Error(JSON.stringify(decoded.error));
   }
@@ -98,8 +98,16 @@ describe("a ledger stored with backslash separators", () => {
       [seen]
     );
 
-    expect(steps(plan)).not.toContainEqual(expect.objectContaining({ action: "remove" }));
-    expect(plan).toMatchObject({ ok: false, error: { _tag: "PlanConflict" } });
+    // The plan refuses to remove the hook the user kept, as a conflict at the locator the kit resolves, and plans
+    // nothing else: the conflict is the whole plan.
+    expect(plan).toEqual({
+      ok: false,
+      error: {
+        _tag: "PlanConflict",
+        planId: "plan-1",
+        conflicts: [{ step: expect.objectContaining({ action: "conflict", locator: at(NEW, userHook) }), choices: [] }]
+      }
+    });
   });
 
   it("plans a reinstall of the owner's own hook as a no-op, not as overlapping locators", () => {

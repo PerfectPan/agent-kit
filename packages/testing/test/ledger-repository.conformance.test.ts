@@ -1,4 +1,8 @@
-import { LEDGER_SCHEMA_VERSION, type LedgerSnapshot } from "@rivus/agent-kit-harness/spi";
+import {
+  LEDGER_SCHEMA_VERSION,
+  LEDGER_SCHEMA_VERSION_DRIVE_ROOT,
+  type LedgerSnapshot
+} from "@rivus/agent-kit-harness/spi";
 import { FileLedgerRepositoryLive, LedgerRepository, type LedgerScope } from "@rivus/agent-kit-harness/public";
 import type { Platform } from "@rivus/agent-kit-platform/public";
 import { PlatformService } from "@rivus/agent-kit-platform/effect";
@@ -11,7 +15,7 @@ import { createMemoryPlatform } from "../src/memory-platform.js";
 
 const SCOPE: LedgerScope = { key: "user", scope: "user" };
 const LEDGER_PATH = "/state/agent-kit/harness/user/ledger.json";
-const UNKNOWN_SCHEMA_VERSION = LEDGER_SCHEMA_VERSION + 1;
+const UNKNOWN_SCHEMA_VERSION = LEDGER_SCHEMA_VERSION_DRIVE_ROOT + 1;
 
 const sample = (revision: number): LedgerSnapshot => ({
   schemaVersion: LEDGER_SCHEMA_VERSION,

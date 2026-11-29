@@ -8,6 +8,7 @@ import { Ledger, type LedgerRecovery, type LedgerTransition } from "../../domain
 import { type LedgerBusy } from "../../domain/ledger/errors/ledger-busy.js";
 import { type LedgerVersionUnsupported } from "../../domain/ledger/errors/ledger-version-unsupported.js";
 import { type PendingProbe } from "../../domain/ledger/entities/pending-operation.js";
+import { readStoredLedger } from "../../domain/ledger/services/stored-ledger.js";
 import { fromResult } from "./from-result.js";
 import { observe, type RegistrationLookup } from "./observe.js";
 import {
@@ -56,7 +57,13 @@ export function loadLedger(
     if (!isPlainObject(snapshot) || !isPlainObject(snapshot.entries) || !Array.isArray(snapshot.pending)) {
       return yield* Effect.fail({ _tag: "InvalidLedger", reason: "entries or pending are missing" } as const);
     }
-    return { ledger: yield* fromResult(Ledger.restore(snapshot)), stored: true };
+    // Whatever repository held it, the ledger is read in the spelling the kit compares paths by, so that every
+    // repository yields the one the file repository would; a record that cannot be settled is refused here.
+    const read = readStoredLedger(snapshot);
+    if (!read.ok) {
+      return yield* Effect.fail(read.error);
+    }
+    return { ledger: yield* fromResult(Ledger.restore(read.value)), stored: true };
   });
 }
 

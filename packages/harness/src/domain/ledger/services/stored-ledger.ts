@@ -1,0 +1,90 @@
+import { definedFields, err, ok, type Result } from "@rivus/agent-kit-catalog/public";
+
+import { type ArtifactLocatorSnapshot, locatorKey } from "../../install-plan/value-objects/artifact-locator.js";
+import { forwardSeparators } from "../../../lib/windows-path.js";
+import { type LedgerSnapshot } from "../aggregates/ledger.js";
+import { type KeptArtifactSnapshot } from "../entities/kept-artifact.js";
+import { type LedgerEntrySnapshot } from "../entities/ledger-entry.js";
+import { type InvalidLedger } from "../errors/invalid-ledger.js";
+import { type DirClaimSnapshot } from "../value-objects/dir-claim.js";
+
+/** The locator with its path in the spelling the kit compares paths by. */
+const readLocator = (locator: ArtifactLocatorSnapshot): ArtifactLocatorSnapshot => {
+  const path = forwardSeparators(locator.path);
+  return path === locator.path ? locator : { ...locator, path };
+};
+
+/**
+ * The key a record is stored under once its locator is read: its own when the file keyed it by its locator, and as
+ * it was otherwise, for the domain to refuse.
+ */
+const readKey = (storedKey: string, before: ArtifactLocatorSnapshot, after: ArtifactLocatorSnapshot): string =>
+  storedKey === locatorKey(before) ? locatorKey(after) : storedKey;
+
+/**
+ * A stored ledger as the kit reads it, whatever repository held it, so that every repository yields the same ledger:
+ * each path from a drive root in the spelling the kit compares paths by, with forward separators. A ledger written on
+ * Windows by an earlier version of the kit spells the directories realpath resolved with backslashes, while locators,
+ * kept records and directory claims are compared as strings. A pointer and a hook's member are not paths and stay as
+ * stored. Reading is idempotent: a ledger already in this spelling is returned as it is.
+ *
+ * Records that fall together under one key once read are settled as one spelling would have settled them. Directory
+ * claims merge, their owners united and the higher revision kept, which is what `updateDirectories` records for a
+ * claim that gains an owner. A kept record keeps the latest `keptAt`, as a later keep replaces an earlier one. Two
+ * entries are refused, since nothing says which of the two records is true, and so are two claims of one key that
+ * name different paths. A record the file keyed by something other than its locator keeps that key for the domain to
+ * refuse.
+ */
+export function readStoredLedger(stored: LedgerSnapshot): Result<LedgerSnapshot, InvalidLedger> {
+  const entries: Record<string, LedgerEntrySnapshot> = {};
+  for (const [key, entry] of Object.entries(stored.entries)) {
+    const read = { ...entry, locator: readLocator(entry.locator) };
+    const at = readKey(key, entry.locator, read.locator);
+    if (Object.hasOwn(entries, at)) {
+      return err({
+        _tag: "InvalidLedger",
+        reason:
+          "two entries name one locator once read with forward separators, as an earlier version stored it under both " +
+          "spellings: keep the entry that describes what is installed and delete the other from the ledger file",
+        key: at
+      });
+    }
+    entries[at] = read;
+  }
+  const kept: Record<string, KeptArtifactSnapshot> = {};
+  for (const [key, record] of Object.entries(stored.kept ?? {})) {
+    const read = { ...record, locator: readLocator(record.locator) };
+    const at = readKey(key, record.locator, read.locator);
+    const earlier = kept[at];
+    if (earlier === undefined || Date.parse(earlier.keptAt) < Date.parse(read.keptAt)) {
+      kept[at] = read;
+    }
+  }
+  const directories: Record<string, DirClaimSnapshot> = {};
+  for (const [key, claim] of Object.entries(stored.directories ?? {})) {
+    const path = forwardSeparators(claim.path);
+    const at = key === claim.path ? path : key;
+    const existing = directories[at];
+    if (existing === undefined) {
+      directories[at] = path === claim.path ? claim : { ...claim, path };
+      continue;
+    }
+    if (existing.path !== path) {
+      return err({ _tag: "InvalidLedger", reason: "two directory claims under one key name different paths", key: at });
+    }
+    directories[at] = {
+      path,
+      owners: [...new Set([...existing.owners, ...claim.owners])].toSorted(),
+      entryRevision: Math.max(existing.entryRevision, claim.entryRevision)
+    };
+  }
+  return ok(
+    definedFields({
+      ...stored,
+      entries,
+      pending: stored.pending.map((op) => ({ ...op, locator: readLocator(op.locator) })),
+      kept: stored.kept === undefined ? undefined : kept,
+      directories: stored.directories === undefined ? undefined : directories
+    })
+  );
+}

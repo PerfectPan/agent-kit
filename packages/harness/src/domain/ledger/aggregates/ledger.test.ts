@@ -9,7 +9,13 @@ import type { ObservedArtifact } from "../../install-plan/spi/observed-artifact.
 import type { ContentHash } from "../value-objects/content-hash.js";
 import type { LedgerEntrySnapshot } from "../entities/ledger-entry.js";
 import type { PendingOperationSnapshot } from "../entities/pending-operation.js";
-import { checkLedgerVersion, LEDGER_SCHEMA_VERSION, Ledger, type LedgerSnapshot } from "./ledger.js";
+import {
+  checkLedgerVersion,
+  LEDGER_SCHEMA_VERSION,
+  LEDGER_SCHEMA_VERSION_DRIVE_ROOT,
+  Ledger,
+  type LedgerSnapshot
+} from "./ledger.js";
 
 const HOME = "/u/me";
 const OWNER = "agent-presence";
@@ -236,11 +242,11 @@ describe("Ledger", () => {
   });
 
   it("refuses an unknown schema version and leaves the stored data as it was", () => {
-    const stored = { ...snapshot([entry(file("a"))]), schemaVersion: 3 };
+    const stored = { ...snapshot([entry(file("a"))]), schemaVersion: 4 };
     const before = JSON.stringify(stored);
     expect(Ledger.restore(stored)).toEqual({
       ok: false,
-      error: { _tag: "LedgerVersionUnsupported", schemaVersion: 3, supported: [1, LEDGER_SCHEMA_VERSION] }
+      error: { _tag: "LedgerVersionUnsupported", schemaVersion: 4, supported: [1, 2, 3] }
     });
     expect(JSON.stringify(stored)).toBe(before);
     for (const schemaVersion of ["2", 0, undefined]) {
@@ -251,22 +257,36 @@ describe("Ledger", () => {
     }
     expect(checkLedgerVersion({ schemaVersion: 1 })).toEqual({ ok: true, value: 1 });
     expect(checkLedgerVersion({ schemaVersion: 2 })).toEqual({ ok: true, value: 2 });
+    expect(checkLedgerVersion({ schemaVersion: 3 })).toEqual({ ok: true, value: 3 });
   });
 
-  it("migrates a schema-1 ledger on load without claiming its directories", () => {
-    const stored = { ...snapshot([entry(file("a"))]), schemaVersion: 1 };
-    const restored = Ledger.restore(stored);
-    expect(restored.ok).toBe(true);
-    if (!restored.ok) {
-      throw new Error("not restored");
-    }
-    const migrated = restored.value.toSnapshot();
+  it("refuses the drive-root version for a reader of the versions before it, as a 0.28.0 binary is", () => {
+    // A binary that reads versions up to 2 refuses a ledger written since, rather than reading its paths as it
+    // resolves them, which would have it act on files it never resolved; see LEDGER_SCHEMA_VERSION_DRIVE_ROOT.
+    expect(checkLedgerVersion({ schemaVersion: LEDGER_SCHEMA_VERSION_DRIVE_ROOT }, [1, LEDGER_SCHEMA_VERSION])).toEqual(
+      {
+        ok: false,
+        error: { _tag: "LedgerVersionUnsupported", schemaVersion: 3, supported: [1, 2] }
+      }
+    );
+  });
+
+  it("reads a schema-1 ledger without claiming its directories, and a schema-3 ledger as it is", () => {
+    const stored = { ...snapshot([entry(file("a"))]) };
+    const claimed = {
+      ...stored,
+      directories: { "/u/me/.claude/skills": { path: "/u/me/.claude/skills", owners: [OWNER], entryRevision: 1 } }
+    };
     // Provenance stays unknown: the directories a schema-1 ledger predates are never inferred from emptiness.
-    expect(migrated.schemaVersion).toBe(LEDGER_SCHEMA_VERSION);
-    expect(migrated.directories).toBeUndefined();
-    expect(migrated.lineage).toBe(stored.lineage);
-    expect(migrated.revision).toBe(stored.revision);
-    expect(migrated.entries).toEqual(stored.entries);
+    expect(restore({ ...claimed, schemaVersion: 1 }).toSnapshot()).toEqual({
+      ...stored,
+      schemaVersion: LEDGER_SCHEMA_VERSION
+    });
+    // Which version a store writes is decided when it writes; in memory every ledger is the current version.
+    expect(restore({ ...claimed, schemaVersion: LEDGER_SCHEMA_VERSION_DRIVE_ROOT }).toSnapshot()).toEqual({
+      ...claimed,
+      schemaVersion: LEDGER_SCHEMA_VERSION
+    });
   });
 
   it.each([

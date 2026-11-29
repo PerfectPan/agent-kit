@@ -1,0 +1,204 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import { type ArtifactLocatorSnapshot, locatorKey } from "../../install-plan/value-objects/artifact-locator.js";
+import { LEDGER_SCHEMA_VERSION, Ledger, type LedgerSnapshot } from "../aggregates/ledger.js";
+import type { LedgerEntrySnapshot } from "../entities/ledger-entry.js";
+import { readStoredLedger } from "./stored-ledger.js";
+
+/** A hook in a settings file, spelled as 0.28.0 spelled a path it resolved on Windows: the directories realpath
+ * answered for, with backslashes, and the file appended with `/`. */
+const hook: ArtifactLocatorSnapshot = {
+  kind: "json-entry",
+  path: String.raw`C:\me\.claude/settings.json`,
+  pointer: "/hooks/Stop",
+  member: "/opt/demo/bin/demo-hook --agent claude-code",
+  memberIn: "hook-group"
+};
+const readHook: ArtifactLocatorSnapshot = { ...hook, path: "C:/me/.claude/settings.json" };
+const SKILL = String.raw`C:\me\.claude\skills\demo-app`;
+const KEPT_AT = "2026-11-02T00:00:00.000Z";
+
+const entry: LedgerEntrySnapshot = {
+  locator: hook,
+  owners: ["demo-app"],
+  activeOwner: "demo-app",
+  agents: ["claude-code"],
+  bundleVersion: "1",
+  toolVersion: "0.28.0",
+  contentHash: `sha256:${"a".repeat(64)}`,
+  preImage: { existed: false },
+  appliedAt: "2026-11-01T00:00:00.000Z",
+  entryRevision: 1
+};
+
+const stored: LedgerSnapshot = {
+  schemaVersion: LEDGER_SCHEMA_VERSION,
+  lineage: "lineage",
+  revision: 2,
+  entries: { [locatorKey(hook)]: entry },
+  pending: [
+    {
+      planId: "plan-1",
+      owner: "demo-app",
+      bundleVersion: "1",
+      toolVersion: "0.28.0",
+      locator: { kind: "file", path: `${SKILL}/SKILL.md` },
+      action: "create",
+      agents: ["claude-code"],
+      precondition: { absent: true },
+      startedAt: "2026-11-01T00:00:00.000Z"
+    }
+  ],
+  kept: { [locatorKey(hook)]: { locator: hook, owner: "other-app", keptAt: KEPT_AT } },
+  directories: { [SKILL]: { path: SKILL, owners: ["demo-app"], entryRevision: 1 } }
+};
+const empty: LedgerSnapshot = {
+  schemaVersion: LEDGER_SCHEMA_VERSION,
+  lineage: "lineage",
+  revision: 2,
+  entries: {},
+  pending: []
+};
+
+function read(snapshot: LedgerSnapshot): LedgerSnapshot {
+  const result = readStoredLedger(snapshot);
+  if (!result.ok) {
+    throw new Error(JSON.stringify(result.error));
+  }
+  return result.value;
+}
+
+describe("readStoredLedger", () => {
+  it("reads every path from a drive root with forward separators and keys each record by the locator it holds", () => {
+    expect(read(stored)).toEqual({
+      ...stored,
+      entries: { [locatorKey(readHook)]: { ...entry, locator: readHook } },
+      pending: [{ ...stored.pending[0], locator: { kind: "file", path: "C:/me/.claude/skills/demo-app/SKILL.md" } }],
+      kept: { [locatorKey(readHook)]: { locator: readHook, owner: "other-app", keptAt: KEPT_AT } },
+      directories: {
+        "C:/me/.claude/skills/demo-app": {
+          path: "C:/me/.claude/skills/demo-app",
+          owners: ["demo-app"],
+          entryRevision: 1
+        }
+      }
+    });
+    // A pointer and a hook's member are not paths, and the ledger read is left as it was.
+    expect(read(stored).entries[locatorKey(readHook)]).toMatchObject({
+      locator: { pointer: "/hooks/Stop", member: hook.member }
+    });
+    expect(stored.entries[locatorKey(hook)]?.locator).toBe(hook);
+    expect(Object.keys(stored.entries)).toEqual([locatorKey(hook)]);
+  });
+
+  it("reads a ledger already in forward separators as it is, and reading twice changes nothing more", () => {
+    const once = read(stored);
+    expect(read(once)).toEqual(once);
+    expect(read({ ...once, schemaVersion: 3 })).toStrictEqual({ ...once, schemaVersion: 3 });
+  });
+
+  it("leaves a POSIX ledger as it is, a backslash in a file name included", () => {
+    const posixHook: ArtifactLocatorSnapshot = { kind: "file", path: "/u/me/agents\\archive/settings.json" };
+    const posix: LedgerSnapshot = {
+      ...empty,
+      entries: { [locatorKey(posixHook)]: { ...entry, locator: posixHook } },
+      kept: { [locatorKey(posixHook)]: { locator: posixHook, owner: "other-app", keptAt: KEPT_AT } },
+      directories: {
+        "/u/me/agents\\archive/skills": { path: "/u/me/agents\\archive/skills", owners: ["demo-app"], entryRevision: 1 }
+      }
+    };
+    expect(read(posix)).toStrictEqual(posix);
+  });
+
+  it("leaves a map the ledger does not have absent, not empty", () => {
+    const { kept: _kept, directories: _directories, ...rest } = stored;
+    expect(read(rest)).toStrictEqual({
+      ...rest,
+      entries: { [locatorKey(readHook)]: { ...entry, locator: readHook } },
+      pending: [{ ...stored.pending[0], locator: { kind: "file", path: "C:/me/.claude/skills/demo-app/SKILL.md" } }]
+    });
+  });
+
+  it("restores: what it reads is a ledger the domain accepts", () => {
+    const restored = Ledger.restore(read(stored));
+    expect(restored.ok).toBe(true);
+    expect(restored.ok && restored.value.entries().map((entry) => entry.locator)).toEqual([readHook]);
+  });
+
+  it("merges directory claims that fall together under one path, as 0.28.0 recorded a directory in two spellings", () => {
+    // 0.28.0 recorded a claim in the spelling `resolvePath` gave at apply time: the directories that existed, realpath
+    // answered for with backslashes; the ones missing, as spelled from the home directory. So one directory installed
+    // through twice, by two applications with the user deleting it in between, is claimed under two spellings.
+    const directories = {
+      [String.raw`C:\me/.agents/skills`]: {
+        path: String.raw`C:\me/.agents/skills`,
+        owners: ["app-x"],
+        entryRevision: 1
+      },
+      [String.raw`C:\me\.agents\skills`]: {
+        path: String.raw`C:\me\.agents\skills`,
+        owners: ["app-y"],
+        entryRevision: 3
+      }
+    };
+    expect(read({ ...empty, directories })).toStrictEqual({
+      ...empty,
+      directories: {
+        "C:/me/.agents/skills": { path: "C:/me/.agents/skills", owners: ["app-x", "app-y"], entryRevision: 3 }
+      }
+    });
+  });
+
+  it("keeps the kept record with the latest keptAt when two fall together, whichever comes first", () => {
+    const later = { locator: readHook, owner: "app-y", keptAt: "2026-11-05T00:00:00.000Z" };
+    const earlier = { locator: hook, owner: "other-app", keptAt: KEPT_AT };
+    for (const kept of [
+      [earlier, later],
+      [later, earlier]
+    ]) {
+      expect(
+        read({ ...empty, kept: Object.fromEntries(kept.map((record) => [locatorKey(record.locator), record])) })
+      ).toStrictEqual({ ...empty, kept: { [locatorKey(readHook)]: later } });
+    }
+  });
+
+  it("refuses two entries under one locator, naming the key and what to do", () => {
+    const result = readStoredLedger({
+      ...empty,
+      entries: { [locatorKey(hook)]: entry, [locatorKey(readHook)]: { ...entry, locator: readHook } }
+    });
+    expect(result.ok).toBe(false);
+    expect(result).toMatchObject({ error: { _tag: "InvalidLedger", key: locatorKey(readHook) } });
+    expect(result.ok ? undefined : result.error.reason).toContain("delete the other from the ledger file");
+  });
+
+  it("refuses two directory claims that fall together under one key while naming different paths", () => {
+    // The second claim is keyed by something other than its path, which the domain refuses; merged here, that would
+    // be hidden behind the first claim.
+    const directories = {
+      [String.raw`C:\me\.agents\skills`]: {
+        path: String.raw`C:\me\.agents\skills`,
+        owners: ["app-x"],
+        entryRevision: 1
+      },
+      "C:/me/.agents/skills": { path: "C:/me/.agents/skills/x-skill", owners: ["app-y"], entryRevision: 1 }
+    };
+    expect(readStoredLedger({ ...empty, directories })).toEqual({
+      ok: false,
+      error: {
+        _tag: "InvalidLedger",
+        reason: "two directory claims under one key name different paths",
+        key: "C:/me/.agents/skills"
+      }
+    });
+  });
+
+  it("keeps the key of a record the ledger keyed by something else, for the domain to refuse", () => {
+    const readOnce = read({ ...empty, entries: { "another-key": entry } });
+    expect(Object.keys(readOnce.entries)).toEqual(["another-key"]);
+    expect(Ledger.restore(readOnce)).toMatchObject({
+      ok: false,
+      error: { _tag: "InvalidLedger", reason: "entry is not keyed by its locator", key: "another-key" }
+    });
+  });
+});
