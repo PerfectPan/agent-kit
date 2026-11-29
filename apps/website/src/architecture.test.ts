@@ -1,11 +1,13 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { dirname, relative, resolve } from "node:path";
+import { dirname, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { parseSync, Visitor } from "vite/rolldown/utils";
 import { expect, it } from "vite-plus/test";
 
 const sourceRoot = fileURLToPath(new URL(".", import.meta.url));
+/** `readdirSync` and `relative` use the platform separator; the rules and the lists below spell paths with `/`. */
+const posix = (path: string) => path.split(sep).join("/");
 const stateHooks = new Set([
   "useState",
   "useEffect",
@@ -33,9 +35,9 @@ function violations(file: string, code: string): string[] {
   function checkImport(specifier: string) {
     const path = specifier.split("?")[0]!;
     const target = path.startsWith("@/")
-      ? relative(sourceRoot, resolve(sourceRoot, path.slice(2)))
+      ? posix(relative(sourceRoot, resolve(sourceRoot, path.slice(2))))
       : path.startsWith(".")
-        ? relative(sourceRoot, resolve(sourceRoot, dirname(file), path))
+        ? posix(relative(sourceRoot, resolve(sourceRoot, dirname(file), path)))
         : path;
     const [targetLayer, targetFeature] = target.split("/");
     if (
@@ -155,7 +157,9 @@ function cssViolations(file: string, css: string): string[] {
 }
 
 it("keeps styles in Tailwind utilities", () => {
-  const files = readdirSync(sourceRoot, { recursive: true, encoding: "utf8" }).filter((file) => file.endsWith(".css"));
+  const files = readdirSync(sourceRoot, { recursive: true, encoding: "utf8" })
+    .map(posix)
+    .filter((file) => file.endsWith(".css"));
   const failures = files.flatMap((file) => cssViolations(file, readFileSync(resolve(sourceRoot, file), "utf8")));
   expect(failures).toEqual([]);
 });
@@ -177,9 +181,9 @@ it.each([
 });
 
 it("enforces website source boundaries", () => {
-  const files = readdirSync(sourceRoot, { recursive: true, encoding: "utf8" }).filter(
-    (file) => /\.[cm]?[jt]sx?$/.test(file) && file !== "routeTree.gen.ts"
-  );
+  const files = readdirSync(sourceRoot, { recursive: true, encoding: "utf8" })
+    .map(posix)
+    .filter((file) => /\.[cm]?[jt]sx?$/.test(file) && file !== "routeTree.gen.ts");
   const failures = files.flatMap((file) => violations(file, readFileSync(resolve(sourceRoot, file), "utf8")));
   expect(failures).toEqual([]);
 });
