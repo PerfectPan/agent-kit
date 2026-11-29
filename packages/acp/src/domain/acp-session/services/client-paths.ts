@@ -20,6 +20,12 @@ export interface ClientPathFacts {
   readonly targetIsSymlink: boolean;
 }
 
+/**
+ * Judges `path` by parsing the spelling, not by the parts it was assembled from. A `/`-rooted client path splits on
+ * `/` only, so `\` stays within a part: `/work/project/x\..\..\outside/new.txt` has no `..` part. Once appended to
+ * the drive-rooted realpath of `/work/project`, the spelling splits on `\` as well, and only that parse sees the `..`
+ * that leave the session directory; the parts as appended would be judged inside.
+ */
 function resolved(root: AbsolutePath, path: string): ClientPathVerdict {
   const inside = AbsolutePath.parse(path);
   return inside !== undefined && inside.isWithin(root)

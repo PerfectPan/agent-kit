@@ -172,4 +172,18 @@ describe("clientPathVerdict", () => {
       })
     ).toEqual({ _tag: "refused", reason: "outside-root" });
   });
+
+  it("refuses `..` that a `/`-rooted target keeps inside a part only a drive-rooted parent separates", () => {
+    // `/`-rooted paths split on `/` only, so `x\..\..\outside` is one part: no `..` part is found before the
+    // drive-rooted realpath of `/work/project` is appended, and the assembled spelling is what exposes them.
+    const windows = AbsolutePath.parse("C:\\work\\project") as AbsolutePath;
+    const hidden = target("/work/project/x\\..\\..\\outside/new.txt");
+    expect(hidden.parts.includes("..")).toBe(false);
+    expect(
+      clientPathVerdict(windows, hidden, {
+        realpaths: new Map([["/work/project", "C:\\work\\project"]]),
+        targetIsSymlink: false
+      })
+    ).toEqual({ _tag: "refused", reason: "outside-root" });
+  });
 });

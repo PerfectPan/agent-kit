@@ -807,9 +807,9 @@ describe("client file calls", () => {
       expect(yield* say(`write ${root}/dangling.txt create`)).toMatch(/^refused .*link to a file that does not exist/);
       expect(yield* say(`write ${root}/out-dir/new.txt create`)).toMatch(outsideOf);
       // On Windows the next two target the session directory itself: its missing `outside` directory fails the first
-      // write, and the second creates the file inside.
+      // write with a plain error, which the agent gets as `Internal error`, and the second creates the file inside.
       expect(yield* say(`write ${root}/out-dir/../outside/new.txt create`)).toMatch(
-        lexicalDotDot ? /^refused / : outsideOf
+        lexicalDotDot ? /^refused Internal error$/ : outsideOf
       );
       expect(yield* say(`write ${root}/missing/../new.txt create`)).toMatch(
         lexicalDotDot ? /^wrote$/ : /^refused .*directory that does not exist/
