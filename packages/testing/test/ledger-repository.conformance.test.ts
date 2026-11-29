@@ -1,8 +1,4 @@
-import {
-  LEDGER_SCHEMA_VERSION,
-  LEDGER_SCHEMA_VERSION_DRIVE_ROOT,
-  type LedgerSnapshot
-} from "@rivus/agent-kit-harness/spi";
+import { LEDGER_SCHEMA_VERSION, locatorKey, type LedgerSnapshot } from "@rivus/agent-kit-harness/spi";
 import { FileLedgerRepositoryLive, LedgerRepository, type LedgerScope } from "@rivus/agent-kit-harness/public";
 import type { Platform } from "@rivus/agent-kit-platform/public";
 import { PlatformService } from "@rivus/agent-kit-platform/effect";
@@ -15,9 +11,12 @@ import { createMemoryPlatform } from "../src/memory-platform.js";
 
 const SCOPE: LedgerScope = { key: "user", scope: "user" };
 const LEDGER_PATH = "/state/agent-kit/harness/user/ledger.json";
-const UNKNOWN_SCHEMA_VERSION = LEDGER_SCHEMA_VERSION_DRIVE_ROOT + 1;
+/** One past the latest version the kit writes, as a newer kit's version would be. */
+const UNKNOWN_SCHEMA_VERSION = 4;
+/** The version `saveLedger` stores a ledger with a path from a drive root in; a binary of 0.28.0 reads up to 2. */
+const DRIVE_ROOT_SCHEMA_VERSION = 3;
 
-const sample = (revision: number): LedgerSnapshot => ({
+const empty = (revision: number): LedgerSnapshot => ({
   schemaVersion: LEDGER_SCHEMA_VERSION,
   lineage: "conformance",
   revision,
@@ -25,7 +24,35 @@ const sample = (revision: number): LedgerSnapshot => ({
   pending: []
 });
 
-const fixtures = (): AggregateRepositoryFixtures<LedgerScope, LedgerSnapshot> => ({
+/** A ledger with one file spelled from a drive root, as the kit hands it to a repository: in the drive-root version,
+ * which the repository has to store as given and hand back. */
+const driveRoot = (revision: number): LedgerSnapshot => {
+  const locator = { kind: "file", path: "C:/me/.claude/hooks/demo" } as const;
+  return {
+    schemaVersion: DRIVE_ROOT_SCHEMA_VERSION,
+    lineage: "conformance",
+    revision,
+    entries: {
+      [locatorKey(locator)]: {
+        locator,
+        owners: ["demo-app"],
+        activeOwner: "demo-app",
+        agents: ["claude-code"],
+        bundleVersion: "1",
+        toolVersion: "0.29.0",
+        contentHash: `sha256:${"a".repeat(64)}`,
+        preImage: { existed: false },
+        appliedAt: "2026-11-01T00:00:00.000Z",
+        entryRevision: 0
+      }
+    },
+    pending: []
+  };
+};
+
+const fixtures = (
+  sample: (revision: number) => LedgerSnapshot
+): AggregateRepositoryFixtures<LedgerScope, LedgerSnapshot> => ({
   id: SCOPE,
   sample,
   persistent: true,
@@ -61,9 +88,14 @@ const fixtures = (): AggregateRepositoryFixtures<LedgerScope, LedgerSnapshot> =>
 });
 
 describe("file ledger repository conformance", () => {
-  for (const conformance of aggregateRepositoryConformance(fixtures())) {
-    it(`${conformance.name}`, async () => {
-      await expect(Effect.runPromise(conformance.run)).resolves.toBeUndefined();
-    });
+  for (const [ledger, sample] of [
+    ["an empty ledger", empty],
+    ["a ledger with a path from a drive root", driveRoot]
+  ] as const) {
+    for (const conformance of aggregateRepositoryConformance(fixtures(sample))) {
+      it(`${conformance.name} (${ledger})`, async () => {
+        await expect(Effect.runPromise(conformance.run)).resolves.toBeUndefined();
+      });
+    }
   }
 });

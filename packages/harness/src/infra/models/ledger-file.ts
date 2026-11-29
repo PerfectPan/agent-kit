@@ -2,7 +2,7 @@ import { err, ok, type Result } from "@rivus/agent-kit-catalog/public";
 import { isPlainObject } from "es-toolkit";
 import * as z from "zod/mini";
 
-import { checkLedgerVersion, type LedgerSnapshot, storedLedgerVersion } from "../../domain/ledger/aggregates/ledger.js";
+import { checkLedgerVersion, type LedgerSnapshot } from "../../domain/ledger/aggregates/ledger.js";
 import { type InvalidLedger } from "../../domain/ledger/errors/invalid-ledger.js";
 import { type LedgerVersionUnsupported } from "../../domain/ledger/errors/ledger-version-unsupported.js";
 import { type ArtifactContent } from "../../domain/ledger/value-objects/content-hash.js";
@@ -122,11 +122,11 @@ export function decodeLedger(text: string): Result<LedgerSnapshot, LedgerVersion
 }
 
 /**
- * The ledger as a file stores it: under the version `storedLedgerVersion` gives, which a binary of an earlier version
- * refuses rather than misreads, and otherwise as it is in memory.
+ * The ledger as a file stores it: as given, the version `saveLedger` stamped included, which a binary of an earlier
+ * version refuses rather than misreads.
  */
 export function encodeLedger(snapshot: LedgerSnapshot): string {
-  return `${JSON.stringify({ ...snapshot, schemaVersion: storedLedgerVersion(snapshot) }, null, 2)}\n`;
+  return `${JSON.stringify(snapshot, null, 2)}\n`;
 }
 
 /**

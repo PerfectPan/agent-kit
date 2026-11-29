@@ -4,7 +4,6 @@ import { type ArtifactLocatorSnapshot, locatorKey } from "../../domain/install-p
 import {
   checkLedgerVersion,
   LEDGER_SCHEMA_VERSION,
-  LEDGER_SCHEMA_VERSION_DRIVE_ROOT,
   type LedgerSnapshot
 } from "../../domain/ledger/aggregates/ledger.js";
 import { decodeLedger, decodePreImage, encodeLedger, storedLedgerEnvelope } from "./ledger-file.js";
@@ -50,8 +49,6 @@ const hook = {
   member: "/opt/demo/bin/demo-hook --agent claude-code",
   memberIn: "hook-group"
 } as const satisfies ArtifactLocatorSnapshot;
-const spelled = (path: string): ArtifactLocatorSnapshot => ({ ...hook, path });
-const NEW = "C:/me/.claude/settings.json";
 const entry = {
   locator: hook,
   owners: ["demo-app"],
@@ -88,7 +85,7 @@ const windows = {
   directories: { [skill]: { path: skill, owners: ["demo-app"], entryRevision: 1 } }
 };
 /** The same ledger on POSIX, where a backslash is an ordinary character of a file name. */
-const posixHook = spelled("/u/me/agents\\archive/settings.json");
+const posixHook: ArtifactLocatorSnapshot = { ...hook, path: "/u/me/agents\\archive/settings.json" };
 const posix = {
   ...windows,
   entries: { [locatorKey(posixHook)]: { ...entry, locator: posixHook } },
@@ -154,23 +151,14 @@ describe("decodeLedger", () => {
 describe("encodeLedger", () => {
   const written = (snapshot: object): LedgerSnapshot => JSON.parse(encodeLedger(snapshot as LedgerSnapshot));
 
-  it("writes a ledger that holds a path from a drive root in the drive-root version, in either spelling", () => {
-    expect(written(decode(windows)).schemaVersion).toBe(LEDGER_SCHEMA_VERSION_DRIVE_ROOT);
-    const forward = { ...windows, entries: { [locatorKey(spelled(NEW))]: { ...entry, locator: spelled(NEW) } } };
-    expect(written(decode(forward)).schemaVersion).toBe(LEDGER_SCHEMA_VERSION_DRIVE_ROOT);
-  });
-
-  it("sees a drive-root path in a pending operation, a kept record or a directory claim as well as in an entry", () => {
-    for (const map of ["pending", "kept", "directories"] as const) {
-      expect(written({ ...posix, [map]: windows[map] }).schemaVersion).toBe(LEDGER_SCHEMA_VERSION_DRIVE_ROOT);
+  it("writes the ledger as given, the version included, for a ledger with a drive-root path as for any other", () => {
+    // Which version a ledger is stored in is `saveLedger`'s to set, for every repository alike; the repository
+    // stores what it is given and `load` hands it back, as the repository conformance suite requires.
+    for (const schemaVersion of [LEDGER_SCHEMA_VERSION, 3]) {
+      for (const snapshot of [windows, posix]) {
+        expect(written({ ...decode(snapshot), schemaVersion })).toStrictEqual({ ...snapshot, schemaVersion });
+      }
     }
-  });
-
-  it("writes a POSIX ledger, and an empty one, in the base version whatever version it was read in", () => {
-    expect(written(decode(posix)).schemaVersion).toBe(LEDGER_SCHEMA_VERSION);
-    expect(written({ ...posix, schemaVersion: LEDGER_SCHEMA_VERSION_DRIVE_ROOT }).schemaVersion).toBe(
-      LEDGER_SCHEMA_VERSION
-    );
     const empty = { schemaVersion: LEDGER_SCHEMA_VERSION, lineage: "lineage", revision: 0, entries: {}, pending: [] };
     expect(written(empty)).toStrictEqual(empty);
   });

@@ -4,7 +4,12 @@ import type * as Scope from "effect/Scope";
 import { isPlainObject } from "es-toolkit";
 
 import { type InvalidLedger } from "../../domain/ledger/errors/invalid-ledger.js";
-import { Ledger, type LedgerRecovery, type LedgerTransition } from "../../domain/ledger/aggregates/ledger.js";
+import {
+  Ledger,
+  type LedgerRecovery,
+  type LedgerTransition,
+  storedLedgerVersion
+} from "../../domain/ledger/aggregates/ledger.js";
 import { type LedgerBusy } from "../../domain/ledger/errors/ledger-busy.js";
 import { type LedgerVersionUnsupported } from "../../domain/ledger/errors/ledger-version-unsupported.js";
 import { type PendingProbe } from "../../domain/ledger/entities/pending-operation.js";
@@ -85,10 +90,18 @@ export function saveLedger(
       return from;
     }
     const repository = yield* LedgerRepository;
+    // The version to store is decided here, as the migration is decided in `loadLedger`, for every repository alike:
+    // a repository stores the snapshot as it is given, and none has to know the rule. In memory the ledger is always
+    // `LEDGER_SCHEMA_VERSION`; one with a path from a drive root is stored in a version an earlier binary refuses.
+    const snapshot = transition.state.toSnapshot();
     // Uninterruptible, so that an interrupted caller releases the LedgerLock only after the write has landed: a late
     // rename after another process took the lock would roll the ledger back.
     yield* Effect.uninterruptible(
-      repository.save(scope, transition.state.toSnapshot(), from.stored ? from.ledger.revision : undefined)
+      repository.save(
+        scope,
+        { ...snapshot, schemaVersion: storedLedgerVersion(snapshot) },
+        from.stored ? from.ledger.revision : undefined
+      )
     );
     return { ledger: transition.state, stored: true };
   });

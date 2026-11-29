@@ -6,11 +6,7 @@ import * as Effect from "effect/Effect";
 import { LedgerRepository } from "../src/application/ports.js";
 import { loadLedger, saveLedger } from "../src/application/services/ledger-session.js";
 import { locatorKey } from "../src/domain/install-plan/value-objects/artifact-locator.js";
-import {
-  Ledger,
-  LEDGER_SCHEMA_VERSION,
-  LEDGER_SCHEMA_VERSION_DRIVE_ROOT
-} from "../src/domain/ledger/aggregates/ledger.js";
+import { Ledger, LEDGER_SCHEMA_VERSION } from "../src/domain/ledger/aggregates/ledger.js";
 import { type ContentHash } from "../src/domain/ledger/value-objects/content-hash.js";
 import { removeTestHomes, testHome } from "./support/home.js";
 
@@ -78,13 +74,13 @@ describe("FileLedgerRepositoryLive", () => {
 
   it.effect("refuses a ledger of an unknown schema version and never writes over it", () => {
     const home = testHome();
-    const stored = `${JSON.stringify({ schemaVersion: LEDGER_SCHEMA_VERSION_DRIVE_ROOT + 1, lineage: "newer", entries: "?" })}\n`;
+    const stored = `${JSON.stringify({ schemaVersion: 4, lineage: "newer", entries: "?" })}\n`;
     home.write(LEDGER, stored);
     return Effect.gen(function* () {
       const repository = yield* LedgerRepository;
       expect(yield* Effect.flip(repository.load(scope))).toMatchObject({
         _tag: "LedgerVersionUnsupported",
-        schemaVersion: LEDGER_SCHEMA_VERSION_DRIVE_ROOT + 1
+        schemaVersion: 4
       });
       const ledger = Ledger.create("mine");
       expect(
@@ -157,7 +153,7 @@ describe("FileLedgerRepositoryLive", () => {
       yield* saveLedger(scope, loaded, verified.value);
       const written = JSON.parse(home.read(LEDGER) ?? "{}");
       expect(written).toMatchObject({
-        schemaVersion: LEDGER_SCHEMA_VERSION_DRIVE_ROOT,
+        schemaVersion: 3,
         revision: 2,
         entries: { [locatorKey(forward)]: { locator: forward, contentHash: acknowledged } }
       });
@@ -165,7 +161,7 @@ describe("FileLedgerRepositoryLive", () => {
       // The file reads back in the version it was written in, and the kit gets the same ledger.
       expect(yield* repository.load(scope)).toEqual({
         ...verified.value.state.toSnapshot(),
-        schemaVersion: LEDGER_SCHEMA_VERSION_DRIVE_ROOT
+        schemaVersion: 3
       });
       expect((yield* loadLedger(scope)).ledger.toSnapshot()).toEqual(verified.value.state.toSnapshot());
     }).pipe(Effect.provide(home.layer()));

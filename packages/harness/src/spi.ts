@@ -69,10 +69,8 @@ export { canonicalContent, type ContentHash } from "./domain/ledger/value-object
 export {
   Ledger,
   LEDGER_SCHEMA_VERSION,
-  LEDGER_SCHEMA_VERSION_DRIVE_ROOT,
   type LedgerSnapshot,
-  checkLedgerVersion,
-  storedLedgerVersion
+  checkLedgerVersion
 } from "./domain/ledger/aggregates/ledger.js";
 export { type LedgerEntrySnapshot as LedgerEntry } from "./domain/ledger/entities/ledger-entry.js";
 export {
