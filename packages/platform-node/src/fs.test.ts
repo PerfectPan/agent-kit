@@ -91,7 +91,9 @@ describe("list", () => {
     ]);
   });
 
-  it("reports a socket as other in both list and stat", async () => {
+  // Windows has no filesystem sockets: Node listens on a named pipe there, which leaves no directory entry to list or
+  // stat. See the `FileKind` note in `@rivus/agent-kit-platform`.
+  it.skipIf(process.platform === "win32")("reports a socket as other in both list and stat", async () => {
     const server = createServer();
     await new Promise<void>((resolve) => server.listen(join(dir, "sock"), resolve));
     try {
@@ -142,7 +144,10 @@ describe("read", () => {
 });
 
 describe("writeAtomic", () => {
-  it("creates a file with the requested mode, ignoring the umask", async () => {
+  // Windows has no POSIX permission bits: `stat` reports 0o666 for every writable file and `chmod` only toggles the
+  // read-only attribute, so the exact modes these two tests pin cannot be read back there. See the note in
+  // `PlatformFs.writeAtomic` in `@rivus/agent-kit-platform`.
+  it.skipIf(process.platform === "win32")("creates a file with the requested mode, ignoring the umask", async () => {
     const path = join(dir, "new.json");
     await nodeFs.writeAtomic(path, "{}", { mode: 0o664 });
 
@@ -150,7 +155,7 @@ describe("writeAtomic", () => {
     expect(await modeOf(path)).toBe(0o664);
   });
 
-  it("keeps the existing file's mode when none is given", async () => {
+  it.skipIf(process.platform === "win32")("keeps the existing file's mode when none is given", async () => {
     const path = join(dir, "existing");
     await writeFile(path, "old");
     await chmod(path, 0o600);
@@ -180,7 +185,9 @@ describe("writeAtomic", () => {
     await mkdir(join(dir, "occupied"));
     await writeFile(join(dir, "occupied", "keep"), "");
 
-    await expect(nodeFs.writeAtomic(join(dir, "occupied"), "data")).rejects.toMatchObject({ code: "EISDIR" });
+    // Windows refuses to replace a directory with a file with EPERM; POSIX names the target type with EISDIR.
+    const code = process.platform === "win32" ? "EPERM" : "EISDIR";
+    await expect(nodeFs.writeAtomic(join(dir, "occupied"), "data")).rejects.toMatchObject({ code });
     expect(await readdir(dir)).toEqual(["occupied"]);
   });
 });

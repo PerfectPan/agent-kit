@@ -4,11 +4,29 @@ import type { ChildHandle } from "@rivus/agent-kit-platform/public";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { createNodePlatform } from "./create-node-platform.js";
+import { createNodeProcess } from "./process.js";
 
 const node = process.execPath;
 const PATH = process.env.PATH;
 const platform = createNodePlatform({ env: { MARKER: "injected", PATH }, home: tmpdir() });
 const cwd = tmpdir();
+/**
+ * The variables libuv copies from the parent process into every Windows child whose environment lacks them, so the
+ * child carries them whatever `env` says. See `SpawnOptions.env` in `@rivus/agent-kit-platform`.
+ */
+const WINDOWS_REQUIRED_ENV = new Set([
+  "HOMEDRIVE",
+  "HOMEPATH",
+  "LOGONSERVER",
+  "PATH",
+  "SYSTEMDRIVE",
+  "SYSTEMROOT",
+  "TEMP",
+  "USERDOMAIN",
+  "USERNAME",
+  "USERPROFILE",
+  "WINDIR"
+]);
 
 async function readAll(stream: ReadableStream<Uint8Array>): Promise<string> {
   const decoder = new TextDecoder();
@@ -120,40 +138,72 @@ describe("spawn", () => {
     });
     delete process.env.SECRET;
     const env: Record<string, string> = JSON.parse(await readAll(child.stdout));
-    expect(Object.keys(env)).not.toContain("SECRET");
-    expect(Object.keys(env)).not.toContain("MARKER");
-    expect(Object.keys(env)).not.toContain("PATH");
+    const names = Object.keys(env).filter((name) => process.platform !== "win32" || !WINDOWS_REQUIRED_ENV.has(name));
+    expect(names).not.toContain("SECRET");
+    expect(names).not.toContain("MARKER");
+    expect(names).not.toContain("PATH");
   });
 
-  it("S24: escalates an abort to SIGKILL for a child that ignores SIGTERM", async () => {
-    const controller = new AbortController();
-    const script = 'process.on("SIGTERM", () => {}); console.log("ready"); setInterval(() => {}, 1000)';
-    const child = platform.process.spawn(node, ["-e", script], { cwd, env: {}, signal: controller.signal });
-    await waitFor(child.stdout, "ready");
+  // Windows has no signals: `kill("SIGTERM")` terminates the child at once, so there is nothing left to escalate.
+  // See `SpawnOptions.signal` in `@rivus/agent-kit-platform`.
+  it.skipIf(process.platform === "win32")(
+    "S24: escalates an abort to SIGKILL for a child that ignores SIGTERM",
+    async () => {
+      const controller = new AbortController();
+      const script = 'process.on("SIGTERM", () => {}); console.log("ready"); setInterval(() => {}, 1000)';
+      const child = platform.process.spawn(node, ["-e", script], { cwd, env: {}, signal: controller.signal });
+      await waitFor(child.stdout, "ready");
 
-    const started = performance.now();
-    controller.abort();
-    expect(await child.exited).toEqual({ code: null, signal: "SIGKILL" });
-    expect(performance.now() - started).toBeGreaterThanOrEqual(1900);
-  }, 10_000);
+      const started = performance.now();
+      controller.abort();
+      expect(await child.exited).toEqual({ code: null, signal: "SIGKILL" });
+      expect(performance.now() - started).toBeGreaterThanOrEqual(1900);
+    },
+    10_000
+  );
 
-  it("S?: escalates an abort to SIGKILL after the killGraceMs a caller sets", async () => {
-    const controller = new AbortController();
-    const script = 'process.on("SIGTERM", () => {}); console.log("ready"); setInterval(() => {}, 1000)';
-    const child = platform.process.spawn(node, ["-e", script], {
-      cwd,
-      env: {},
-      signal: controller.signal,
-      killGraceMs: 100
-    });
-    await waitFor(child.stdout, "ready");
+  it.skipIf(process.platform === "win32")(
+    "S?: escalates an abort to SIGKILL after the killGraceMs a caller sets",
+    async () => {
+      const controller = new AbortController();
+      const script = 'process.on("SIGTERM", () => {}); console.log("ready"); setInterval(() => {}, 1000)';
+      const child = platform.process.spawn(node, ["-e", script], {
+        cwd,
+        env: {},
+        signal: controller.signal,
+        killGraceMs: 100
+      });
+      await waitFor(child.stdout, "ready");
 
-    const started = performance.now();
-    controller.abort();
-    expect(await child.exited).toEqual({ code: null, signal: "SIGKILL" });
-    expect(performance.now() - started).toBeGreaterThanOrEqual(90);
-    expect(performance.now() - started).toBeLessThan(1_500);
-  }, 10_000);
+      const started = performance.now();
+      controller.abort();
+      expect(await child.exited).toEqual({ code: null, signal: "SIGKILL" });
+      expect(performance.now() - started).toBeGreaterThanOrEqual(90);
+      expect(performance.now() - started).toBeLessThan(1_500);
+    },
+    10_000
+  );
+
+  // The Windows counterpart of the two above: SIGTERM already ends a child that would ignore it, the grace period
+  // never runs, and `exited` reports the signal sent. See `SpawnOptions.signal` in `@rivus/agent-kit-platform`.
+  it.skipIf(process.platform !== "win32")(
+    "S24: ends a child that would ignore SIGTERM with SIGTERM on abort",
+    async () => {
+      const controller = new AbortController();
+      const script = 'process.on("SIGTERM", () => {}); console.log("ready"); setInterval(() => {}, 1000)';
+      const child = platform.process.spawn(node, ["-e", script], {
+        cwd,
+        env: {},
+        signal: controller.signal,
+        killGraceMs: 100
+      });
+      await waitFor(child.stdout, "ready");
+
+      controller.abort();
+      expect(await child.exited).toEqual({ code: null, signal: "SIGTERM" });
+    },
+    10_000
+  );
 
   it("S24: ends a child with SIGTERM on abort and ignores kill() after exit", async () => {
     const controller = new AbortController();
@@ -182,35 +232,45 @@ async function readLine(stream: ReadableStream<Uint8Array>): Promise<string> {
 }
 
 describe("identity", () => {
-  it("identifies the current process as self", () => {
-    const { self } = platform.process;
-    expect(self).toMatchObject({ pid: process.pid, host: expect.any(String), bootId: expect.stringMatching(/\S/) });
-    expect(platform.process.identify(process.pid)).toEqual(self);
+  it("throws for self and identify on win32, where process identity is unsupported", () => {
+    // The host-independent form of the win32 behavior; see the `ProcessIdentity` note in `@rivus/agent-kit-platform`.
+    const windows = createNodeProcess({}, "win32");
+    expect(() => windows.self).toThrow("not supported on win32");
+    expect(() => windows.identify(1)).toThrow("not supported on win32");
   });
 
-  it("identifies a running child and returns undefined once it has exited", async () => {
-    const script = "console.log(process.pid); setInterval(() => {}, 1000)";
-    const child = platform.process.spawn(node, ["-e", script], { cwd, env: {} });
-    const pid = Number((await readLine(child.stdout)).trim());
-    const identity = platform.process.identify(pid);
-    expect(identity).toMatchObject({ pid, bootId: platform.process.self.bootId });
-    expect(platform.process.identify(pid)).toEqual(identity);
+  // The live probes need a process table that win32 has no supported identity for; see `ProcessIdentity`.
+  describe.skipIf(process.platform === "win32")("live", () => {
+    it("identifies the current process as self", () => {
+      const { self } = platform.process;
+      expect(self).toMatchObject({ pid: process.pid, host: expect.any(String), bootId: expect.stringMatching(/\S/) });
+      expect(platform.process.identify(process.pid)).toEqual(self);
+    });
 
-    child.kill();
-    await child.exited;
-    expect(platform.process.identify(pid)).toBeUndefined();
-  });
+    it("identifies a running child and returns undefined once it has exited", async () => {
+      const script = "console.log(process.pid); setInterval(() => {}, 1000)";
+      const child = platform.process.spawn(node, ["-e", script], { cwd, env: {} });
+      const pid = Number((await readLine(child.stdout)).trim());
+      const identity = platform.process.identify(pid);
+      expect(identity).toMatchObject({ pid, bootId: platform.process.self.bootId });
+      expect(platform.process.identify(pid)).toEqual(identity);
 
-  it("treats a zombie and invalid pids as absent", async () => {
-    // `exec sleep` replaces the shell without reaping the background child, which stays a zombie until sleep exits.
-    const child = platform.process.spawn("sh", ["-c", "sleep 0 & echo $!; exec sleep 3"], { cwd, env: { PATH } });
-    const zombie = Number((await readLine(child.stdout)).trim());
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    expect(platform.process.identify(zombie)).toBeUndefined();
-    child.kill("SIGKILL");
+      child.kill();
+      await child.exited;
+      expect(platform.process.identify(pid)).toBeUndefined();
+    });
 
-    expect(platform.process.identify(0)).toBeUndefined();
-    expect(platform.process.identify(-1)).toBeUndefined();
-    expect(platform.process.identify(1.5)).toBeUndefined();
+    it("treats a zombie and invalid pids as absent", async () => {
+      // `exec sleep` replaces the shell without reaping the background child, which stays a zombie until sleep exits.
+      const child = platform.process.spawn("sh", ["-c", "sleep 0 & echo $!; exec sleep 3"], { cwd, env: { PATH } });
+      const zombie = Number((await readLine(child.stdout)).trim());
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(platform.process.identify(zombie)).toBeUndefined();
+      child.kill("SIGKILL");
+
+      expect(platform.process.identify(0)).toBeUndefined();
+      expect(platform.process.identify(-1)).toBeUndefined();
+      expect(platform.process.identify(1.5)).toBeUndefined();
+    });
   });
 });

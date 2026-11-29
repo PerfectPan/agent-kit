@@ -2,7 +2,7 @@ export type Env = Readonly<Record<string, string | undefined>>;
 
 export type OperatingSystem = "darwin" | "linux" | "win32";
 
-/** `other` covers sockets, FIFOs and devices. */
+/** `other` covers sockets, FIFOs and devices. Windows has no filesystem sockets or FIFOs, so the kind is rare there. */
 export type FileKind = "file" | "dir" | "symlink" | "other";
 
 /**
@@ -50,7 +50,10 @@ export interface PlatformFs {
   read(path: string, range?: ByteRange): AsyncIterable<Uint8Array>;
   /**
    * Writes a temp file next to `path` and renames it over `path`. Without `mode`, an existing file keeps its mode.
-   * A symlink at `path` is replaced by a regular file, not written through, so callers `realpath` first.
+   * A symlink at `path` is replaced by a regular file, not written through, so callers `realpath` first. `mode` is
+   * POSIX permission bits. Windows has none: `stat` reports 0o666 for a writable file and 0o444 for a read-only one,
+   * and `chmod` only sets or clears the read-only attribute, so there a mode without write bits makes the file
+   * read-only and nothing else follows from it.
    */
   writeAtomic(path: string, data: Uint8Array | string, options?: { readonly mode?: number }): Promise<void>;
   /** Creates an empty file only if `path` does not exist; resolves to `false` when it already exists. */
@@ -75,9 +78,17 @@ export interface ExitStatus {
 
 export interface RunOptions {
   readonly cwd?: string;
-  /** The complete child environment; defaults to `Platform.env`, never the live process environment. */
+  /**
+   * The complete child environment; defaults to `Platform.env`, never the live process environment. On Windows,
+   * libuv copies `HOMEDRIVE`, `HOMEPATH`, `LOGONSERVER`, `PATH`, `SYSTEMDRIVE`, `SYSTEMROOT`, `TEMP`, `USERDOMAIN`,
+   * `USERNAME`, `USERPROFILE` and `WINDIR` from the parent process when this one lacks them, so the child may carry
+   * these whatever `env` says.
+   */
   readonly env?: Env;
-  /** When it elapses, the child gets SIGTERM, then SIGKILL after a grace period, and the result has `timedOut`. */
+  /**
+   * When it elapses, the child gets SIGTERM, then SIGKILL after a grace period, and the result has `timedOut`. On
+   * Windows, where a signal terminates the child at once, SIGTERM ends it and the grace period never runs.
+   */
   readonly timeoutMs: number;
   /** Aborting stops the child the same way and rejects with `signal.reason`. */
   readonly signal?: AbortSignal;
@@ -91,13 +102,20 @@ export interface RunResult extends ExitStatus {
 
 export interface SpawnOptions {
   readonly cwd: string;
-  /** The complete child environment; the parent environment is not inherited. */
+  /**
+   * The complete child environment; the parent environment is not inherited, except on Windows for the variables
+   * named on `RunOptions.env`, which libuv copies from the parent process when this one lacks them.
+   */
   readonly env: Env;
-  /** Aborting sends SIGTERM, then SIGKILL after a grace period. */
+  /**
+   * Aborting sends SIGTERM, then SIGKILL after a grace period. On Windows SIGTERM already terminates the child,
+   * and `exited` reports the signal sent.
+   */
   readonly signal?: AbortSignal;
   /**
    * How long an aborted child may take to exit after SIGTERM before it gets SIGKILL; 2 s by default. A host that
-   * terminates on its own schedule sets a shorter one so its escalation does not wait out the platform's.
+   * terminates on its own schedule sets a shorter one so its escalation does not wait out the platform's. It never
+   * elapses on Windows, where SIGTERM already terminates the child.
    */
   readonly killGraceMs?: number;
 }
@@ -107,6 +125,7 @@ export interface ChildHandle {
   readonly stdout: ReadableStream<Uint8Array>;
   readonly stderr: ReadableStream<Uint8Array>;
   readonly exited: Promise<ExitStatus>;
+  /** On Windows either signal terminates the child at once, and `exited` reports the one sent. */
   kill(signal?: "SIGTERM" | "SIGKILL"): void;
 }
 
