@@ -468,8 +468,9 @@ inside the session's directory after links are resolved. `probeAgent` opens one 
   `error._tag` names the failure. `loadTranscript` and `summarizeSession` fail with `SessionNotFound`, `ReadFailed`,
   `UnknownFormatGeneration`, `NoAdapterAccepted` or `CapabilityUnsupported`.
 - `detectAgents` resolves to `Installation[]`; a failed probe is recorded in that agent's `problems`.
-- `listSessions` yields `{ ref, error }` for a missing root (`RootMissing`) or an unreadable file (`ReadFailed`) and
-  goes on with the next one; `scanUsage` yields `{ agent, path, error }` items the same way.
+- `listSessions` yields `{ ref, error }` for a missing root (`RootMissing`), a root that cannot be entered
+  (`ReadFailed`, naming the root itself) or an unreadable file or directory below it (`ReadFailed`) and goes on with
+  the next one; `scanUsage` yields `{ agent, path, error }` items the same way.
 - When the `signal` option aborts, the call rejects with `signal.reason`.
 - `/acp` fails Effects with the same kind of `_tag` errors: `AgentUnavailable` and `HandshakeFailed` from
   `connectAgent`; `AuthRequired`, `AcpTimeout`, `AcpRequestFailed`, `ConnectionClosed`, `BindingNotFound`,

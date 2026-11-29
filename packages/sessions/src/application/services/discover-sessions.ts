@@ -9,7 +9,8 @@ import {
 import { type SessionPreview } from "../../domain/session/value-objects/session-preview.js";
 import { sessionHead } from "../../domain/session/factories/session-head.js";
 import { edgeRecords, readEdges } from "./files/edges.js";
-import { walkFiles, type WalkOptions, type WalkSpec } from "./files/walk.js";
+import { thrown } from "./files/io-failure.js";
+import { rootFailure, walkFiles, type WalkOptions, type WalkSpec } from "./files/walk.js";
 import type { DiscoverOptions, SessionPlatform } from "../spi.js";
 
 export interface DiscoverSessionsOptions extends DiscoverOptions {
@@ -23,10 +24,6 @@ export interface DiscoverSessionsOptions extends DiscoverOptions {
 
 function failure(agent: CodingAgentId, path: string, error: SessionListError): SessionListFailure {
   return { ref: { agent, path }, error };
-}
-
-function readFailed(path: string, cause: unknown): SessionListError {
-  return { _tag: "ReadFailed", path, message: cause instanceof Error ? cause.message : String(cause), cause };
 }
 
 async function readHead(
@@ -60,8 +57,9 @@ export async function* discoverSessions(
   options: DiscoverSessionsOptions
 ): AsyncGenerator<SessionHead | SessionListFailure, void, undefined> {
   const { signal } = options;
-  if ((await platform.fs.stat(root, { followSymlinks: true })) === undefined) {
-    yield failure(agent, root, { _tag: "RootMissing", path: root });
+  const missing = await rootFailure(platform, root, signal);
+  if (missing) {
+    yield failure(agent, root, missing);
     return;
   }
   let paths: string[];
@@ -73,12 +71,12 @@ export async function* discoverSessions(
       options.files,
       definedFields({
         signal,
-        onError: (dir, error) => unreadable.push(failure(agent, dir, readFailed(dir, error)))
+        onError: (dir, error) => unreadable.push(failure(agent, dir, thrown(dir, error)))
       } satisfies WalkOptions)
     );
   } catch (error) {
     signal?.throwIfAborted();
-    yield failure(agent, root, readFailed(root, error));
+    yield failure(agent, root, thrown(root, error));
     return;
   }
   yield* unreadable;
@@ -90,7 +88,7 @@ export async function* discoverSessions(
       head = await readHead(platform, agent, path, options);
     } catch (error) {
       signal?.throwIfAborted();
-      yield failure(agent, path, readFailed(path, error));
+      yield failure(agent, path, thrown(path, error));
       continue;
     }
     if (head) {

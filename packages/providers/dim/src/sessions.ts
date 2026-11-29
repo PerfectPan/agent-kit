@@ -5,6 +5,7 @@ import {
   createTranscript,
   joinPath,
   openDatabase,
+  rootFailure,
   SESSION_TITLE_MAX,
   thrown,
   type Lane,
@@ -103,9 +104,12 @@ export const dimSessionAdapter: SessionAdapter = {
       info = await platform.fs.stat(path, { followSymlinks: true });
     } catch (error) {
       signal?.throwIfAborted();
+      // The database cannot be reached, so no session of the root can be listed: the failure is the root's, as it
+      // is for an adapter that walks its root, unless the root itself is gone.
+      const missing = await rootFailure(platform, root, signal);
       yield {
-        ref: { agent: DIM_ID, path },
-        error: thrown(path, error)
+        ref: { agent: DIM_ID, path: root },
+        error: missing ?? thrown(root, error)
       };
       return;
     }

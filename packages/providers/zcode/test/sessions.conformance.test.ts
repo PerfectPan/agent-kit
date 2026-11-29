@@ -310,7 +310,8 @@ describe("zcode conformance (sqlite)", () => {
   const checks = sessionAdapterConformance(zcodeSessionAdapter, {
     platform,
     root: tempRoot,
-    sessions
+    sessions,
+    listsRoot: false
   });
   for (const { name, run } of checks) {
     it(`${name}`, async () => {

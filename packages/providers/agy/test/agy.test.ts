@@ -10,7 +10,7 @@ import {
   summarizeSession,
   type SessionPlatform
 } from "@rivus/agent-kit-sessions/public";
-import { createMemoryPlatform } from "@rivus/agent-kit-testing/public";
+import { createMemoryPlatform, unreadableDirectory } from "@rivus/agent-kit-testing/public";
 import { describe, expect, it } from "vite-plus/test";
 import { readTree } from "../../../testing/test/support.js";
 import { relayedMessage, subagentCreated } from "./fixtures/subagents.js";
@@ -331,6 +331,36 @@ describe("agy sessions and usage edge cases", () => {
     ).toBe(true);
     // Invalid JSON, invalid shape, and FUTURE_TYPE are accounted for in skipped.
     expect(skipped).toHaveLength(3);
+  });
+
+  it("reports a conversation whose transcript cannot be read and goes on with the others", async () => {
+    const brain = "/agy/antigravity-cli/brain";
+    const line = JSON.stringify({ step_index: 0, type: "USER_INPUT", content: "Run the unit tests" });
+    const denied = `${brain}/conv-a/${LOGS}/transcript_full.jsonl`;
+    const platform = createMemoryPlatform({
+      files: { [denied]: line, [`${brain}/conv-b/${LOGS}/transcript.jsonl`]: line }
+    });
+    const items = [];
+    for await (const item of agySessionAdapter.discover(
+      unreadableDirectory(platform, `${brain}/conv-a`, { list: true, enter: true }),
+      brain
+    )) {
+      items.push(item);
+    }
+    expect(items).toEqual([
+      {
+        ref: { agent: "agy", path: denied },
+        error: {
+          _tag: "ReadFailed",
+          path: denied,
+          message: `EACCES: permission denied, stat '${denied}'`,
+          cause: expect.any(Error)
+        }
+      },
+      expect.objectContaining({
+        ref: { agent: "agy", path: `${brain}/conv-b/${LOGS}/transcript.jsonl`, sessionId: "conv-b" }
+      })
+    ]);
   });
 
   it("propagates abort in discover and separates step_index vs line usage keys", async () => {

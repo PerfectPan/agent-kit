@@ -9,7 +9,7 @@ description: Result values, yielded read errors, Effect tags, and thrown AgentKi
 
 - `loadTranscript` and `summarizeSession` resolve to a `Result`: `{ ok: true, value }` or `{ ok: false, error }`, where `error._tag` names the failure. `loadTranscript` and `summarizeSession` fail with `SessionNotFound`, `ReadFailed`, `UnknownFormatGeneration`, `NoAdapterAccepted` or `CapabilityUnsupported`.
 - `detectAgents` resolves to `Installation[]`. A failed probe is recorded in that Agent's `problems`.
-- `listSessions` yields `{ ref, error }` for a missing root (`RootMissing`) or an unreadable file (`ReadFailed`) and goes on with the next one. `scanUsage` yields `{ agent, path, error }` items the same way.
+- `listSessions` yields `{ ref, error }` for a missing root (`RootMissing`), a root that cannot be entered (`ReadFailed`, naming the root itself) or an unreadable file or directory below it (`ReadFailed`) and goes on with the next one. `scanUsage` yields `{ agent, path, error }` items the same way.
 - When the `signal` option aborts, the call rejects with `signal.reason`.
 - `/acp` fails Effects with the same kind of `_tag` errors: `AgentUnavailable` and `HandshakeFailed` from `connectAgent`; `AuthRequired`, `AcpTimeout`, `AcpRequestFailed`, `ConnectionClosed`, `BindingNotFound`, `LoadUnsupported` and `SessionBindingStoreFailure` from opening sessions; `TurnInProgress`, `SessionClosed` and `CancelUnsettled` from turns.
 

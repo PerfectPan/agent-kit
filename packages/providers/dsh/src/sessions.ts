@@ -7,6 +7,7 @@ import {
   type ReadFailed,
   type SessionAdapter,
   type SessionHead,
+  type SessionListError,
   type SessionListFailure,
   type SessionPlatform,
   type SessionPromptsOptions,
@@ -25,6 +26,7 @@ import {
   finalizeTranscriptEvents,
   finishPass,
   readBytes,
+  rootFailure,
   SESSION_TITLE_MAX,
   tallyTranscriptPart,
   walkFiles,
@@ -71,7 +73,7 @@ function undecodable(path: string, reason: "no-decompressor" | "decode-failed"):
   );
 }
 
-function failure(path: string, error: ReadFailed): SessionListFailure {
+function failure(path: string, error: SessionListError): SessionListFailure {
   return { ref: { agent: DSH_ID, path }, error };
 }
 
@@ -105,8 +107,9 @@ async function* discoverDsh(
   root: string,
   options: { signal?: AbortSignal; onTotal?: (files: number) => void } = {}
 ): AsyncGenerator<SessionHead | SessionListFailure, void, undefined> {
-  if ((await platform.fs.stat(root, { followSymlinks: true })) === undefined) {
-    yield { ref: { agent: DSH_ID, path: root }, error: { _tag: "RootMissing", path: root } };
+  const missing = await rootFailure(platform, root, options.signal);
+  if (missing !== undefined) {
+    yield failure(root, missing);
     return;
   }
   const failures: SessionListFailure[] = [];

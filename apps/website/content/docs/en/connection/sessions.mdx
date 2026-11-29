@@ -34,7 +34,7 @@ for await (const item of listSessions(platform, { agents: ["claude-code", "codex
 
 ## Listing and reading
 
-`listSessions` reads only the head and tail of each file. It yields `{ ref, error }` for a missing root (`RootMissing`) or an unreadable file (`ReadFailed`) and goes on with the next one. Naming an Agent without a session adapter in `listSessions({ agents })` throws an `AgentKitError` with `code: "capability-unsupported"`.
+`listSessions` reads only the head and tail of each file. It yields `{ ref, error }` for a missing root (`RootMissing`), a root that cannot be entered (`ReadFailed`, naming the root itself) or an unreadable file or directory below it (`ReadFailed`) and goes on with the next one. Naming an Agent without a session adapter in `listSessions({ agents })` throws an `AgentKitError` with `code: "capability-unsupported"`.
 
 `loadTranscript` reads every file of one session and returns its ordered `events`, its subagent lanes (`agents`) and the records it skipped. It returns the complete session. There is no live file-following API, and a compaction marks the events it replaced with `shadowedBy` only after the whole session is read.
 

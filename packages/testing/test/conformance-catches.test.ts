@@ -2,7 +2,13 @@ import { builtinSessionAdapters } from "./providers.js";
 import { claudeCodeSessions } from "../../providers/claude-code/test/support.js";
 import { fileURLToPath } from "node:url";
 
-import { readText, type SessionAdapter, type Transcript } from "@rivus/agent-kit-sessions/public";
+import {
+  isSessionHead,
+  readText,
+  type SessionAdapter,
+  type SessionListFailure,
+  type Transcript
+} from "@rivus/agent-kit-sessions/public";
 import { describe, expect, it } from "vite-plus/test";
 
 import { createMemoryPlatform } from "../src/memory-platform.js";
@@ -138,5 +144,76 @@ describe("sessionAdapterConformance", () => {
   ])("rejects %s through the check that owns it", async (_defect, name, change) => {
     expect(await failure(claude, name)).toBe("passed");
     expect(await failure(withLoad(change), name)).not.toBe("passed");
+  });
+
+  /** An adapter whose `discover` yields Claude Code's heads and rewrites each of its failure items. */
+  function withFailures(rewrite: (item: SessionListFailure) => SessionListFailure): SessionAdapter {
+    return {
+      ...claude,
+      async *discover(on, root, options) {
+        for await (const item of claude.discover(on, root, options)) {
+          yield isSessionHead(item) ? item : rewrite(item);
+        }
+      }
+    };
+  }
+
+  const unreadable = "reports an unreadable root as one ReadFailed for the root";
+  it("rejects a discover that reads an unreadable root as empty", async () => {
+    const silent: SessionAdapter = {
+      ...claude,
+      async *discover(on, root, options) {
+        for await (const item of claude.discover(on, root, options)) {
+          if (isSessionHead(item)) {
+            yield item;
+          }
+        }
+      }
+    };
+    expect(await failure(claude, unreadable)).toBe("passed");
+    expect(await failure(silent, unreadable)).toMatch(/^discover of an unreadable root: 0 items/);
+  });
+
+  it("rejects an unreadable root reported by a path below it, as RootMissing, or without its cause", async () => {
+    const below = withFailures((item) => ({
+      ref: { ...item.ref, path: `${item.ref.path}/opencode.db` },
+      error: { _tag: "ReadFailed", path: `${item.error.path}/opencode.db`, message: "EACCES", cause: new Error() }
+    }));
+    expect(await failure(below, unreadable)).toMatch(/failure names .*opencode\.db, not the root/);
+    const missing = withFailures((item) => ({ ref: item.ref, error: { _tag: "RootMissing", path: item.error.path } }));
+    expect(await failure(missing, unreadable)).toMatch(/root reported as RootMissing/);
+    const causeless = withFailures((item) => ({
+      ref: item.ref,
+      error: { _tag: "ReadFailed", path: item.error.path, message: "EACCES" }
+    }));
+    expect(await failure(causeless, unreadable)).toMatch(/ReadFailed has no cause/);
+  });
+
+  it("rejects a missing root reported as ReadFailed", async () => {
+    const name = "reports a missing root as RootMissing";
+    const readFailed = withFailures((item) => ({
+      ref: item.ref,
+      error: { _tag: "ReadFailed", path: item.error.path, message: "gone", cause: new Error() }
+    }));
+    expect(await failure(claude, name)).toBe("passed");
+    expect(await failure(readFailed, name)).toMatch(/missing root reported as ReadFailed/);
+  });
+
+  it("rejects a discover that returns instead of rejecting after an abort", async () => {
+    const name = "rejects with signal.reason when aborted on an unreadable root";
+    const stubborn: SessionAdapter = {
+      ...claude,
+      async *discover(on, root, options) {
+        try {
+          yield* claude.discover(on, root, options);
+        } catch (error) {
+          if (!options?.signal?.aborted) {
+            throw error;
+          }
+        }
+      }
+    };
+    expect(await failure(claude, name)).toBe("passed");
+    expect(await failure(stubborn, name)).toMatch(/completed after the abort/);
   });
 });

@@ -33,7 +33,8 @@ export function sessionAdapterHome(
 
 /**
  * Lists the sessions of each agent from its homes' roots, one head per session file, reading at most 64 KB from
- * each end of a file. A missing root or an unreadable file is a failure item and listing goes on. Throws
+ * each end of a file. A missing root (`RootMissing`), a root that cannot be entered (`ReadFailed` naming the root)
+ * or an unreadable file below it (`ReadFailed`) is a failure item and listing goes on. Throws
  * `capability-unsupported` when a requested agent has no adapter; leaving the loop stops the reads. On a platform
  * whose `os` is `win32`, each home's `\` separators become `/` (`sessionPath`) before its roots are listed, so the
  * listed refs use `/` throughout, as the refs `loadTranscript` reads.

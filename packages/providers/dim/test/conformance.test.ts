@@ -212,6 +212,7 @@ const sessionRoot = posix.join(work, "dimcode", "v2");
 const sessionChecks = sessionAdapterConformance(dimSessionAdapter, {
   platform: { fs: node.fs, sqlite: node.sqlite },
   root: sessionRoot,
+  listsRoot: false,
   sessions: [
     {
       path: database,

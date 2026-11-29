@@ -1,4 +1,4 @@
-import { copyFile, mkdtemp, rm } from "node:fs/promises";
+import { chmod, copyFile, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 // The kit joins with `/`, also onto a Windows temp root, so expected paths are joined the same way.
 import { posix } from "node:path";
@@ -9,6 +9,7 @@ import { afterAll, describe, expect, it } from "vite-plus/test";
 import { createNodePlatform } from "@rivus/agent-kit-platform-node/public";
 import {
   foldTranscript,
+  isSessionHead,
   sessionPrompts,
   sessionRequestUsage,
   type SessionPlatform
@@ -192,7 +193,8 @@ describe("opencode conformance (sqlite)", () => {
   const checks = sessionAdapterConformance(opencodeSessionAdapter, {
     platform,
     root: tempRoot,
-    sessions
+    sessions,
+    listsRoot: false
   });
   for (const { name, run } of checks) {
     it(`${name}`, async () => {
@@ -400,4 +402,47 @@ describe("opencode adapter", () => {
       opencodeSessionAdapter.summarize!(abortingPlatform, ref, { signal: midController.signal })
     ).rejects.toBe(midReason);
   });
+
+  // The conformance suite injects these failures, since Windows cannot make a directory unreadable with chmod and
+  // root bypasses permission checks; here the file system itself denies the root.
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "lists the sessions of a root it cannot list, and reports a root it cannot enter as the root's own failure",
+    async () => {
+      const root = await mkdtemp(posix.join(tmpdir(), "agent-kit-opencode-root-"));
+      try {
+        await copyFile(dbPath, posix.join(root, "opencode.db"));
+        // Execute without read: the directory cannot be listed, but the database below it opens.
+        await chmod(root, 0o111);
+        const listed = [];
+        for await (const item of opencodeSessionAdapter.discover(platform, root)) {
+          listed.push(item);
+        }
+        expect(listed.every(isSessionHead)).toBe(true);
+        const sessionIds = (refs: readonly { readonly sessionId?: string }[]): string[] =>
+          refs.flatMap((ref) => (ref.sessionId === undefined ? [] : [ref.sessionId]));
+        expect(sessionIds(listed.filter(isSessionHead).map((head) => head.ref)).toSorted()).toEqual(
+          sessionIds(sessions).toSorted()
+        );
+        await chmod(root, 0o000);
+        const denied = [];
+        for await (const item of opencodeSessionAdapter.discover(platform, root)) {
+          denied.push(item);
+        }
+        expect(denied).toEqual([
+          {
+            ref: { agent: "opencode", path: root },
+            error: {
+              _tag: "ReadFailed",
+              path: root,
+              message: `EACCES: permission denied, stat '${posix.join(root, "opencode.db")}'`,
+              cause: expect.any(Error)
+            }
+          }
+        ]);
+      } finally {
+        await chmod(root, 0o700).catch(() => undefined);
+        await rm(root, { recursive: true, force: true });
+      }
+    }
+  );
 });
