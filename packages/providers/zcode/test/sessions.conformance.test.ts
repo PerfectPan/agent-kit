@@ -14,7 +14,11 @@ import {
   sessionRequestUsage,
   type SessionPlatform
 } from "@rivus/agent-kit-sessions/public";
-import { sessionAdapterConformance, type ConformanceSession } from "@rivus/agent-kit-testing/public";
+import {
+  sessionAdapterConformance,
+  type ConformanceSession,
+  unreadableDirectory
+} from "@rivus/agent-kit-testing/public";
 import { zcodeSessionAdapter } from "../src/sessions.js";
 
 const tempRoot = await mkdtemp(posix.join(tmpdir(), "agent-kit-zcode-"));
@@ -322,6 +326,44 @@ describe("zcode conformance (sqlite)", () => {
 
 describe("zcode adapter", () => {
   const platform = createNodePlatform({ home: tempRoot });
+
+  it("names the root only when the root itself cannot be entered, and the database when only a directory on the way to it cannot", async () => {
+    // The failures are injected, since Windows cannot make a directory unreadable with chmod.
+    const discoverOn = async (on: SessionPlatform): Promise<unknown[]> => {
+      const items: unknown[] = [];
+      for await (const item of zcodeSessionAdapter.discover(on, tempRoot)) {
+        items.push(item);
+      }
+      return items;
+    };
+    // `<root>/cli/db` is mode 000 and the root can be entered: the host has to fix `cli/db`, not the root.
+    const below = await discoverOn(unreadableDirectory(platform, `${tempRoot}/cli/db`, { list: true, enter: true }));
+    expect(below).toEqual([
+      {
+        ref: { agent: "zcode", path: dbPath },
+        error: {
+          _tag: "ReadFailed",
+          path: dbPath,
+          message: `EACCES: permission denied, stat '${dbPath}'`,
+          cause: expect.any(Error)
+        }
+      }
+    ]);
+    // The root is mode 000: no session of it can be listed, so the failure is the root's, keeping the message
+    // that names what could not be reached.
+    const whole = await discoverOn(unreadableDirectory(platform, tempRoot, { list: true, enter: true }));
+    expect(whole).toEqual([
+      {
+        ref: { agent: "zcode", path: tempRoot },
+        error: {
+          _tag: "ReadFailed",
+          path: tempRoot,
+          message: `EACCES: permission denied, stat '${dbPath}'`,
+          cause: expect.any(Error)
+        }
+      }
+    ]);
+  });
 
   it("keeps a manual fork visible and excludes its copied requests from the parent", async () => {
     const ids = [];

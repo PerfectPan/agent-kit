@@ -5,8 +5,8 @@ import {
   createTranscript,
   joinPath,
   openDatabase,
-  rootFailure,
   SESSION_TITLE_MAX,
+  statBelowRoot,
   thrown,
   type Lane,
   type LoadOptions,
@@ -99,24 +99,12 @@ export const dimSessionAdapter: SessionAdapter = {
   async *discover(platform, root, options = {}) {
     const { signal } = options;
     const path = joinPath(root, DIM_DATABASE);
-    let info;
-    try {
-      info = await platform.fs.stat(path, { followSymlinks: true });
-    } catch (error) {
-      signal?.throwIfAborted();
-      // The database cannot be reached, so no session of the root can be listed: the failure is the root's, as it
-      // is for an adapter that walks its root, unless the root itself is gone.
-      const missing = await rootFailure(platform, root, signal);
-      yield {
-        ref: { agent: DIM_ID, path: root },
-        error: missing ?? thrown(root, error)
-      };
+    const stated = await statBelowRoot(platform, DIM_ID, root, path, signal);
+    if (!stated.ok) {
+      yield stated.error;
       return;
     }
-    if (info?.kind !== "file") {
-      yield { ref: { agent: DIM_ID, path: root }, error: { _tag: "RootMissing", path: root } as const };
-      return;
-    }
+    const info = stated.value;
     const opened = openDatabase(platform, path);
     if (!opened.ok) {
       yield { ref: { agent: DIM_ID, path }, error: opened.error };

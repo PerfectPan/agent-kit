@@ -222,11 +222,16 @@ export function sessionAdapterConformance(
     return items;
   };
 
-  const expectRootReadFailed = (items: readonly (SessionHead | SessionListFailure)[], what: string): void => {
+  const expectRootReadFailed = (
+    items: readonly (SessionHead | SessionListFailure)[],
+    what: string,
+    /** Appended to the first message: the fixture option an adapter that fails this way may need. */
+    hint = ""
+  ): void => {
     const item = items.length === 1 ? items[0] : undefined;
     check(
       item !== undefined && !isSessionHead(item),
-      `${what}: ${items.length} items, expected one ReadFailed for the root`
+      `${what}: ${items.length} items, expected one ReadFailed for the root${hint}`
     );
     check(item.ref.agent === adapter.agent, `${what}: failure names agent ${item.ref.agent}`);
     check(item.ref.path === fixtures.root, `${what}: failure names ${item.ref.path}, not the root`);
@@ -304,7 +309,13 @@ export function sessionAdapterConformance(
           );
           return;
         }
-        expectRootReadFailed(items, "discover of a root it cannot list");
+        // An adapter that reads known paths below the root lists sessions here, or nothing, where one that lists
+        // the root fails; the message names the fixture option that declares the former.
+        expectRootReadFailed(
+          items,
+          "discover of a root it cannot list",
+          "; set listsRoot: false in the fixtures when discover reads known paths below the root instead of listing it"
+        );
       }
     },
     {

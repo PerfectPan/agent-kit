@@ -1,14 +1,15 @@
-import type { CodingAgentId } from "@rivus/agent-kit-catalog/public";
-import type { DirEntry } from "@rivus/agent-kit-platform/public";
+import { type CodingAgentId, err, ok, type Result } from "@rivus/agent-kit-catalog/public";
+import type { DirEntry, FileStat } from "@rivus/agent-kit-platform/public";
 
-import { joinPath } from "../../../lib/paths.js";
+import type { ReadFailed } from "../../../domain/session/errors/session-read-error.js";
 import type {
   SessionHead,
   SessionListError,
   SessionListFailure
 } from "../../../domain/session/value-objects/session-head.js";
+import { joinPath } from "../../../lib/paths.js";
 import type { SessionPlatform } from "../../spi.js";
-import { guardIo, readFailed, type GuardedIo } from "./io-failure.js";
+import { catchIoFailure, thrown } from "./io-failure.js";
 
 /** Which files under a directory a walk returns. Symlinks are not followed, so a link cycle cannot trap it. */
 export interface WalkSpec {
@@ -63,67 +64,62 @@ export async function walkFiles(
   return out;
 }
 
-/** The entries of a directory, or the failure item a `discover` yields for that directory instead. */
-export type DirectoryListing = { readonly entries: readonly DirEntry[] } | { readonly error: SessionListError };
-
 /**
- * The failure of `root` for a file system error a call on it raised: `RootMissing` when the root is gone, and
- * `ReadFailed` naming the root otherwise, whatever path the error names. An error that is not a file system error
- * rejects as a defect.
+ * `read` on the root, as a `Result`: whatever it raises is the root's own `ReadFailed`, as the walk of
+ * `discoverSessions` reports a listing of the root that failed. The root is reported for any error on it, not only
+ * the errno codes `catchIoFailure` knows (`EINVAL`, `ENOTSUP` or an unknown code on Windows included), so that one
+ * adapter's odd file system error does not reject the whole `listSessions` and end the listing of the agents after
+ * it; a host fixing the root is told the right path either way. Only an abort still rejects, with `signal.reason`.
+ * Reads below the root keep the strict distinction of `catchIoFailure`, where an error that is not a file system
+ * error is a defect and rejects; the one exception is the probe of the first path below the root that
+ * `fileBelowRootFailure` runs through here, whose failure only tells that the root cannot be entered and is not
+ * reported.
  */
-function rootError(io: GuardedIo, error: unknown, root: string): SessionListError {
-  const failure = io.failure(error, root);
-  if (failure === undefined) {
-    throw error;
+async function rootReadFailed<T>(
+  root: string,
+  signal: AbortSignal | undefined,
+  read: () => Promise<T>
+): Promise<Result<T, ReadFailed>> {
+  try {
+    signal?.throwIfAborted();
+    return ok(await read());
+  } catch (error) {
+    signal?.throwIfAborted();
+    return err(thrown(root, error));
   }
-  return failure._tag === "SessionNotFound"
-    ? { _tag: "RootMissing", path: root }
-    : readFailed(root, failure.message, failure.cause);
 }
 
 /**
  * Why a `discover` cannot list `root`: `RootMissing` when nothing is at the path, and `ReadFailed` for the root when
- * a file system error keeps it from being stat'ed, since a root that cannot be stat'ed cannot be read either.
- * `undefined` when the root is there. An abort rejects, and an error that is not a file system error rejects as a
- * defect.
+ * its `stat` raises, since a root that cannot be stat'ed cannot be read either. `undefined` when the root is there.
+ * An abort rejects with `signal.reason`.
  */
 export async function rootFailure(
   platform: SessionPlatform,
   root: string,
   signal: AbortSignal | undefined
 ): Promise<SessionListError | undefined> {
-  const io = guardIo(platform);
-  try {
-    return (await io.platform.fs.stat(root, { followSymlinks: true })) === undefined
-      ? { _tag: "RootMissing", path: root }
-      : undefined;
-  } catch (error) {
-    signal?.throwIfAborted();
-    return rootError(io, error, root);
+  const stated = await rootReadFailed(root, signal, () => platform.fs.stat(root, { followSymlinks: true }));
+  if (!stated.ok) {
+    return stated.error;
   }
+  return stated.value === undefined ? { _tag: "RootMissing", path: root } : undefined;
 }
 
 /**
  * The entries of `root` for a `discover` that reads the directory tree itself, as `walkFiles` serves one that walks
- * it: a missing or unreadable root is the failure item of the root instead of its entries. An abort and a defect
- * reject.
+ * it: a missing or unreadable root is the failure of the root instead of its entries.
  */
 async function listRoot(
   platform: SessionPlatform,
   root: string,
   signal: AbortSignal | undefined
-): Promise<DirectoryListing> {
-  const failure = await rootFailure(platform, root, signal);
-  if (failure !== undefined) {
-    return { error: failure };
+): Promise<Result<readonly DirEntry[], SessionListError>> {
+  const missing = await rootFailure(platform, root, signal);
+  if (missing !== undefined) {
+    return err(missing);
   }
-  const io = guardIo(platform);
-  try {
-    return { entries: await io.platform.fs.list(root) };
-  } catch (error) {
-    signal?.throwIfAborted();
-    return { error: rootError(io, error, root) };
-  }
+  return rootReadFailed(root, signal, () => platform.fs.list(root));
 }
 
 /**
@@ -142,12 +138,12 @@ export async function* discoverDirectories(
   const { signal } = options;
   signal?.throwIfAborted();
   const rootListing = await listRoot(platform, root, signal);
-  if ("error" in rootListing) {
+  if (!rootListing.ok) {
     yield { ref: { agent, path: root }, error: rootListing.error };
     return;
   }
   signal?.throwIfAborted();
-  for (const entry of rootListing.entries) {
+  for (const entry of rootListing.value) {
     signal?.throwIfAborted();
     if (entry.kind === "dir") {
       yield* read(entry);
@@ -157,23 +153,92 @@ export async function* discoverDirectories(
 
 /**
  * The entries of a directory below the root that `discover` listed a moment ago: none when it is gone (`ENOENT`),
- * since a directory removed since is not a failure, and the failure item of `dir` when it cannot be listed. An abort
- * rejects, and an error that is not a file system error rejects as a defect.
+ * since a directory removed since is not a failure, and `err` with the failure of `dir` when it cannot be listed. An
+ * abort rejects, and an error that is not a file system error rejects as a defect, as for every read below the
+ * root (`rootReadFailed` says why the root differs).
  */
 export async function listSubdirectory(
   platform: SessionPlatform,
   dir: string,
   signal: AbortSignal | undefined
-): Promise<DirectoryListing> {
-  const io = guardIo(platform);
-  try {
-    return { entries: await io.platform.fs.list(dir) };
-  } catch (error) {
-    signal?.throwIfAborted();
-    const failure = io.failure(error, dir);
-    if (failure === undefined) {
-      throw error;
-    }
-    return failure._tag === "SessionNotFound" ? { entries: [] } : { error: failure };
+): Promise<Result<readonly DirEntry[], SessionListError>> {
+  const listed = await catchIoFailure(platform, dir, signal, (guarded) => guarded.fs.list(dir));
+  if (listed.ok) {
+    return listed;
   }
+  return listed.error._tag === "SessionNotFound" ? ok([]) : err(listed.error);
+}
+
+/**
+ * The first path below `root` on the way to `path`: `<root>/cli` for `<root>/cli/db/db.sqlite`, and `path` itself
+ * when it lies directly below the root or is not below it at all. A root spelled with a trailing slash, `/` on
+ * POSIX, names the same directory as one without.
+ */
+function firstBelow(root: string, path: string): string {
+  const base = root.length > 1 && root.endsWith("/") ? root.slice(0, -1) : root;
+  const prefix = base === "/" ? "/" : `${base}/`;
+  if (!path.startsWith(prefix) || path.length <= prefix.length) {
+    return path;
+  }
+  const rest = path.slice(prefix.length);
+  const cut = rest.indexOf("/");
+  return cut < 0 ? path : `${prefix}${rest.slice(0, cut)}`;
+}
+
+/**
+ * The failure of a `discover` that reads the file at `path` below `root` instead of listing the root, when the
+ * `stat` of that file raised: the root's own when the root is gone or its `stat` raises, since none of its sessions
+ * can be listed then, as for an adapter that walks its root; otherwise the file's, as for any file below the root
+ * that cannot be read. The root can be entered when the first path below it can be stat'ed — reaching `<root>/cli`
+ * takes the root's execute permission alone — so a directory on the way to the file that cannot be entered, such as
+ * ZCode's `<root>/cli/db`, is reported as the file's failure and not taken for the root. An abort rejects with
+ * `signal.reason`.
+ */
+async function fileBelowRootFailure(
+  platform: SessionPlatform,
+  root: string,
+  path: string,
+  error: unknown,
+  signal: AbortSignal | undefined
+): Promise<SessionListError> {
+  const missing = await rootFailure(platform, root, signal);
+  if (missing !== undefined) {
+    return missing;
+  }
+  const first = firstBelow(root, path);
+  if (first !== path) {
+    const entered = await rootReadFailed(first, signal, () => platform.fs.stat(first, { followSymlinks: true }));
+    if (entered.ok) {
+      return thrown(path, error);
+    }
+  }
+  return thrown(root, error);
+}
+
+/**
+ * The database a `discover` reads at `path` below `root` instead of listing the root, as a `Result`: `ok` with the
+ * file's `stat`; `err` with the root's `RootMissing` when nothing is at `path` or it is not a file, since a root
+ * without its database holds no session; and `err` with the failure item of the root when the `stat` raises because
+ * the root is gone or cannot be entered, since none of its sessions can be listed then, as for an adapter that walks
+ * its root, or with that of the file when the root can be entered, as for any file below the root that cannot be
+ * read (`fileBelowRootFailure` says how that is told). An abort rejects with `signal.reason`.
+ */
+export async function statBelowRoot(
+  platform: SessionPlatform,
+  agent: CodingAgentId,
+  root: string,
+  path: string,
+  signal: AbortSignal | undefined
+): Promise<Result<FileStat, SessionListFailure>> {
+  const failed = (at: string, error: SessionListError): Result<FileStat, SessionListFailure> =>
+    err({ ref: { agent, path: at }, error });
+  signal?.throwIfAborted();
+  let info: FileStat | undefined;
+  try {
+    info = await platform.fs.stat(path, { followSymlinks: true });
+  } catch (error) {
+    const unreachable = await fileBelowRootFailure(platform, root, path, error, signal);
+    return failed(unreachable.path, unreachable);
+  }
+  return info?.kind === "file" ? ok(info) : failed(root, { _tag: "RootMissing", path: root });
 }

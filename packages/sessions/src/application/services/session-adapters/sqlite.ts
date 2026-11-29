@@ -42,7 +42,7 @@ import {
 import { type Usage } from "../../../domain/usage/value-objects/usage.js";
 import type { LoadOptions, SessionAdapter, SessionPlatform, SessionReadError } from "../../spi.js";
 import { readFailed, thrown } from "../files/io-failure.js";
-import { rootFailure } from "../files/walk.js";
+import { statBelowRoot } from "../files/walk.js";
 import { advanceTime, mergeLanes } from "./lane-merge.js";
 import { type Compaction, partOf, rememberCompaction, type SqliteSessionPart } from "./sqlite-parts.js";
 
@@ -876,21 +876,12 @@ export function createSqliteSessionAdapter(layout: SqliteSessionLayout): Session
     roots: (home) => [home.path],
     async *discover(platform, root, options = {}) {
       const path = joinPath(root, layout.databaseFile);
-      let info;
-      try {
-        info = await platform.fs.stat(path, { followSymlinks: true });
-      } catch (error) {
-        options.signal?.throwIfAborted();
-        // The database cannot be reached, so no session of the root can be listed: the failure is the root's, as it
-        // is for an adapter that walks its root, unless the root itself is gone.
-        const missing = await rootFailure(platform, root, options.signal);
-        yield failure(root, missing ?? thrown(root, error));
+      const stated = await statBelowRoot(platform, agent, root, path, options.signal);
+      if (!stated.ok) {
+        yield stated.error;
         return;
       }
-      if (info?.kind !== "file") {
-        yield failure(root, { _tag: "RootMissing", path: root });
-        return;
-      }
+      const info = stated.value;
       const database = openDatabase(platform, path);
       if (!database.ok) {
         yield failure(path, database.error);

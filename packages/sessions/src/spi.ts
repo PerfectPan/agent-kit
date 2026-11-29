@@ -28,6 +28,7 @@ export {
   discoverDirectories,
   listSubdirectory,
   rootFailure,
+  statBelowRoot,
   walkFiles
 } from "./application/services/files/walk.js";
 export {

@@ -6,20 +6,19 @@ import type {
   SessionListFailure
 } from "../../../domain/session/value-objects/session-head.js";
 import type { SessionPlatform } from "../../spi.js";
-import { discoverDirectories, listSubdirectory, rootFailure } from "./walk.js";
+import { discoverDirectories, listSubdirectory, rootFailure, statBelowRoot } from "./walk.js";
 
-function fsError(code: "EACCES" | "ENOENT", syscall: string, path: string): Error {
-  return Object.assign(new Error(`${code}: permission denied, ${syscall} '${path}'`), { code, path });
+function fsError(code: string, syscall: string, path: string, description = "permission denied"): Error {
+  return Object.assign(new Error(`${code}: ${description}, ${syscall} '${path}'`), { code, path });
 }
 
+const directory = { kind: "dir", size: 0, mtimeMs: 1 } as const;
+
 /** `/r` is a directory; what its `stat` and `list` do is decided per test by `fail`. */
-function platform(fail: { stat?: boolean; list?: boolean; code: "EACCES" | "ENOENT" }): SessionPlatform {
+function platform(fail: { stat?: boolean; list?: boolean; code: string }): SessionPlatform {
   return {
     fs: {
-      stat: (path) =>
-        fail.stat
-          ? Promise.reject(fsError(fail.code, "stat", path))
-          : Promise.resolve({ kind: "dir", size: 0, mtimeMs: 1 }),
+      stat: (path) => (fail.stat ? Promise.reject(fsError(fail.code, "stat", path)) : Promise.resolve(directory)),
       list: (dir) =>
         fail.list ? Promise.reject(fsError(fail.code, "scandir", dir)) : Promise.resolve([{ name: "a", kind: "file" }]),
       async *read() {
@@ -27,6 +26,11 @@ function platform(fail: { stat?: boolean; list?: boolean; code: "EACCES" | "ENOE
       }
     }
   };
+}
+
+/** An error with a code `guardIo` does not know, as a file system raises one that is not about permissions. */
+function oddError(code: string, syscall: string, path: string): Error {
+  return Object.assign(new Error(`${code}: invalid argument, ${syscall} '${path}'`), { code });
 }
 
 describe("rootFailure", () => {
@@ -38,7 +42,7 @@ describe("rootFailure", () => {
     expect(await rootFailure(platform({ code: "ENOENT" }), "/r", undefined)).toBeUndefined();
   });
 
-  it("is a ReadFailed of the root when its stat fails on the file system, naming the root whatever path the error names", async () => {
+  it("is a ReadFailed of the root for whatever its stat raises, naming the root whatever path the error names", async () => {
     const denied = Object.assign(new Error("EACCES: permission denied, stat '/r/opencode.db'"), {
       code: "EACCES",
       path: "/r/opencode.db"
@@ -52,20 +56,32 @@ describe("rootFailure", () => {
       message: "EACCES: permission denied, stat '/r/opencode.db'",
       cause: denied
     });
-    const gone: SessionPlatform = {
-      fs: { ...failing.fs, stat: () => Promise.reject(fsError("ENOENT", "stat", "/r")) }
-    };
-    expect(await rootFailure(gone, "/r", undefined)).toEqual({ _tag: "RootMissing", path: "/r" });
+    // A code `guardIo` does not know, an error without one and a thrown `ENOENT` are the root's failure too: the
+    // platform resolves `undefined` for a path nothing is at, so a thrown error never means the root is missing.
+    const base = platform({ code: "ENOENT" }).fs;
+    const raising = (error: Error): SessionPlatform => ({ fs: { ...base, stat: () => Promise.reject(error) } });
+    const odd = oddError("EINVAL", "stat", "/r");
+    expect(await rootFailure(raising(odd), "/r", undefined)).toEqual({
+      _tag: "ReadFailed",
+      path: "/r",
+      message: "EINVAL: invalid argument, stat '/r'",
+      cause: odd
+    });
+    expect(await rootFailure(raising(new TypeError("not a path")), "/r", undefined)).toEqual({
+      _tag: "ReadFailed",
+      path: "/r",
+      message: "not a path",
+      cause: expect.any(TypeError)
+    });
+    expect(await rootFailure(raising(fsError("ENOENT", "stat", "/r")), "/r", undefined)).toEqual({
+      _tag: "ReadFailed",
+      path: "/r",
+      message: "ENOENT: permission denied, stat '/r'",
+      cause: expect.any(Error)
+    });
   });
 
-  it("rejects for a stat error that is not one of the file system", async () => {
-    const defect: SessionPlatform = {
-      fs: { ...platform({ code: "ENOENT" }).fs, stat: () => Promise.reject(new TypeError("not a path")) }
-    };
-    await expect(rootFailure(defect, "/r", undefined)).rejects.toThrow("not a path");
-  });
-
-  it("rejects with signal.reason once aborted", async () => {
+  it("rejects with signal.reason once aborted, before or during the stat", async () => {
     const controller = new AbortController();
     const reason = new Error("stop");
     await expect(
@@ -86,22 +102,37 @@ describe("rootFailure", () => {
         controller.signal
       )
     ).rejects.toBe(reason);
+    // Aborted before the call: nothing is stat'ed.
+    let stats = 0;
+    const counted: SessionPlatform = {
+      fs: {
+        ...platform({ code: "ENOENT" }).fs,
+        stat: () => {
+          stats += 1;
+          return Promise.resolve(directory);
+        }
+      }
+    };
+    await expect(rootFailure(counted, "/r", controller.signal)).rejects.toBe(reason);
+    expect(stats).toBe(0);
   });
 });
 
 describe("listSubdirectory", () => {
-  it("is the entries of a directory that lists, and none for one that is gone meanwhile", async () => {
+  it("is ok with the entries of a directory that lists, and with none for one that is gone meanwhile", async () => {
     expect(await listSubdirectory(platform({ code: "ENOENT" }), "/r/w", undefined)).toEqual({
-      entries: [{ name: "a", kind: "file" }]
+      ok: true,
+      value: [{ name: "a", kind: "file" }]
     });
     expect(await listSubdirectory(platform({ list: true, code: "ENOENT" }), "/r/w", undefined)).toEqual({
-      entries: []
+      ok: true,
+      value: []
     });
   });
 
-  it("is a ReadFailed of the directory when it cannot be listed, and rejects for an error that is not one of the file system", async () => {
-    const listing = await listSubdirectory(platform({ list: true, code: "EACCES" }), "/r/w", undefined);
-    expect(listing).toEqual({
+  it("is err with the ReadFailed of the directory when it cannot be listed, and rejects for an error that is not one of the file system", async () => {
+    expect(await listSubdirectory(platform({ list: true, code: "EACCES" }), "/r/w", undefined)).toEqual({
+      ok: false,
       error: {
         _tag: "ReadFailed",
         path: "/r/w",
@@ -109,9 +140,15 @@ describe("listSubdirectory", () => {
         cause: expect.any(Error)
       }
     });
+    // Below the root, a code that is not about permissions stays a defect: only the root gets the catch-all.
+    const base = platform({ code: "ENOENT" }).fs;
+    const odd = oddError("EINVAL", "scandir", "/r/w");
+    await expect(
+      listSubdirectory({ fs: { ...base, list: () => Promise.reject(odd) } }, "/r/w", undefined)
+    ).rejects.toBe(odd);
     const defect: SessionPlatform = {
       fs: {
-        stat: () => Promise.resolve({ kind: "dir", size: 0, mtimeMs: 1 }),
+        stat: () => Promise.resolve(directory),
         list: () => Promise.reject(new TypeError("not a directory")),
         async *read() {
           yield new Uint8Array();
@@ -181,7 +218,7 @@ describe("discoverDirectories", () => {
     expect(items).toEqual([rootMissing("/r/b")]);
   });
 
-  it("yields the root's failure item alone when it is missing, cannot be listed or cannot be stat'ed", async () => {
+  it("yields the root's failure item alone when it is missing, cannot be stat'ed or cannot be listed", async () => {
     const absent: SessionPlatform = {
       fs: { ...platform({ code: "ENOENT" }).fs, stat: () => Promise.resolve(undefined) }
     };
@@ -210,11 +247,31 @@ describe("discoverDirectories", () => {
     ]);
   });
 
-  it("rejects for a list error that is not one of the file system", async () => {
-    const defect: SessionPlatform = {
-      fs: { ...platform({ code: "ENOENT" }).fs, list: () => Promise.reject(new TypeError("not a directory")) }
-    };
-    await expect(discoverRoot([], defect)).rejects.toThrow("not a directory");
+  it("yields the root's failure item for a stat or list error of any kind, as discoverSessions does for its walk", async () => {
+    // A code `guardIo` does not know (`EINVAL`, an unknown one on Windows) and an error without one: at the root,
+    // nothing short of an abort ends the listing, so one adapter's odd error cannot reject the whole `listSessions`.
+    const base = platform({ code: "ENOENT" }).fs;
+    const items: (SessionHead | SessionListFailure)[] = [];
+    const odd = oddError("EINVAL", "scandir", "/r");
+    await discoverRoot(items, { fs: { ...base, list: () => Promise.reject(odd) } });
+    expect(items).toEqual([
+      rootItem({ _tag: "ReadFailed", path: "/r", message: "EINVAL: invalid argument, scandir '/r'", cause: odd })
+    ]);
+    items.length = 0;
+    await discoverRoot(items, { fs: { ...base, stat: () => Promise.reject(oddError("UNKNOWN", "stat", "/r")) } });
+    expect(items).toEqual([
+      rootItem({
+        _tag: "ReadFailed",
+        path: "/r",
+        message: "UNKNOWN: invalid argument, stat '/r'",
+        cause: expect.any(Error)
+      })
+    ]);
+    items.length = 0;
+    await discoverRoot(items, { fs: { ...base, list: () => Promise.reject(new TypeError("not a directory")) } });
+    expect(items).toEqual([
+      rootItem({ _tag: "ReadFailed", path: "/r", message: "not a directory", cause: expect.any(TypeError) })
+    ]);
   });
 
   it("rejects with signal.reason before reading once aborted, and when the abort lands on the failing list", async () => {
@@ -237,5 +294,139 @@ describe("discoverDirectories", () => {
       }
     };
     await expect(discoverRoot([], onAbort, landing.signal)).rejects.toBe(reason);
+  });
+});
+
+describe("statBelowRoot", () => {
+  const agent = "zcode";
+  const nested = "/r/cli/db/db.sqlite";
+  const denied = fsError("EACCES", "stat", nested);
+  const failed = (path: string, error: SessionListError): SessionListFailure => ({ ref: { agent, path }, error });
+  const rootFailureOf = (error: Error): SessionListError => ({
+    _tag: "ReadFailed",
+    path: "/r",
+    message: error.message,
+    cause: error
+  });
+  /**
+   * A platform whose `stat` is a directory for every path but those `absent`, for which it resolves `undefined`,
+   * and rejects with the `Error` a path of `raises` names.
+   */
+  const stated = (options: { absent?: string[]; raises?: Record<string, Error> } = {}): SessionPlatform => ({
+    fs: {
+      stat: (path) => {
+        const error = options.raises?.[path];
+        if (error !== undefined) {
+          return Promise.reject(error);
+        }
+        return Promise.resolve(options.absent?.includes(path) ? undefined : directory);
+      },
+      list: (dir) => Promise.reject(dir),
+      async *read() {
+        yield new Uint8Array();
+      }
+    }
+  });
+  const database = (platform: SessionPlatform, path = nested, signal?: AbortSignal) =>
+    statBelowRoot(platform, agent, "/r", path, signal);
+
+  it("is the file's stat for a database file, and the root's RootMissing when nothing is at the path or it is not a file", async () => {
+    const file = { kind: "file", size: 3, mtimeMs: 2 } as const;
+    const withDatabase: SessionPlatform = { fs: { ...stated().fs, stat: () => Promise.resolve(file) } };
+    expect(await database(withDatabase)).toEqual({ ok: true, value: file });
+    // A directory at the path, or nothing: the root has no database, so no session.
+    expect(await database(stated())).toEqual({ ok: false, error: failed("/r", { _tag: "RootMissing", path: "/r" }) });
+    expect(await database(stated({ absent: [nested] }))).toEqual({
+      ok: false,
+      error: failed("/r", { _tag: "RootMissing", path: "/r" })
+    });
+  });
+
+  it("is RootMissing when the root is gone meanwhile, and the root's own failure when the file lies directly below it", async () => {
+    expect(await database(stated({ absent: ["/r"], raises: { [nested]: denied } }))).toEqual({
+      ok: false,
+      error: failed("/r", { _tag: "RootMissing", path: "/r" })
+    });
+    // Nothing to probe between the root and the file: the root's state is not guessed at.
+    expect(await database(stated({ raises: { "/r/opencode.db": denied } }), "/r/opencode.db")).toEqual({
+      ok: false,
+      error: failed("/r", rootFailureOf(denied))
+    });
+    // Nor for a path that is not below the root at all.
+    expect(await database(stated({ raises: { "/elsewhere/db.sqlite": denied } }), "/elsewhere/db.sqlite")).toEqual({
+      ok: false,
+      error: failed("/r", rootFailureOf(denied))
+    });
+  });
+
+  it("names the file when the first path below the root can be stat'ed, and the root when that stat raises", async () => {
+    // The root can be entered: only a directory on the way to the file cannot, and that is the file's failure.
+    expect(await database(stated({ raises: { [nested]: denied } }))).toEqual({
+      ok: false,
+      error: failed(nested, { _tag: "ReadFailed", path: nested, message: denied.message, cause: denied })
+    });
+    // The root cannot be entered: whichever error the probe raises, the root's failure keeps the file's message.
+    for (const probe of [fsError("EACCES", "stat", "/r/cli"), new TypeError("not a path")]) {
+      expect(await database(stated({ raises: { [nested]: denied, "/r/cli": probe } }))).toEqual({
+        ok: false,
+        error: failed("/r", rootFailureOf(denied))
+      });
+    }
+    // A root spelled with a trailing slash, `/` on POSIX included, has the same first path below it probed.
+    for (const [root, file] of [
+      ["/", "/cli/db/db.sqlite"],
+      ["C:/", "C:/cli/db/db.sqlite"]
+    ] as const) {
+      const error = fsError("EACCES", "stat", file);
+      expect(await statBelowRoot(stated({ raises: { [file]: error } }), agent, root, file, undefined)).toEqual({
+        ok: false,
+        error: failed(file, { _tag: "ReadFailed", path: file, message: error.message, cause: error })
+      });
+    }
+  });
+
+  it("is the root's own failure when the root itself cannot be stat'ed, without probing below it", async () => {
+    let stats = 0;
+    const unstatable: SessionPlatform = {
+      fs: {
+        stat: (path) => {
+          stats += 1;
+          return Promise.reject(path === "/r" ? fsError("EACCES", "stat", "/r") : denied);
+        },
+        list: (dir) => Promise.reject(dir),
+        async *read() {
+          yield new Uint8Array();
+        }
+      }
+    };
+    expect(await database(unstatable)).toEqual({
+      ok: false,
+      error: failed("/r", {
+        _tag: "ReadFailed",
+        path: "/r",
+        message: "EACCES: permission denied, stat '/r'",
+        cause: expect.any(Error)
+      })
+    });
+    // The database's stat and the root's; the path below the root is not probed.
+    expect(stats).toBe(2);
+  });
+
+  it("rejects with signal.reason once aborted, before it stats anything", async () => {
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    controller.abort(reason);
+    let stats = 0;
+    const counted: SessionPlatform = {
+      fs: {
+        ...stated().fs,
+        stat: () => {
+          stats += 1;
+          return Promise.resolve(directory);
+        }
+      }
+    };
+    await expect(database(counted, nested, controller.signal)).rejects.toBe(reason);
+    expect(stats).toBe(0);
   });
 });

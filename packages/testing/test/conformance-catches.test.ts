@@ -6,13 +6,18 @@ import {
   isSessionHead,
   readText,
   type SessionAdapter,
+  type SessionHead,
   type SessionListFailure,
   type Transcript
 } from "@rivus/agent-kit-sessions/public";
 import { describe, expect, it } from "vite-plus/test";
 
 import { createMemoryPlatform } from "../src/memory-platform.js";
-import { oversizedSession, sessionAdapterConformance } from "../src/session-adapter-conformance.js";
+import {
+  oversizedSession,
+  sessionAdapterConformance,
+  type SessionAdapterFixtures
+} from "../src/session-adapter-conformance.js";
 import { readTree } from "./support.js";
 
 // Each broken adapter differs from the Claude Code one in a single way; the named check must reject it.
@@ -47,8 +52,15 @@ function withLoad(change: (transcript: Transcript) => void): SessionAdapter {
   };
 }
 
-async function failure(adapter: SessionAdapter, name: string): Promise<string> {
-  const check = sessionAdapterConformance(adapter, fixtures).find((candidate) => candidate.name === name);
+async function failure(
+  adapter: SessionAdapter,
+  name: string,
+  /** Replaces the fixtures' fields of the same name. */
+  changed: Partial<SessionAdapterFixtures> = {}
+): Promise<string> {
+  const check = sessionAdapterConformance(adapter, { ...fixtures, ...changed }).find(
+    (candidate) => candidate.name === name
+  );
   expect(check).toBeDefined();
   try {
     await check!.run();
@@ -215,5 +227,45 @@ describe("sessionAdapterConformance", () => {
     };
     expect(await failure(claude, name)).toBe("passed");
     expect(await failure(stubborn, name)).toMatch(/completed after the abort/);
+  });
+
+  const unlistable = "lists a root it can enter but not list";
+  /** A head of `session` as an adapter that reads known paths below the root yields it, without reading anything. */
+  const head = (path: string): SessionHead => ({ ref: { agent: "claude-code", path }, lastActiveAt: 1, sizeBytes: 1 });
+  /** An adapter whose `discover` yields `items` whatever the root: one that reads known paths below it and never lists it. */
+  const knownPaths = (...items: (SessionHead | SessionListFailure)[]): SessionAdapter => ({
+    ...claude,
+    async *discover() {
+      yield* items;
+    }
+  });
+  const paths = fixtures.sessions.map((session) => session.path);
+
+  it("rejects an adapter that declares listsRoot: false but fails on a root it cannot list", async () => {
+    // Claude Code lists the root, so it reports the root's ReadFailed where the declaration says it must not.
+    expect(await failure(claude, unlistable, { listsRoot: false })).toMatch(/^discover of an unlistable root failed: /);
+    // One that reads known paths but reports the root beside them.
+    const reporting = knownPaths(...paths.map(head), {
+      ref: { agent: "claude-code", path: fixtures.root },
+      error: { _tag: "ReadFailed", path: fixtures.root, message: "EACCES", cause: new Error("EACCES") }
+    });
+    expect(await failure(reporting, unlistable, { listsRoot: false })).toMatch(
+      /^discover of an unlistable root failed: .*ReadFailed/
+    );
+  });
+
+  it("rejects an adapter that declares listsRoot: false but misses a session of a root it cannot list", async () => {
+    const missing = knownPaths(...paths.slice(1).map(head));
+    expect(await failure(missing, unlistable, { listsRoot: false })).toMatch(
+      /^discover of an unlistable root discovered \[/
+    );
+  });
+
+  it("passes a known-paths adapter under listsRoot: false, and points it at the option without it", async () => {
+    const known = knownPaths(...paths.map(head));
+    expect(await failure(known, unlistable, { listsRoot: false })).toBe("passed");
+    expect(await failure(known, unlistable)).toMatch(
+      /^discover of a root it cannot list: \d+ items, expected one ReadFailed for the root; set listsRoot: false in the fixtures when discover reads known paths/
+    );
   });
 });

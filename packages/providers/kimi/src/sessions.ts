@@ -233,11 +233,11 @@ async function* readKimiWorkDirectory(
   signal: AbortSignal | undefined
 ): AsyncGenerator<SessionHead | SessionListFailure, void, undefined> {
   const sessions = await listSubdirectory(platform, workDir, signal);
-  if ("error" in sessions) {
+  if (!sessions.ok) {
     yield { ref: { agent: KIMI_ID, path: workDir }, error: sessions.error };
     return;
   }
-  for (const session of sessions.entries) {
+  for (const session of sessions.value) {
     signal?.throwIfAborted();
     if (session.kind !== "dir") {
       continue;
