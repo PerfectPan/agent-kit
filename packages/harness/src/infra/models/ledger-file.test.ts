@@ -135,6 +135,18 @@ describe("decodeLedger", () => {
     expect(decode(posix)).toEqual(posix);
   });
 
+  it("leaves a map the file does not have absent, not empty", () => {
+    const { kept: _kept, directories: _directories, ...without } = stored;
+    const forward = spelled(NEW);
+    expect(decode(without)).toStrictEqual({
+      schemaVersion: LEDGER_SCHEMA_VERSION,
+      lineage: "lineage",
+      revision: 2,
+      entries: { [locatorKey(forward)]: { ...entry, locator: forward } },
+      pending: [{ ...stored.pending[0], locator: { kind: "file", path: "C:/me/.claude/skills/demo-app/SKILL.md" } }]
+    });
+  });
+
   it("refuses a ledger whose records fall together under one locator once read", () => {
     const decoded = decodeLedger(
       `${JSON.stringify({

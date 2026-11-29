@@ -1,4 +1,4 @@
-import { err, ok, type Result } from "@rivus/agent-kit-catalog/public";
+import { definedFields, err, ok, type Result } from "@rivus/agent-kit-catalog/public";
 import { isPlainObject } from "es-toolkit";
 import * as z from "zod/mini";
 
@@ -144,13 +144,15 @@ function readLedger(stored: LedgerSnapshot): Result<LedgerSnapshot, InvalidLedge
     }
     directories[at] = path === claim.path ? claim : { ...claim, path };
   }
-  return ok({
-    ...stored,
-    entries,
-    pending: stored.pending.map((op) => ({ ...op, locator: readLocator(op.locator) })),
-    ...(stored.kept === undefined ? {} : { kept }),
-    ...(stored.directories === undefined ? {} : { directories })
-  });
+  return ok(
+    definedFields({
+      ...stored,
+      entries,
+      pending: stored.pending.map((op) => ({ ...op, locator: readLocator(op.locator) })),
+      kept: stored.kept === undefined ? undefined : kept,
+      directories: stored.directories === undefined ? undefined : directories
+    })
+  );
 }
 
 /**
