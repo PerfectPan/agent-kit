@@ -79,6 +79,8 @@ describe("DeepSeek Harness skill installation lifecycle", () => {
     );
   });
 
+  // One install, verify and uninstall cycle takes about 3 s on a Windows runner, where SQLite and file creation are
+  // slower; the tests below are about the paths, not the speed, so they get a wider budget than the 5 s default.
   it("preserves trailing spaces in non-empty DSH_AGENTS_HOME during install, verify, and uninstall", async () => {
     const root = createTempDir("dsh-space-");
     const home = join(root, "home");
@@ -102,7 +104,7 @@ describe("DeepSeek Harness skill installation lifecycle", () => {
         expect(existsSync(skillFile)).toBe(false);
       }).pipe(Effect.provide(layer))
     );
-  });
+  }, 30_000);
 
   it("normalizes . and .. segments through non-existent directories in absolute DSH_AGENTS_HOME", async () => {
     const root = createTempDir("dsh-norm-");
@@ -130,7 +132,7 @@ describe("DeepSeek Harness skill installation lifecycle", () => {
         }).pipe(Effect.provide(layer))
       );
     }
-  });
+  }, 30_000);
 
   it.skipIf(process.platform === "win32")(
     "preserves literal backslashes in existing POSIX DSH_AGENTS_HOME directories",
