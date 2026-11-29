@@ -63,20 +63,23 @@ export function hookProgram(command: string, os: OperatingSystem): string | unde
 }
 
 /**
- * The common executable extensions cmd and PowerShell try after a command name without an extension, from PATHEXT;
- * Git Bash appends `.exe` only.
+ * The executable extensions cmd and PowerShell try after a command name without one, from PATHEXT, that run a program
+ * (`com`, `exe`, `bat`, `cmd`); the Node runtime, through libuv, tries `com` and `exe` of them, and Git Bash `.exe`
+ * alone.
  */
 const WINDOWS_EXTENSIONS = [".exe", ".cmd", ".bat", ".com"];
 
 /**
  * The files, any one of which being there means the absolute `program` exists on `os`: the program itself, and on
- * Windows, when its last segment has no extension, the same name under each extension in `WINDOWS_EXTENSIONS`: cmd and
- * PowerShell try these among others, Git Bash `.exe` alone. A name with an extension is taken as spelled, as the
- * shells run a name under an executable extension; whether a shell completes a name under another is left open.
+ * Windows, unless its last segment ends in one of `WINDOWS_EXTENSIONS` (compared without case), the same name under
+ * each of them. The shells run a name as spelled first and then under the extensions appended, whatever else the name
+ * holds: a dot in it is no executable extension, so `tool-1.2` is also looked up as `tool-1.2.exe`. A name that ends
+ * in one of these extensions is taken as spelled, as the shells complete it no further.
  */
 export function programCandidates(program: string, os: OperatingSystem): readonly string[] {
   const last = program.slice(Math.max(program.lastIndexOf("/"), program.lastIndexOf("\\")) + 1);
-  if (os !== "win32" || last === "" || last.includes(".")) {
+  const lower = last.toLowerCase();
+  if (os !== "win32" || last === "" || WINDOWS_EXTENSIONS.some((extension) => lower.endsWith(extension))) {
     return [program];
   }
   return [program, ...WINDOWS_EXTENSIONS.map((extension) => `${program}${extension}`)];

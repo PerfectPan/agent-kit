@@ -191,9 +191,11 @@ describe("doctor", () => {
     }
   );
 
-  it.effect("on Windows counts a program without an extension as present under an executable extension", () => {
+  it.effect("on Windows counts a program as present under an executable extension, a dot in its name or not", () => {
     const home = testHome();
     const present = String.raw`"C:\tools\notify" --x`;
+    // A version in the name is no extension to the shells: cmd and PowerShell run `tool-1.2.exe` for it too.
+    const versioned = String.raw`"C:\tools\tool-1.2" --x`;
     const missing = "C:/tools/other --x";
     home.write(
       ".gemini/settings.json",
@@ -202,6 +204,7 @@ describe("doctor", () => {
           hooks: {
             Stop: [
               { hooks: [{ type: "command", command: present }] },
+              { hooks: [{ type: "command", command: versioned }] },
               { hooks: [{ type: "command", command: missing }] }
             ]
           }
@@ -211,16 +214,15 @@ describe("doctor", () => {
       )}\n`
     );
     const stat = home.platform.fs.stat.bind(home.platform.fs);
-    // The disk holds `notify.exe` only, as a Windows installation commonly does.
+    // The disk holds `notify.exe` and `tool-1.2.exe` only, as a Windows installation commonly does.
+    const onDisk = new Set([String.raw`C:\tools\notify.exe`, String.raw`C:\tools\tool-1.2.exe`]);
     const platform = {
       ...home.platform,
       os: "win32",
       fs: {
         ...home.platform.fs,
         stat: (path: string, options?: { readonly followSymlinks?: boolean }) =>
-          path === String.raw`C:\tools\notify.exe`
-            ? Promise.resolve({ kind: "file", size: 0, mtimeMs: 0 })
-            : stat(path, options)
+          onDisk.has(path) ? Promise.resolve({ kind: "file", size: 0, mtimeMs: 0 }) : stat(path, options)
       }
     } satisfies typeof home.platform;
     return Effect.gen(function* () {

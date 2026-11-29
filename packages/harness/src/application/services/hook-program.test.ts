@@ -106,19 +106,25 @@ describe("programCandidates", () => {
     expect(programCandidates("/opt/notify", "darwin")).toEqual(["/opt/notify"]);
   });
 
-  it.each([String.raw`C:\tools\notify.exe`, "C:/tools/notify.exe"])(
-    "is %s itself on Windows, a name whose last segment has an extension",
-    (program) => {
-      expect(programCandidates(program, "win32")).toEqual([program]);
-    }
-  );
+  it.each([
+    String.raw`C:\tools\notify.exe`,
+    "C:/tools/notify.exe",
+    String.raw`C:\tools\notify.cmd`,
+    String.raw`C:\tools\notify.bat`,
+    "C:/tools/notify.COM",
+    String.raw`C:\tools\tool-1.2.exe`
+  ])("is %s itself on Windows, a name ending in an executable extension, compared without case", (program) => {
+    expect(programCandidates(program, "win32")).toEqual([program]);
+  });
 
   it.each([
     String.raw`C:\tools\notify`,
     "C:/tools/notify",
-    String.raw`C:\tools\v1.2\notify`,
+    String.raw`C:\tools\notify.`,
+    String.raw`C:\tools\tool-1.2`,
+    "C:/tools/notify.sh",
     String.raw`C:\tools\notify.d\hook`
-  ])("adds the executable extensions to %s on Windows, a name without an extension", (program) => {
+  ])("adds the executable extensions to %s on Windows, a name not ending in one of them", (program) => {
     expect(programCandidates(program, "win32")).toEqual([
       program,
       `${program}.exe`,
