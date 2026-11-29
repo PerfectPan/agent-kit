@@ -268,7 +268,8 @@ function report(name: string, path: string, expected: readonly string[], diagnos
 }
 
 // The native realpath, which is the one pnpm reports project paths with: the JavaScript walk of `realpathSync` keeps
-// the 8.3 short names of a Windows temp directory, and `ROOT` of the copy, derived from this path, has to match them.
+// the 8.3 short names of a Windows temp directory, while the `ROOT` that the copy's `lint.ts` derives from this
+// path has to match pnpm's spelling.
 const copy = realpathSync.native(mkdtempSync(join(tmpdir(), "boundary-cases-")));
 const removeCopy = (): void => rmSync(copy, { recursive: true, force: true });
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
