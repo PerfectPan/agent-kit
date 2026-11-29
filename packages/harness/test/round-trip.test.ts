@@ -1,6 +1,6 @@
 import { builtinInstallAdapters as testInstall } from "./support/providers.js";
 import { builtinHookDialects as testHooks } from "./support/providers.js";
-import { readFileSync, rmSync } from "node:fs";
+import { readFileSync } from "node:fs";
 
 import { parse as parseToml } from "@decimalturn/toml-patch";
 import type { CodingAgentId } from "@rivus/agent-kit-catalog/public";
@@ -330,7 +330,7 @@ describe("S90, S93: plan → apply → verify → uninstall in a temporary home"
         })
       );
       expect(cachedHooks(home)).toBeDefined();
-      rmSync(home.path("bin/codex"));
+      home.removeCommand("codex");
 
       const removed = yield* uninstall("demo-app", {
         providers: { install: testInstall, hooks: testHooks }
@@ -356,7 +356,7 @@ describe("S90, S93: plan → apply → verify → uninstall in a temporary home"
             providers: { install: testInstall, hooks: testHooks }
           })
         );
-        rmSync(home.path("bin/codex"));
+        home.removeCommand("codex");
         yield* applyInstall(
           yield* planInstall(demoBundle(), {
             agents: ["codex"],

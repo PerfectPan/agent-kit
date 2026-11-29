@@ -11,6 +11,9 @@ import { HarnessLive } from "../../src/infra/factories/harness-live.js";
 import type { HarnessServices } from "../../src/application/use-cases/plan-install.js";
 
 const homes: string[] = [];
+const isWin = process.platform === "win32";
+/** The harness resolves paths with forward separators on every platform; the home spells its paths the same way. */
+const forward = (path: string): string => (isWin ? path.replaceAll("\\", "/") : path);
 
 /**
  * A throwaway home with an explicit environment: HOME points at it, PATH holds only its own `bin` (empty unless a test
@@ -25,20 +28,43 @@ export interface TestHome {
   path(relative: string): string;
   write(relative: string, content: string): void;
   read(relative: string): string | undefined;
-  /** A Node script on the home's PATH under `name`. */
+  /** A Node script on the home's PATH under `name`, as an agent CLI the harness runs. */
   command(name: string, script: string): void;
+  /** Removes a command, as a CLI gone from PATH. */
+  removeCommand(name: string): void;
+  /** A hook command that runs the script `command` installed, for an agent that spawns hooks through a shell. */
+  shellCommand(name: string): string;
   layer(platform?: Platform): Layer.Layer<HarnessServices>;
 }
 
+/**
+ * Windows runs neither a shebang script nor a `.cmd` shim through `process.run`, and `findOnPath` takes `.exe` only:
+ * each command gets an empty `.exe` for the lookup, and running that file starts Node on the script instead.
+ */
+function withScriptCommands(platform: Platform, bin: string): Platform {
+  const base = platform.process.run.bind(platform.process);
+  const run: Platform["process"]["run"] = (command, args, options) => {
+    const script = command.startsWith(`${bin}/`) && command.endsWith(".exe") ? command.slice(0, -4) : undefined;
+    return script === undefined ? base(command, args, options) : base(process.execPath, [script, ...args], options);
+  };
+  return {
+    ...platform,
+    // The rest is inherited: copying it would read `self`, which throws on Windows.
+    process: Object.assign(Object.create(platform.process), { run })
+  };
+}
+
 export function testHome(extraEnv: Readonly<Record<string, string>> = {}): TestHome {
-  // realpath: macOS's temporary directory is behind a symlink, and planned paths are resolved.
-  const home = realpathSync(mkdtempSync(join(tmpdir(), "agent-kit-harness-")));
+  // realpath: macOS's temporary directory is behind a symlink, and planned paths are resolved; the native call also
+  // expands the 8.3 short names of a Windows temporary directory, as the platform's realpath does.
+  const home = forward(realpathSync.native(mkdtempSync(join(tmpdir(), "agent-kit-harness-"))));
   homes.push(home);
-  const bin = join(home, "bin");
+  const bin = `${home}/bin`;
   mkdirSync(bin);
   const env = { HOME: home, PATH: bin, ...extraEnv };
-  const platform = createNodePlatform({ env, home });
-  const path = (relative: string) => join(home, relative);
+  const base = createNodePlatform({ env, home });
+  const platform = isWin ? withScriptCommands(base, bin) : base;
+  const path = (relative: string): string => (isWin ? `${home}/${relative}` : join(home, relative));
   return {
     home,
     bin,
@@ -58,14 +84,34 @@ export function testHome(extraEnv: Readonly<Record<string, string>> = {}): TestH
     },
     command(name, script) {
       writeFileSync(join(bin, name), `#!${process.execPath}\n${script}`);
+      if (isWin) {
+        writeFileSync(join(bin, `${name}.exe`), "");
+        return;
+      }
       chmodSync(join(bin, name), 0o755);
     },
+    removeCommand(name) {
+      for (const file of isWin ? [name, `${name}.exe`] : [name]) {
+        rmSync(join(bin, file), { force: true });
+      }
+    },
+    // A shell on Windows cannot run a shebang script: the command names Node, with the separators shell-quote keeps.
+    shellCommand: (name) => (isWin ? `"${forward(process.execPath)}" ${bin}/${name}` : `${bin}/${name}`),
     layer: (override = platform) => HarnessLive.pipe(Layer.provideMerge(Layer.succeed(PlatformService, override)))
   };
 }
 
 export function removeTestHomes(): void {
   for (const home of homes.splice(0)) {
-    rmSync(home, { recursive: true, force: true });
+    if (!isWin) {
+      rmSync(home, { recursive: true, force: true });
+      continue;
+    }
+    try {
+      // A process that outlives its test, such as a lock holder, keeps its files undeletable until it exits.
+      rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    } catch {
+      // Left behind: the next test gets a home of its own.
+    }
   }
 }

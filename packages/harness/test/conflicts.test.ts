@@ -186,7 +186,8 @@ describe("conflicts and foreign owners", () => {
   it.effect("S95: resolves a symlinked agent home and writes into the directory it points to", () => {
     const home = testHome();
     mkdirSync(home.path("dotfiles/claude"), { recursive: true });
-    symlinkSync(home.path("dotfiles/claude"), home.path(".claude"));
+    // The link type: on Windows a file link to a directory, the default, cannot be entered as a directory.
+    symlinkSync(home.path("dotfiles/claude"), home.path(".claude"), "dir");
     return Effect.gen(function* () {
       const plan = yield* planInstall(demoBundle(), {
         agents: ["claude-code"],
@@ -230,7 +231,7 @@ describe("chezmoi behind a symlinked agent home", () => {
   it.effect("S95: matches what chezmoi lists under the home with the resolved path the plan writes", () => {
     const home = testHome();
     home.write("dotfiles/claude/settings.json", fixture("claude-settings.json"));
-    symlinkSync(home.path("dotfiles/claude"), home.path(".claude"));
+    symlinkSync(home.path("dotfiles/claude"), home.path(".claude"), "dir");
     home.command(
       "chezmoi",
       `if (process.argv[2] === "managed") console.log(${JSON.stringify(home.path(".claude/settings.json"))});`
