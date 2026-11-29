@@ -2,6 +2,9 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { hookProgram } from "./hook-program.js";
 
+/** The root-spelled paths below are absolute on every system but Windows. */
+const programOf = (command: string) => hookProgram(command, "linux");
+
 describe("hookProgram", () => {
   it.each([
     ["'/a b/hook' --x", "/a b/hook"],
@@ -22,7 +25,7 @@ describe("hookProgram", () => {
     [String.raw`"/a\q\ b/hook"`, String.raw`/a\q\ b/hook`],
     ["/gone/bin/old-hook", "/gone/bin/old-hook"]
   ])("%s → %s", (command, program) => {
-    expect(hookProgram(command)).toBe(program);
+    expect(programOf(command)).toBe(program);
   });
 
   it.each([
@@ -57,23 +60,42 @@ describe("hookProgram", () => {
     ["${}", "an empty substitution, which shell-quote rejects"],
     ["${", "an unfinished substitution, which shell-quote rejects"]
   ])("%s is not checked: %s", (command) => {
-    expect(hookProgram(command)).toBeUndefined();
+    expect(programOf(command)).toBeUndefined();
   });
 
   it("an unterminated quote is dropped and the space splits the word, so the program is the text before the space", () => {
-    expect(hookProgram("'/a b/hook")).toBe("/a");
-    expect(hookProgram('"/a b/hook')).toBe("/a");
+    expect(programOf("'/a b/hook")).toBe("/a");
+    expect(programOf('"/a b/hook')).toBe("/a");
   });
 
   it("an escaped newline splits the word, so the program is the text before the break", () => {
-    expect(hookProgram("/a\\\nb/hook --x")).toBe("/a");
+    expect(programOf("/a\\\nb/hook --x")).toBe("/a");
   });
 
   it("a leading escaped newline is an empty first word, so the path after it is not checked", () => {
-    expect(hookProgram("\\\n \t /hook")).toBeUndefined();
+    expect(programOf("\\\n \t /hook")).toBeUndefined();
   });
 
   it("an escaped newline inside double quotes stays in the word", () => {
-    expect(hookProgram('"/a\\\nb/hook"')).toBe("/a\\\nb/hook");
+    expect(programOf('"/a\\\nb/hook"')).toBe("/a\\\nb/hook");
+  });
+
+  it("a drive root is absolute on Windows", () => {
+    expect(hookProgram("C:/me/demo/hook --x", "win32")).toBe("C:/me/demo/hook");
+    expect(hookProgram("'C:/me/demo a/hook' --x", "win32")).toBe("C:/me/demo a/hook");
+    expect(hookProgram(String.raw`"C:\me\demo\hook" --x`, "win32")).toBe(String.raw`C:\me\demo\hook`);
+    expect(hookProgram(String.raw`C:\\me\\demo\\hook --x`, "win32")).toBe(String.raw`C:\me\demo\hook`);
+  });
+
+  it.each([
+    [String.raw`C:\me\demo\hook --x`, "an unquoted backslash path, whose escapes shell-quote removes"],
+    [String.raw`C:/me\demo/hook --x`, "an unquoted mixed path, whose escapes shell-quote removes"]
+  ])("%s is not checked on Windows: %s", (command) => {
+    expect(hookProgram(command, "win32")).toBeUndefined();
+  });
+
+  it.each(["darwin", "linux"] as const)("a drive root is relative on %s", (os) => {
+    expect(hookProgram("C:/me/demo/hook --x", os)).toBeUndefined();
+    expect(hookProgram(String.raw`"C:\me\demo\hook" --x`, os)).toBeUndefined();
   });
 });

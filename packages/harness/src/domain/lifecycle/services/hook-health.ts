@@ -49,12 +49,16 @@ export interface CommandHook {
 /** The event a locator addresses, as the file names it: the pointer's last segment, unescaped. No pointer names none. */
 const eventOf = (locator: ArtifactLocatorSnapshot): string => pointerTail(locator.pointer) ?? "";
 
+/** A path from a drive root, absolute on Windows, where the caller supplies such a program. */
+const DRIVE_ROOT = /^[A-Za-z]:[\\/]/;
+const isAbsolute = (program: string): boolean => program.startsWith("/") || DRIVE_ROOT.test(program);
+
 /**
  * Problems with one hook registration: an event its dialect does not know, under none of its alias spellings either,
  * means the hook never runs; a timeout below one second where the dialect reads milliseconds looks like seconds
- * written in the wrong unit; an absolute `program` the caller supplies that `exists` says is missing is a stale
- * path. The caller decides whether the command's program is certain; this function does not parse the command. The
- * registration arrives parsed, so no shape is checked here.
+ * written in the wrong unit; an absolute `program`, from `/` or a drive root, that the caller supplies and `exists`
+ * says is missing is a stale path. The caller decides whether the command's program is certain; this function does
+ * not parse the command. The registration arrives parsed, so no shape is checked here.
  */
 export function hookHealth(
   dialect: HookDialect | undefined,
@@ -78,7 +82,7 @@ export function hookHealth(
   if (dialect?.timeout?.unit === "milliseconds" && timeout !== undefined && timeout < 1000) {
     findings.push({ problem: "timeout-unit", locator, agent: dialect.agent, timeout });
   }
-  if (program !== undefined && program.startsWith("/") && !exists(program)) {
+  if (program !== undefined && isAbsolute(program) && !exists(program)) {
     findings.push({ problem: "stale-path", locator, program });
   }
   return findings;

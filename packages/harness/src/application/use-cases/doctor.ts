@@ -23,6 +23,7 @@ import {
   type HookProblem
 } from "../../domain/lifecycle/services/hook-health.js";
 import { hookProgram } from "../services/hook-program.js";
+import { expandHookSourcePattern } from "../services/hook-source-pattern.js";
 import { ledgerScope, type ScopeOptions } from "../services/ledger-scope.js";
 import { loadLedger } from "../services/ledger-session.js";
 import { observe, registrationLookup } from "../services/observe.js";
@@ -103,33 +104,6 @@ const HookListElement = z.looseObject({
 });
 const NamedHookGroup = z.looseObject({ hooks: z.array(z.unknown()) });
 const NamedHooks = z.record(z.string(), z.unknown());
-
-/** The paths a source names, with each `*` segment expanded to the entries of its directory. */
-function expand(pattern: string): Effect.Effect<readonly string[], never, PlatformService> {
-  return Effect.gen(function* () {
-    const { fs } = yield* PlatformService;
-    let paths = [""];
-    for (const segment of pattern.split("/").slice(1)) {
-      if (!segment.includes("*")) {
-        paths = paths.map((path) => `${path}/${segment}`);
-        continue;
-      }
-      const matcher = new RegExp(
-        `^${segment
-          .split("*")
-          .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
-          .join(".*")}$`
-      );
-      const next: string[] = [];
-      for (const dir of paths) {
-        const entries = yield* Effect.promise(() => fs.list(dir).catch(() => []));
-        next.push(...entries.filter((entry) => matcher.test(entry.name)).map((entry) => `${dir}/${entry.name}`));
-      }
-      paths = next;
-    }
-    return paths;
-  });
-}
 
 /** The command hooks in one file, by the event the file names them under. */
 function hooksInFile(
@@ -257,7 +231,7 @@ function agentHooks(
       own: boolean,
       rename?: Readonly<Record<string, string>>
     ) {
-      for (const path of yield* expand(source.path)) {
+      for (const path of yield* expandHookSourcePattern(source.path)) {
         const resolved = yield* Effect.orElseSucceed(resolvePath(path), () => path);
         for (const hook of yield* hooksInFile(source, resolved)) {
           const event = rename === undefined ? hook.event : rename[hook.event];
@@ -394,7 +368,7 @@ export function doctor(options: DoctorOptions): Effect.Effect<readonly Check[], 
       const hooks = yield* agentHooks(agent, setup);
       const findings: HookFinding[] = [];
       for (const hook of hooks.filter((found) => found.own)) {
-        const program = hookProgram(hook.command);
+        const program = hookProgram(hook.command, platform.os);
         if (program !== undefined && !exists.has(program)) {
           const stat = yield* Effect.promise(() =>
             platform.fs.stat(program, { followSymlinks: true }).catch(() => undefined)
