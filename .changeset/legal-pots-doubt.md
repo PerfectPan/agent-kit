@@ -1,0 +1,5 @@
+---
+"@rivus/agent-kit": patch
+---
+
+The opencode and Pi bridges cut off a finish hook's whole process tree when its 5 s run out, on every platform. On Windows the cut-off used to end only the shell the bridge started: a child the hook had started, which kept the shell's stdin open, held the bridge until that child exited, so a finish event waited past its 5 s. A finish command now runs without blocking the bridge, and the timeout ends the shell and every process it started (`taskkill /T` on Windows, the command's own process group elsewhere) before the finish event is let go. A send that fails or is cut off still does not throw into the agent, and the other events still go without waiting for their own command. opencode does not await a plugin's event hooks, so its bridge itself keeps the events after a finish back until the finish's command has exited or been cut off; a tool hook, which opencode awaits on the tool's own path, only queues its send, so a running finish command does not hold a tool call up.

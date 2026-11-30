@@ -64,9 +64,9 @@ and a different Node on `PATH` do not select the runtime. Custom batch files, no
 extra commands, environment assignments or Node flags are rejected as a CLI failure; they are never run through
 `cmd.exe`. This applies to harness CLI steps, not ACP spawning or discovery probes. POSIX execution is unchanged.
 
-Events the dialect reads as ending something (phase `finish`) are delivered synchronously. Those events are opencode `session.idle`, `session.error`, `session.deleted` and `session.status` at idle, and Pi `agent_end`, `agent_settled` and `session_shutdown`. The bridge hands them to the command and waits for it to exit, at most 5 s, so a finish reaches the command before the next event is forwarded.
+Events the dialect reads as ending something (phase `finish`) reach the command before the next event does. Those events are opencode `session.idle`, `session.error`, `session.deleted` and `session.status` at idle, and Pi `agent_end`, `agent_settled` and `session_shutdown`. The bridge hands them to the command and waits for it to exit, at most 5 s.
 
-A send that fails or times out still does not throw into the Agent, and the other events are forwarded without waiting. The timeout kills the shell the bridge started, so a longer finish hook is cut off, and an activity event forwarded in the same tick just before a finish can still reach the command after it.
+A send that fails or times out still does not throw into the Agent, and the other events are forwarded without waiting for their own command. At the timeout the bridge ends the finish command's whole process tree, the shell and every process it started, on every platform, so a longer finish hook is cut off even when it leaves a child behind. opencode does not await a plugin's event hooks, so there the bridge itself holds back the events that follow a finish until its command has exited or been cut off, an activity event forwarded in the same tick just before a finish can still reach the command after it, and a tool hook, which opencode awaits on the tool's own path, only queues its send, so a running finish command does not hold a tool call up.
 
 ## ZCode plugins
 
