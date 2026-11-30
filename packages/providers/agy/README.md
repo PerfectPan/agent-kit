@@ -41,8 +41,9 @@ need, checked against 41 local conversations (8,750 records, 25 subagent spawns)
   durations from record time differences would be an estimate, so `durationMs` stays out.
 - **compactionTokens.** A `CHECKPOINT` carries the summarization request's own `input_tokens`, `cache_read_tokens`
   and `output_tokens` and a `# Resuming from a compaction…` content, but no field naming the context size before or
-  after the compaction. The request's usage is already that request's `usage`; reading it as `preTokens` would be an
-  interpretation, so both stay out.
+  after the compaction. When a `CHECKPOINT` with usage omits `model`, sessions and usage inherit the last model named
+  earlier in that conversation. The request's usage is already that request's `usage`; reading it as `preTokens` would
+  be an interpretation, so both stay out.
 - **Hooks.** Hooks are shell commands configured in `hooks.json`; the transcript has no hook record. The only trace
   a hook can leave is a `PostToolUse` `injectSteps.systemMessage`, which persists as an ordinary `SYSTEM_MESSAGE`
   with no hook name, event or exit code, and a notice inside a tool result when a hook rewrote the call's arguments.
