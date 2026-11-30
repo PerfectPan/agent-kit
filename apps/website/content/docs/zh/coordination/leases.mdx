@@ -5,9 +5,7 @@ description: 每个任务一个所有者，fencing token 永不回退。
 
 ## 快速示例
 
-`@rivus/agent-kit-collab/lease` 导出 `createLeaseManager`、`LeaseRepository`、`sqliteLeaseRepository`、`fileLeaseRepository` 和 `memoryLeaseRepository`。属于 Effect 入口，需传入 `Platform` 并安装匹配版本的 `effect`（见 [安装](/docs/installation)）。
-
-租约（Lease）保证同一时间只有一个进程持有某个任务的所有权，并通过单调递增的 Fencing Token 拒绝过期持有者的写入。`@rivus/agent-kit-collab` 不绑定具体 Agent。
+`@rivus/agent-kit-collab/lease` 保证同一时间只有一个进程持有某个任务的所有权，并通过单调递增的 Fencing Token 拒绝过期持有者的写入。该入口基于 `effect` 构建（版本要求见 [安装](/docs/installation)），需传入 `Platform`，不绑定任何具体 Agent。
 
 ```ts title="createLeaseManager"
 import { NodePlatformLive } from "@rivus/agent-kit/node/effect";

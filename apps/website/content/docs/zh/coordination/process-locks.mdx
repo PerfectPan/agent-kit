@@ -3,9 +3,7 @@ title: 进程锁
 description: 每台机器一个运行实例，通过 acquireProcessLock 取得。
 ---
 
-`@rivus/agent-kit-collab/process-lock` 导出 `acquireProcessLock`、`isProcessLockHeld`、`ProcessLock` 和 `ProcessLockPlatform`。采用普通 TypeScript 异步接口，需传入 `Platform`。
-
-进程锁用于确保同一台机器上只运行一个守护进程实例。`@rivus/agent-kit-collab` 不绑定任何具体 Agent。
+使用 `@rivus/agent-kit-collab/process-lock` 的 `acquireProcessLock` 可确保同一台机器上只运行一个守护进程实例。该入口采用普通异步接口（不依赖 `effect`），只需传入 `Platform`，不绑定任何具体 Agent。
 
 ```ts title="acquireProcessLock"
 import { createNodePlatform } from "@rivus/agent-kit/node";

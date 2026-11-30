@@ -5,9 +5,7 @@ description: 按 Key 串行执行，并受全局并发上限约束。
 
 ## 快速示例
 
-`@rivus/agent-kit-collab/lanes` 导出 `createLanes`。属于纯进程内 Effect 入口，不依赖 `Platform`，需安装匹配版本的 `effect`（见 [安装](/docs/installation)）。
-
-调度队列（Lane）按 Key 编排任务：同一 Key 同一时刻只执行一轮激活，同时整体受全局并发上限与有界队列约束。`@rivus/agent-kit-collab` 不绑定具体 Agent。
+`@rivus/agent-kit-collab/lanes` 提供按 Key 串行的进程内调度队列：同一 Key 同一时刻只执行一轮激活，同时整体受全局并发上限与有界队列约束。该入口基于 `effect` 构建（版本要求见 [安装](/docs/installation)），不依赖 `Platform`，也不绑定任何具体 Agent。
 
 ```ts title="createLanes"
 import { createLanes } from "@rivus/agent-kit-collab/lanes";

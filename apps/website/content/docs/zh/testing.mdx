@@ -5,9 +5,7 @@ description: 会话适配器、Hook 规则、检测配方与仓储的一致性�
 
 ## 测试套件
 
-`@rivus/agent-kit/testing` 导出 `createMemoryPlatform`、`sessionAdapterConformance`、`hookDialectConformance` 和 `probeRecipeConformance`。该入口仅在 Node 环境运行，不可打包到浏览器。
-
-`@rivus/agent-kit/testing/effect` 导出 `aggregateRepositoryConformance`，用于验证自定义聚合仓储是否满足一致性要求。支持 Node 与浏览器，需安装 `effect`。
+`@rivus/agent-kit/testing` 提供纯内存平台 `createMemoryPlatform` 以及会话、Hook、检测配方的一致性测试套件（仅限 Node 环境运行）。若需验证自定义聚合仓储，可使用基于 `effect` 的 `@rivus/agent-kit/testing/effect`（`aggregateRepositoryConformance`）。
 
 ## 适配器与 Hook 规则
 

@@ -5,7 +5,7 @@ description: Result 返回值、流式读取错误、Effect 失败标签与抛�
 
 ## Result 返回值
 
-`@rivus/agent-kit/catalog` 导出 `isBuiltinCodingAgentId`、`Result`、`ok`、`err`、`AgentKitError` 和 `isAgentKitError`，支持 Node 与浏览器环境。调用方可通过 `isAgentKitError` 识别入口函数抛出的错误。
+可预期的读取与业务失败统一通过 `@rivus/agent-kit/catalog` 的 `Result` 与错误标签表示（编程错误则抛出 `AgentKitError`，可用 `isAgentKitError` 识别）：
 
 - `loadTranscript` 和 `summarizeSession` 返回 `Result`：`{ ok: true, value }` 或 `{ ok: false, error }`，由 `error._tag` 区分失败原因，包括 `SessionNotFound`、`ReadFailed`、`UnknownFormatGeneration`、`NoAdapterAccepted` 和 `CapabilityUnsupported`。
 - `detectAgents` 返回 `Installation[]`，单个 Agent 的探测异常记录在其 `problems` 数组中。

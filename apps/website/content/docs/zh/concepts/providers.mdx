@@ -5,9 +5,7 @@ description: 内置 Provider、自定义接入，以及服务合并规则。
 
 ## 内置描述符
 
-`@rivus/agent-kit/providers` 导出 `Provider` 类型与 `builtinProviders` 列表，支持 Node 与浏览器环境。
-
-`builtinProviders` 为每个内置 Agent 按实际能力挂载 `identity`、`discovery`、`install`、`sessions`、`usage` 和 `acp` 服务。调用方按 `id` 查找描述符，并在使用前判断对应可选服务是否存在；普通入口均共享这份服务对象。
+`@rivus/agent-kit/providers` 提供的 `builtinProviders` 为每个内置 Agent 按实际能力挂载 `identity`、`discovery`、`install`、`sessions`、`usage` 和 `acp` 服务。调用方按 `id` 查找描述符，并在使用前判断对应可选服务是否存在；普通入口均共享这份服务对象。
 
 ## Hook 规则与 catalog
 

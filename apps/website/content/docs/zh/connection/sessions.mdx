@@ -3,9 +3,7 @@ title: 会话与记录
 description: listSessions 读取文件头尾，loadTranscript 读取一个会话。
 ---
 
-`@rivus/agent-kit/sessions` 导出 `listSessions`、`sessionAdapterHome`、`isSessionHead` 和 `SessionAdapter`。支持 Node 与浏览器环境，需传入 `Platform`。
-
-`@rivus/agent-kit/transcript` 导出 `loadTranscript`、`summarizeSession`、`Transcript` 和 `TranscriptEvent`。支持 Node 与浏览器环境，需传入 `Platform`。
+使用 `@rivus/agent-kit/sessions` 按文件头尾快速枚举本机 Agent 会话，再用 `@rivus/agent-kit/transcript` 加载完整对话事件或生成轻量摘要。两个入口均基于调用方传入的 `Platform` 运行，兼容 Node 与浏览器环境。
 
 ## 快速示例
 

@@ -5,9 +5,7 @@ description: 用你自己的价格表，或内置的 LiteLLM 价格快照，给�
 
 ## 价格表
 
-`/cost` 根据传入的价格表估算用量费用，单位为每百万 Token 的美元价格。价格表既可以自定义，也可以直接使用 [`/cost/prices`](#价格快照) 内置的 LiteLLM 快照。该入口为纯计算模块，零外部依赖，支持 Node 与浏览器环境。
-
-导出：`createPricing`、`summarize`、`priceRecord`、`Pricing`。
+`@rivus/agent-kit/cost` 根据价格表将用量记录换算为费用（单位为每百万 Token 的美元价格）。你可以传入自定义价格表，或直接使用 [`/cost/prices`](#价格快照) 内置的 LiteLLM 快照。该入口为纯计算模块，零外部依赖，可在 Node 与浏览器中直接运行。
 
 ```ts title="createPricing 与 summarize"
 import { createPricing, priceRecord, summarize } from "@rivus/agent-kit/cost";

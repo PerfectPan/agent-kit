@@ -5,9 +5,7 @@ description: detectAgents 报告 runnable、found、missing 或 unknown，并附
 
 ## 状态与探测
 
-`@rivus/agent-kit/discovery` 导出 `detectAgents`、`versionFromOutput` 和 `ProbeRecipe`。支持 Node 与浏览器环境，需传入 `Platform`。
-
-`detectAgents(platform)` 会对 [支持的 Agent](/docs/agents) 表中的每个内置 Agent 报告 `runnable`、`found`、`missing` 或 `unknown`，并附带检测证据、版本号以及登录状态。
+通过 `@rivus/agent-kit/discovery` 中的 `detectAgents(platform)`，可以检测 [支持的 Agent](/docs/agents) 表中各内置 Agent 的安装状态（`runnable`、`found`、`missing` 或 `unknown`），并一并获取检测证据、版本号以及登录状态。该入口兼容 Node 与浏览器环境，只需传入 `Platform`。
 
 默认情况下，登录状态仅通过本地凭据文件和环境变量判断，不执行任何外部命令，也不会返回密钥原文。传入 `authProbe: "commands"` 后才会额外调用 Agent 自身的状态命令，每条检测配方都会标明这些命令可能带来的副作用。
 

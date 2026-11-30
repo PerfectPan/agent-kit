@@ -5,7 +5,7 @@ description: connectAgent 通过 ACP 驱动一个 Agent 会话。
 
 ## 启动配置
 
-`@rivus/agent-kit/acp` 导出 `connectAgent`、`probeAgent`、`agentEnv`，以及 `SessionBindingStore` 和对应的 Layer。需安装 `effect` 并传入支持拉起子进程的 `Platform`。
+`@rivus/agent-kit/acp` 提供通过 ACP（Agent Client Protocol）连接并驱动本地 Agent 的能力，基于 `effect` 构建，需传入支持拉起子进程的 `Platform`。
 
 `/acp` 为 Claude Code（`claude-agent-acp`）、Codex（`codex-acp`）、Cursor（`cursor-agent acp`）、DeepSeek Harness（`dsh --profile acp`）、Gemini CLI、Grok、opencode、Pi（`pi-acp`）、Qoder CLI（`qodercli --acp`）、DimCode、Kimi 和 Antigravity CLI（`agy acp`）提供启动配置。配置的 `warnings` 列出尚未对照该 Agent 核对过的事实。生成的支持标志见 [支持的 Agent](/docs/agents)。
 
