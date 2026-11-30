@@ -3,11 +3,11 @@ title: Harness 安装
 description: planInstall 与 applyInstall 写入 hook 和 skill，并记入账本。
 ---
 
-`/harness` 把应用需要的内容装进 Agent。目前是 hook 和 skill，也可以再卸掉。任何环境都可以用，需要 `effect` 和平台。
+`/harness` 负责将应用所需的 Hook 和 Skill 安装到目标 Agent 中（也支持干净卸载）。支持 Node 与浏览器环境，需安装 `effect` 并传入 `Platform`。
 
 导出：`planInstall`、`applyInstall`、`verify`、`uninstall`、`inventory`、`doctor`、`HarnessLive` 及其端口。
 
-它先做计划。只有应用计划时，才会改 Agent 目标。`InstallPlan` 是无法构造、也无法序列化的句柄。`applyInstall` 只接受 `planInstall` 返回的计划。否则以 `code` 为 `"unknown-plan"` 的 `AgentKitError` 终止。因此重启后要重新计划。持有 SQLite 锁期间，每一次目标变更都记入 `$XDG_STATE_HOME/agent-kit/harness` 下的账本。崩溃靠探测恢复，而不是重放。
+整个流程采用「先规划、后应用」的两阶段模式：只有在调用 `applyInstall` 时才会真正修改目标文件。`InstallPlan` 是不可手动构造、也不可序列化的句柄，`applyInstall` 只接受由 `planInstall` 返回的计划（否则抛出 `code: "unknown-plan"` 的 `AgentKitError`），因此进程重启后必须重新生成计划。在持有 SQLite 锁期间，每次目标变更都会记入 `$XDG_STATE_HOME/agent-kit/harness` 下的状态账本；崩溃后通过现场探测恢复，而不是盲目重放。
 
 ```ts title="planInstall 与 applyInstall"
 import { applyInstall, HarnessLive, planInstall, uninstall } from "@rivus/agent-kit/harness";

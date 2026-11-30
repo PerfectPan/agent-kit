@@ -5,13 +5,13 @@ description: scanUsage 读取 Token 记录，不构造 transcript。
 
 ## 增量扫描
 
-`/transcript/usage` 解码 Token 用量，不构造 transcript。它不导入包以外的模块，因此装不上依赖的宿主也可以单独打包它。任何环境都可以用，需要平台。
+`/transcript/usage` 直接解码各家 Agent 的 Token 用量，无需构造完整 transcript。该入口零外部依赖，适合在无法安装依赖的宿主中单独打包；支持 Node 与浏览器环境，需传入 `Platform`。
 
 导出：`scanUsage`、`isUsageRecord`、`noCacheInputTokens`、`UsageRecord`。
 
-`/transcript/usage` 读取 [Agent 表](/docs/agents) 中除 Cursor 以外每个 Agent 的用量。
+`/transcript/usage` 覆盖 [支持的 Agent](/docs/agents) 表中除 Cursor 外的所有 Agent。
 
-`scanUsage` 读取每个 Agent 主目录下的用量，并返回一份状态，供下一次扫描使用。下一次扫描只读取此后写入的内容。
+`scanUsage` 扫描各 Agent 主目录下的用量文件，并在 `scan.state` 中返回增量状态；下次扫描传入该状态，即只产出上次之后新写入的记录。
 
 ```ts title="scanUsage"
 import { createNodePlatform } from "@rivus/agent-kit/node";

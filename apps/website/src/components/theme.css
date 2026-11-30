@@ -150,8 +150,7 @@
 
   @keyframes ak-line-in {
     from {
-      opacity: 0;
-      translate: 0 3px;
+      opacity: 0.35;
     }
   }
 

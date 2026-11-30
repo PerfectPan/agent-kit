@@ -12,19 +12,22 @@ export function EntryTable({
   }[];
 }) {
   return (
-    <ul>
+    <ul className="divide-y divide-line/80">
       {entries.map((entry) => (
-        <li
-          key={entry.id}
-          className="relative grid grid-cols-[11rem_minmax(0,1fr)_7.5rem] items-center gap-x-3 gap-y-1.5 border-b border-line py-2.5 text-body-sm text-ink-2 last:border-b-0 narrow:grid-cols-[1fr_auto]"
-        >
-          {entry.link}
-          <span className="narrow:col-span-full narrow:row-2">{entry.description}</span>
-          <span className="flex flex-col items-end gap-px">
-            <b className="font-mono text-ui font-medium text-ink tabular-nums">{entry.size}</b>
-            {entry.note ? (
-              <em className="font-sans text-micro text-muted-foreground not-italic">{entry.note}</em>
-            ) : null}
+        <li key={entry.id} className="flex items-start justify-between gap-4 py-2.5 first:pt-1 last:pb-0">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              {entry.link}
+              {entry.note ? (
+                <span className="rounded-full bg-sage/18 px-2 py-0.5 font-sans text-[11px] font-medium text-ink">
+                  {entry.note}
+                </span>
+              ) : null}
+            </div>
+            <p className="mt-0.5 text-ui-sm/relaxed text-ink-2">{entry.description}</p>
+          </div>
+          <span className="shrink-0 pt-0.5 font-mono text-xs font-medium text-muted-foreground tabular-nums">
+            {entry.size}
           </span>
         </li>
       ))}

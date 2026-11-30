@@ -5,11 +5,11 @@ description: readHookEvent 把 hook 载荷变成生命周期阶段，并且不�
 
 ## 快速示例
 
-`/harness/events` 给 hook 进程使用。它是同步的，不做 IO，也不导入 npm 包或 Node 内置模块。任何环境都可以运行。
+`/harness/events` 专为 Hook 进程设计：纯同步执行、无 IO、不导入任何第三方包或 Node 内置模块，支持任意运行环境。
 
 导出：`readHookEvent`、`builtinHookDialects`、`LifecycleEvent`。
 
-[Agent 表](/docs/agents) 中的每个 Agent 在 `/harness/events` 里都有 hook 方言。Hook 命令继续使用 `builtinHookDialects`。这份隔离构建不导入任何模块，并持有单独的 hook 对象。它不跟随 `providers` 列表。
+[支持的 Agent](/docs/agents) 表中除 DeepSeek Harness 外均内置了 Hook 规则。Hook 进程统一使用 `builtinHookDialects`；该入口采用独立零依赖打包，持有独立的 Hook 定义，不读取外部传入的 `providers`。
 
 ```ts title="readHookEvent"
 import { readFileSync } from "node:fs";

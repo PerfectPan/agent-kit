@@ -3,13 +3,13 @@ title: 会话与记录
 description: listSessions 读取文件头尾，loadTranscript 读取一个会话。
 ---
 
-`@rivus/agent-kit/sessions` 导出 `listSessions`、`sessionAdapterHome`、`isSessionHead` 和 `SessionAdapter`。任何环境都可以用，需要平台。
+`@rivus/agent-kit/sessions` 导出 `listSessions`、`sessionAdapterHome`、`isSessionHead` 和 `SessionAdapter`。支持 Node 与浏览器环境，需传入 `Platform`。
 
-`@rivus/agent-kit/transcript` 导出 `loadTranscript`、`summarizeSession`、`Transcript` 和 `TranscriptEvent`。任何环境都可以用，需要平台。
+`@rivus/agent-kit/transcript` 导出 `loadTranscript`、`summarizeSession`、`Transcript` 和 `TranscriptEvent`。支持 Node 与浏览器环境，需传入 `Platform`。
 
 ## 快速示例
 
-```ts title="列出会话并读取一份记录"
+```ts title="列出会话并读取对话记录"
 import { createNodePlatform } from "@rivus/agent-kit/node";
 import { isSessionHead, listSessions } from "@rivus/agent-kit/sessions";
 import { loadTranscript } from "@rivus/agent-kit/transcript";
@@ -34,40 +34,40 @@ for await (const item of listSessions(platform, { agents: ["claude-code", "codex
 
 ## 列出与读取
 
-`listSessions` 只读取每个文件的头和尾。根目录缺失时产出 `{ ref, error }`，`error` 为 `RootMissing`；根目录 stat 不了，或者既列不出也进不去时同样产出，`error` 为 `ReadFailed`，`path` 是根目录本身；根下面的文件或目录读不了时也是 `ReadFailed`。然后继续下一项。能进入但不能列出的根目录，靠列目录找会话的 adapter 对它报根目录自己的 `ReadFailed`；改为读取根目录下已知路径数据库的 adapter，对这种根目录照常列出会话。能列出但不能进入的根目录正好相反：靠列目录的 adapter 对每个进不去的子项各报一个 `ReadFailed`，读根目录下已知路径数据库的 adapter 报根目录自己的 `ReadFailed`。在 `listSessions({ agents })` 中指定没有会话适配器的 Agent，会抛出 `code: "capability-unsupported"` 的 `AgentKitError`。
+`listSessions` 仅读取每个会话文件的头部与尾部以保持低开销。遍历中遇到根目录缺失时产出 `{ ref, error }`（`error._tag` 为 `RootMissing`）；遇到根目录无法 stat 或无法读取，或子文件/子目录不可读时产出 `ReadFailed`，并继续处理后续条目。对于“可进入但不可列目录”的根目录，遍历目录型适配器会对根目录报 `ReadFailed`，而直读已知数据库路径的适配器仍能正常列出；“可列目录但不可进入”时正好相反。若在 `listSessions({ agents })` 中传入了不支持会话读取的 Agent，会直接抛出 `code: "capability-unsupported"` 的 `AgentKitError`。
 
-`loadTranscript` 读取一个会话的每个文件，返回有序的 `events`、子 Agent lane（`agents`），以及跳过的记录。返回的是完整会话。没有跟随文件实时更新的 API。压缩只有在整个会话读完之后，才用 `shadowedBy` 标出被替换的事件。
+`loadTranscript` 读取完整会话的所有相关文件，返回按时间排序的 `events`、子 Agent 分支（`agents`）以及被跳过的损坏记录。它是一次性完整读取接口，不提供实时 tail 监听；对话压缩替换关系会在读完全部事件后，通过 `shadowedBy` 标记出来。
 
-在 Windows 上（平台的 `os` 为 `win32`），`listSessions` 列出的会话 ref 用 `/` 分隔，用 `\` 写的目标路径读到的也是同一个会话。`sessionAdapterHome` 返回的 home 和用量记录的路径保持原来的写法。
+在 Windows（`platform.os === "win32"`）上，`listSessions` 返回的会话引用路径统一使用 `/` 分隔符，传入 `\` 拼写的路径也能定位到同一会话；`sessionAdapterHome` 与用量记录中的路径则保持系统原样。
 
 ## 摘要与提示词
 
-Agent 自带有界摘要过程时，`summarizeSession` 读取该过程。否则它折叠已经加载的 transcript。两种做法得到的数字相同。占用的内存随会话的请求数、lane 数和工具调用数增长，不随文件字节数增长。
+若目标 Agent 提供了有界摘要实现，`summarizeSession` 会直接走该实现；否则会对完整 transcript 做折叠汇总，两者产出的统计数字一致。内存占用仅与请求数、分支数和工具调用数相关，不会随原始日志文件体积线性膨胀。
 
-它接受 `prompts: { limit, maxChars }`，并在同一次读取里返回主 lane 的用户提示词。
+传入 `prompts: { limit, maxChars }` 可在同一次扫描中提取主分支的用户提示词：
 
-- 一条记录的提示词文本只拼接它自己的文本块，不包含宿主加在旁边的文本。图像块属于用户自己。
-- 每个块都会去掉首尾空白，块与块之间空一行。
-- 所有块都是宿主添加文本的记录算作注入，不计回合。
-- 自己的文本只有空白的记录计一个回合，但没有提示词。
-- 按 transcript 顺序返回前 `limit` 条记录，每条截到 `maxChars`。
+- 每条记录仅拼接用户自身输入的文本块（图片块也视作用户输入），排除宿主注入的附加文本。
+- 每个文本块都会去除首尾空白，块之间以空行分隔。
+- 全部由宿主注入内容构成的记录视为系统注入，不计入用户回合。
+- 仅包含空白文本的记录计为一个回合，但提示词为空。
+- 按 transcript 顺序返回前 `limit` 条，每条最多截断至 `maxChars` 字符。
 
-上限不是范围内的整数时，抛出 `code: "invalid-prompts"` 的 `AgentKitError`。
+当 `limit` 或 `maxChars` 超出有效整数范围时，抛出 `code: "invalid-prompts"` 的 `AgentKitError`。
 
-传入 `requestUsage: true` 时还会返回 `requestUsage`：每个请求的计费字段（`SessionRequestUsage`：`model`、`usage`、`granularity`、`modelCalls`、`usageByModel` 和 `pricingMultiplier`），按 transcript 顺序排列，和加载后的 transcript 里 `request` 事件的这些字段相同。宿主只做了摘要时，可以用它们逐个请求计价，长上下文请求按它自己的档位计费，和给加载后的 transcript 计价时一样。不传这个选项时不返回。
+传入 `requestUsage: true` 时，结果会附带 `requestUsage` 数组，按顺序列出每次请求的计费字段（`SessionRequestUsage`：`model`、`usage`、`granularity`、`modelCalls`、`usageByModel` 和 `pricingMultiplier`），与 `loadTranscript` 中 `request` 事件的字段完全一致。这样只做摘要的宿主也能逐条计价，并正确匹配长上下文档位；不传该选项时不返回此字段。
 
-## 事件
+## 事件结构
 
-事件的 `kind` 决定 `payload` 的类型。`event.kind === "tool_call"` 之后，`event.payload` 是 `TranscriptEventPayloads["tool_call"]`。Agent 在该 kind 的载荷类型之外添加的字段读作 `unknown`。
+事件对象的 `kind` 字段决定了 `payload` 的具体类型：例如在 `event.kind === "tool_call"` 分支下，`event.payload` 会自动收窄为 `TranscriptEventPayloads["tool_call"]`。各家 Agent 额外附带的未建模字段统一保留为 `unknown`。
 
-事件通过 `agentId`、`parentId`、`requestId`、`payload.callId` 和 `shadowedBy` 互相引用。
+事件之间通过 `agentId`、`parentId`、`requestId`、`payload.callId` 和 `shadowedBy` 建立关联。
 
-这些事件上的 Token 计数遵循[用量约定](/docs/concepts/usage-convention)。日志没有记录的计数是缺失，不是 0。
+所有事件中的 Token 计数均遵循[用量约定](/docs/concepts/usage-convention)：原始日志未记录的字段保持缺失，不补 `0`。
 
-`sessionAdapterHome` 解析会话服务或用量服务的主目录。直接解码用量时这样调用：`sessionAdapterHome(usage, { home, env })`。见 [Token 用量](/docs/connection/token-usage)。
+`sessionAdapterHome` 可用于解析会话服务或用量服务对应的主目录，例如 `sessionAdapterHome(usage, { home, env })`，详见 [Token 用量](/docs/connection/token-usage)。
 
 ## 错误与取消
 
-`loadTranscript` 和 `summarizeSession` 的结果是 `Result`：`{ ok: true, value }` 或 `{ ok: false, error }`。`error._tag` 标出失败原因。失败为 `SessionNotFound`、`ReadFailed`、`UnknownFormatGeneration`、`NoAdapterAccepted` 或 `CapabilityUnsupported`。
+`loadTranscript` 和 `summarizeSession` 返回 `Result`（`{ ok: true, value }` 或 `{ ok: false, error }`），由 `error._tag` 区分错误类型：`SessionNotFound`、`ReadFailed`、`UnknownFormatGeneration`、`NoAdapterAccepted` 或 `CapabilityUnsupported`。
 
-`signal` 选项中止时，调用以 `signal.reason` 拒绝。
+传入的 `signal` 触发中止时，Promise 会以 `signal.reason` 拒绝。

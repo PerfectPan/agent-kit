@@ -5,27 +5,27 @@ description: detectAgents 报告 runnable、found、missing 或 unknown，并附
 
 ## 状态与探测
 
-`@rivus/agent-kit/discovery` 导出 `detectAgents`、`versionFromOutput` 和 `ProbeRecipe`。它可以在任何环境运行，需要平台。
+`@rivus/agent-kit/discovery` 导出 `detectAgents`、`versionFromOutput` 和 `ProbeRecipe`。支持 Node 与浏览器环境，需传入 `Platform`。
 
-`detectAgents(platform)` 对 [Agent 表](/docs/agents) 中的每个内置 Agent 报告 `runnable`、`found`、`missing` 或 `unknown`。报告里包含证据、命令打印的版本，以及登录状态。
+`detectAgents(platform)` 会对 [支持的 Agent](/docs/agents) 表中的每个内置 Agent 报告 `runnable`、`found`、`missing` 或 `unknown`，并附带检测证据、版本号以及登录状态。
 
-默认情况下，登录状态只来自凭据文件和环境变量。探测不运行任何命令，也不返回密钥值。`authProbe: "commands"` 还会运行 Agent 自己的状态命令。每条配方列出这些命令的副作用。
+默认情况下，登录状态仅通过本地凭据文件和环境变量判断，不执行任何外部命令，也不会返回密钥原文。传入 `authProbe: "commands"` 后才会额外调用 Agent 自身的状态命令，每条检测配方都会标明这些命令可能带来的副作用。
 
-版本探测默认会运行。成功之后，该 Agent 记为 `runnable`。`versionProbe: false` 则不运行任何命令。只有成功的版本探测才能确立 `runnable`。
+版本探测默认开启，执行成功后该 Agent 状态记为 `runnable`；设置 `versionProbe: false` 可跳过命令执行。只有通过版本探测，状态才会判定为 `runnable`。
 
-命令不经过 shell，并且有时间限制。检查失败时，结果记入 `problems`。`detectAgents` 的结果类型是 `Installation[]`。某个 Agent 的探测失败，记在该 Agent 自己的 `problems` 里。
+所有探测命令均不经过 shell 且设有超时限制；执行失败的诊断信息会记录在对应 `Installation` 对象的 `problems` 数组中。
 
-`builtinProviders` 里的每个 Agent 都有 identity。除 Cursor 外，每个 Agent 都有主目录规则。
+`builtinProviders` 中的每个 Agent 都带有 `identity` 信息，除 Cursor 外均定义了默认主目录规则。
 
 ## 什么算作 found
 
-PATH 上有命令、能找到应用程序路径，或存在 Agent 自己的状态路径时，`detectAgents` 报告 `found`。
+当 `PATH` 中存在可执行命令、找到桌面应用路径，或检测到 Agent 自身的状态目录/文件时，`detectAgents` 将其状态报告为 `found`。
 
-配置证据使用已有的 `config` 种类。路径是会话存储、应用状态或凭据文件，不是任意配置文件。空的存储仍然算数。命令被移除之后，留下的状态仍可以确立 `found`。
+配置证据归类为 `config`，仅采信会话存储、应用状态或凭据文件，而不是任意配置文件（空存储目录也算有效证据）。即使 CLI 命令已被卸载，残留的状态数据仍可将状态判定为 `found`。
 
-安装器可以只创建 Agent 主目录，并写入 hook、设置、MCP 服务器、skill、插件或扩展，而不真正安装该 Agent。这些路径都不能确立 `found`。内置的 `mcpConfigPaths` 为空。先前列出的 MCP 文件是共享配置，安装器可以写入。`~/.claude.json` 也可以包含 MCP 配置。已有其他证据时，它仍可作为登录状态的来源。仅凭该文件存在，不能作为安装证据。认证变量同样不能确立安装。
+外部安装器可能会仅创建 Agent 主目录并写入 Hook、配置、MCP 服务器、Skill、插件或扩展，但本机其实并未安装该 Agent，因此这些路径**不会**作为 `found` 的证据。内置的 `mcpConfigPaths` 默认为空；`~/.claude.json` 也可能仅包含 MCP 配置，因此在已有其他安装证据时可用于判断登录状态，但单独存在时不算安装证据。认证环境变量同样不能单独证明 Agent 已安装。
 
-配置证据来自 Agent 自己的会话存储、应用状态或凭据文件。Agent 主目录，以及共享的 hook、MCP 设置、插件、扩展和 skill，都不算证据。机器上只有 hook 时，该 Agent 仍是 `missing`。
+简言之，配置证据必须来自 Agent 自身的会话存储、应用状态或凭据文件；仅有主目录、Hook、MCP 配置、插件或 Skill 的机器仍会报告为 `missing`。
 
 下表列出每一条内置配置证据路径。Agent 主目录路径使用 catalog 规则。覆盖会替换默认主目录，两边不会同时探测。会话和用量夹具只校验布局，不读取本机的 Agent 数据。凭据路径来自已有的登录探测。发现只返回不含机密的认证事实。
 

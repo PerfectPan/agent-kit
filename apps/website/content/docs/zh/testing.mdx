@@ -1,22 +1,22 @@
 ---
 title: 适配器测试
-description: 会话适配器、hook 方言、探测配方和仓储的 conformance 套件。
+description: 会话适配器、Hook 规则、检测配方与仓储的一致性测试套件。
 ---
 
-## 套件
+## 测试套件
 
-`@rivus/agent-kit/testing` 导出 `createMemoryPlatform`、`sessionAdapterConformance`、`hookDialectConformance` 和 `probeRecipeConformance`。它只在 Node 里运行，不能打包进浏览器。
+`@rivus/agent-kit/testing` 导出 `createMemoryPlatform`、`sessionAdapterConformance`、`hookDialectConformance` 和 `probeRecipeConformance`。该入口仅在 Node 环境运行，不可打包到浏览器。
 
-`@rivus/agent-kit/testing/effect` 导出 `aggregateRepositoryConformance`，也就是每个聚合仓储都要通过的 conformance 用例。任何环境都可以用，需要 `effect`。
+`@rivus/agent-kit/testing/effect` 导出 `aggregateRepositoryConformance`，用于验证自定义聚合仓储是否满足一致性要求。支持 Node 与浏览器，需安装 `effect`。
 
-## 适配器与方言
+## 适配器与 Hook 规则
 
-读取另一个 Agent 时，传入 `providers: [{ id: "my-agent", sessions: adapter }]`，并用 `sessionAdapterConformance` 检查。按 kind 泛型化的事件构造器，以 `TranscriptEventPayloads[K]`（从 `/transcript` 导出）接收载荷，并返回 `TranscriptEventOf<K>`。
+接入自定义 Agent 时，通过 `providers: [{ id: "my-agent", sessions: adapter }]` 传入适配器，并使用 `sessionAdapterConformance` 跑完一致性测试。按事件类型泛型化的构造器以 `TranscriptEventPayloads[K]`（从 `/transcript` 导出）接收载荷，返回对应的 `TranscriptEventOf<K>`。
 
-`hookDialectConformance` 检查 hook 方言。`probeRecipeConformance` 检查发现配方。描述符如何合并，见 [Provider](/docs/concepts/providers)。
+`hookDialectConformance` 用于校验自定义 Hook 规则，`probeRecipeConformance` 用于校验自定义检测配方。描述符的合并与覆盖规则见 [Provider](/docs/concepts/providers)。
 
-README 点出了这些套件，但没有给出调用签名。用 `Parameters` 或 `ReturnType` 推导选项和结果。Effect 操作用 Effect 的成功类型和错误类型。
+各测试套件的详细参数与返回类型可直接通过 TypeScript 的 `Parameters<T>`、`ReturnType<T>` 或 API 参考查看；Effect 操作的成功与错误类型同样可直接从函数签名推导。
 
 ## 内存平台
 
-README 点出了 `createMemoryPlatform`，但没有描述它的选项。发现的证据回归测试会在检测前，于内存主目录上运行 `planInstall` / `applyInstall`。用量来源测试用各 provider 的用量夹具，覆盖六种默认布局和覆盖。这些测试在仓库里。见 [Agent 检测](/docs/connection/discovery)。
+`createMemoryPlatform` 用于在测试中构造纯内存的 `Platform` 实例。仓库内的回归测试会在内存主目录上依次执行 `planInstall` / `applyInstall` 再跑检测，并用各 Provider 的用量 fixture 覆盖多种目录布局与环境变量覆盖场景。相关说明见 [Agent 检测](/docs/connection/discovery)。

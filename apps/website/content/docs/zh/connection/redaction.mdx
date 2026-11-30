@@ -1,16 +1,16 @@
 ---
 title: 脱敏
-description: redact 与 redactText 隐藏主目录路径和形如密钥的字符串。
+description: redact 与 redactText 自动脱敏主目录路径与密钥类字符串。
 ---
 
 ## 导出
 
 `@rivus/agent-kit/redact` 导出 `redact` 和 `redactText`。
 
-## 隐藏的内容
+## 脱敏范围
 
-二者隐藏主目录路径的各种写法，以及形如密钥的字符串。
+两者均可自动识别并隐藏主目录路径的各种常见拼法（含转义、URL 编码与 Windows 路径），以及常见 API Key、Token、JWT 和私钥块等敏感字符串。
 
-## 隔离
+## 零依赖隔离
 
-任何环境都可以用，也不导入其他包。README 没有再说明选项或返回值。
+支持 Node 与浏览器环境，零外部依赖，可独立打包使用。具体参数与返回类型请参阅 API 参考。

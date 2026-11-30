@@ -1,13 +1,13 @@
 ---
-title: 车道
-description: 每个键一次激活，并受全局并发上限约束。
+title: 调度队列
+description: 按 Key 串行执行，并受全局并发上限约束。
 ---
 
 ## 快速示例
 
-`@rivus/agent-kit-collab/lanes` 导出 `createLanes`。它是 Effect 入口，并且只在进程内。它需要与 peer 声明一致的 `effect`，版本见 [安装](/docs/installation)。它不接受平台。
+`@rivus/agent-kit-collab/lanes` 导出 `createLanes`。属于纯进程内 Effect 入口，不依赖 `Platform`，需安装匹配版本的 `effect`（见 [安装](/docs/installation)）。
 
-Lane 按键运行工作。同一时间一个键只有一次激活，并受全局并发上限和有界队列约束。`@rivus/agent-kit-collab` 不绑定具体 Agent。
+调度队列（Lane）按 Key 编排任务：同一 Key 同一时刻只执行一轮激活，同时整体受全局并发上限与有界队列约束。`@rivus/agent-kit-collab` 不绑定具体 Agent。
 
 ```ts title="createLanes"
 import { createLanes } from "@rivus/agent-kit-collab/lanes";
@@ -36,7 +36,7 @@ const program = Effect.scoped(
 - 激活带着 `createLanes` 运行时的上下文运行。它结束时关闭自己的 Scope，lane 只在那之后继续。被中断的激活，其终结器会在任何键的下一个激活取得它的位置之前运行完。
 - `onExit` 报告每个激活如何结束。激活自己成功或失败时，即使取消、关闭或超时发生在它的 Scope 关闭期间，也会如此报告。`ActivationInterrupted` 表示 lane 截断了它，或在它开始前停掉了它。后一种情况下从未调用 `activate`。`onExit` 不可中断地运行，因此 `cancel` 和 `close` 会等它。它不得反过来等它们。它抛出的缺陷记为一条警告。
 
-没有东西被持久化。Lane 活在一个进程里。
+所有状态均保存在内存中、不做持久化，生命周期与当前进程绑定。
 
 ## 失败
 

@@ -1,19 +1,19 @@
 ---
-title: 平台
-description: 调用方传入的文件、进程与环境。
+title: 平台抽象
+description: 通过调用方传入的 Platform 统一抽象文件系统、子进程与环境变量。
 ---
 
 ## Platform 对象
 
-文件、进程和环境由调用方传入的 `Platform` 提供，因此读取代码也可以在浏览器里运行。
+文件读写、子进程调用和环境变量均通过调用方传入的 `Platform` 对象完成，因此核心读取与解析代码不绑定 Node API，也可以直接在浏览器中运行。
 
-`@rivus/agent-kit/platform` 只导出 `Platform` 类型。任何环境都可以用。
+`@rivus/agent-kit/platform` 仅导出 `Platform` 类型定义，支持 Node 与浏览器环境。
 
-## Node
+## Node 平台
 
-`@rivus/agent-kit/node` 导出 `createNodePlatform`，只在 Node 里运行。读取会话、用量或锁时，从它开始：
+`@rivus/agent-kit/node` 导出 `createNodePlatform`，仅在 Node 环境下运行。在 Node 中读取会话、扫描用量或使用进程锁时，先创建一个平台实例：
 
-```ts title="createNodePlatform"
+```ts title="创建 Node 平台实例"
 import { createNodePlatform } from "@rivus/agent-kit/node";
 
 const platform = createNodePlatform();
@@ -21,8 +21,8 @@ const platform = createNodePlatform();
 
 ## 浏览器与 SQLite
 
-`@rivus/agent-kit-collab` 不绑定具体 Agent。它通过同一个 `Platform` 访问文件、进程、时钟和 SQLite。
+`@rivus/agent-kit-collab` 同样不绑定具体 Agent，通过同一份 `Platform` 访问文件系统、进程、时钟和 SQLite。
 
-除 `/node`、`/node/effect` 与 `/testing` 外，其余入口都可以打包到浏览器中使用。平台的 Effect 包装见 [Effect 入口](/docs/connection/effect)。
+除 `/node`、`/node/effect` 和 `/testing` 外，其余所有入口均可打包到浏览器中使用。Effect 生态下的平台注入方式见 [Effect 入口](/docs/connection/effect)。
 
-OpenCode 的 SQLite 存储需要 `platform.sqlite`。没有它时，用量扫描产出 `SqliteUnavailable`。进程锁在 `platform.sqlite` 存在时使用它，并用 `platform.process.self` 读取持有者身份。细节见 [Token 用量](/docs/connection/token-usage) 和 [进程锁](/docs/coordination/process-locks)。
+opencode 等基于 SQLite 存储数据的 Agent 需要 `platform.sqlite` 支持；缺失时用量扫描会产出 `SqliteUnavailable` 错误。进程锁在 `platform.sqlite` 可用时优先走 SQLite，并通过 `platform.process.self` 读取当前进程身份。详见 [Token 用量](/docs/connection/token-usage) 和 [进程锁](/docs/coordination/process-locks)。

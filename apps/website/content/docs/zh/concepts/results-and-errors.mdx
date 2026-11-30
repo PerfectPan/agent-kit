@@ -1,26 +1,26 @@
 ---
 title: 结果与错误
-description: Result、读失败、Effect 的 _tag，以及抛出的 AgentKitError。
+description: Result 返回值、流式读取错误、Effect 失败标签与抛出的 AgentKitError。
 ---
 
-## Result 值
+## Result 返回值
 
-`@rivus/agent-kit/catalog` 导出 `isBuiltinCodingAgentId`、`Result`、`ok`、`err`、`AgentKitError` 和 `isAgentKitError`。任何环境都可以用。`/catalog` 保留 `AgentKitError` 和 `isAgentKitError`，调用方可以据此识别 shell 函数抛出的错误。
+`@rivus/agent-kit/catalog` 导出 `isBuiltinCodingAgentId`、`Result`、`ok`、`err`、`AgentKitError` 和 `isAgentKitError`，支持 Node 与浏览器环境。调用方可通过 `isAgentKitError` 识别入口函数抛出的错误。
 
-- `loadTranscript` 和 `summarizeSession` 解析为 `Result`：`{ ok: true, value }` 或 `{ ok: false, error }`，其中 `error._tag` 标出失败原因。`loadTranscript` 和 `summarizeSession` 的失败为 `SessionNotFound`、`ReadFailed`、`UnknownFormatGeneration`、`NoAdapterAccepted` 或 `CapabilityUnsupported`。
-- `detectAgents` 解析为 `Installation[]`。探测失败记在该 Agent 的 `problems` 里。
-- `listSessions` 遇到缺失的根（`RootMissing`）、读不了的根（`ReadFailed`；什么时候 `path` 是根本身，见 [会话](/docs/connection/sessions)）或根下面读不了的文件、目录（`ReadFailed`）时，产出 `{ ref, error }`，然后继续下一项。`scanUsage` 同样产出 `{ agent, path, error }`。
-- `signal` 中止时，调用以 `signal.reason` 拒绝。
-- `/acp` 用同类 `_tag` 让 Effect 失败。`connectAgent` 产生 `AgentUnavailable` 和 `HandshakeFailed`。打开会话产生 `AuthRequired`、`AcpTimeout`、`AcpRequestFailed`、`ConnectionClosed`、`BindingNotFound`、`LoadUnsupported` 和 `SessionBindingStoreFailure`。回合产生 `TurnInProgress`、`SessionClosed` 和 `CancelUnsettled`。
+- `loadTranscript` 和 `summarizeSession` 返回 `Result`：`{ ok: true, value }` 或 `{ ok: false, error }`，由 `error._tag` 区分失败原因，包括 `SessionNotFound`、`ReadFailed`、`UnknownFormatGeneration`、`NoAdapterAccepted` 和 `CapabilityUnsupported`。
+- `detectAgents` 返回 `Installation[]`，单个 Agent 的探测异常记录在其 `problems` 数组中。
+- `listSessions` 遇到缺失的根目录（`RootMissing`）、不可读的根目录（`ReadFailed`，详见 [会话](/docs/connection/sessions)）或根下无法读取的文件/目录（`ReadFailed`）时，会在迭代流中产出 `{ ref, error }` 并继续遍历后续条目。`scanUsage` 同样产出 `{ agent, path, error }`。
+- 当传入的 `AbortSignal` 触发中止时，Promise 会以 `signal.reason` 拒绝。
+- `/acp` 使用相同的 `_tag` 风格表示 Effect 失败：`connectAgent` 可能失败于 `AgentUnavailable`、`HandshakeFailed`；打开会话可能失败于 `AuthRequired`、`AcpTimeout`、`AcpRequestFailed`、`ConnectionClosed`、`BindingNotFound`、`LoadUnsupported`、`SessionBindingStoreFailure`；执行回合可能失败于 `TurnInProgress`、`SessionClosed`、`CancelUnsettled`。
 
 ## 抛出的错误
 
-- 编程错误和缺陷会抛出。在 `listSessions({ agents })` 里指定没有会话适配器的 Agent，或在 `readHookEvent` 里指定没有 hook 方言的 Agent，会抛出 `code: "capability-unsupported"` 的 `AgentKitError`。用 `isAgentKitError` 判断。`summarizeSession` 在 `prompts` 上限不是范围内的整数时同样抛出，`code` 为 `"invalid-prompts"`。`readHookEvent` 不会因为载荷抛出。
+- 编程错误或非法参数会直接抛出异常。例如在 `listSessions({ agents })` 中传入没有会话适配器的 Agent，或在 `readHookEvent` 中传入没有 Hook 规则的 Agent，会抛出 `code: "capability-unsupported"` 的 `AgentKitError`（可用 `isAgentKitError` 捕获）。`summarizeSession` 在 `prompts` 上限不是有效整数范围时抛出 `code: "invalid-prompts"`；`readHookEvent` 绝不会因为输入载荷格式异常而抛出。
 
-## Effect 标签
+## Effect 失败标签
 
-Lease 失败是带 `_tag` 的值：`LeaseHeld`、`LeaseLost`、`LeaseConfigInvalid`、`LeaseRepositoryFailure`，以及仓储的 `RevisionConflict`。工具包自己不运行 Effect。请在应用的组装根上运行程序。
+租约（`/lease`）的所有失败均以带 `_tag` 的类型表示：`LeaseHeld`、`LeaseLost`、`LeaseConfigInvalid`、`LeaseRepositoryFailure` 以及仓储层的 `RevisionConflict`。工具库本身不执行 Effect，请由应用在顶层入口统一运行。
 
-Lane 失败是带 `_tag` 的值：`LaneQueueFull`、`LanesClosed` 和 `LanesConfigInvalid`。
+调度队列（`/lanes`）的失败标签包括：`LaneQueueFull`、`LanesClosed` 和 `LanesConfigInvalid`。
 
-计划不是 `planInstall` 返回的时候，`applyInstall` 以 `code` 为 `"unknown-plan"` 的 `AgentKitError` 终止。遇到 `PlanStale` 或 `TargetChanged` 后要重新计划。`PlanConflict` 对每个冲突给出能解决它的选项：`"force"`、`"adopt"`、`"backup"`。
+如果传入 `applyInstall` 的不是由 `planInstall` 生成的计划，会以 `code: "unknown-plan"` 的 `AgentKitError` 终止；遇到 `PlanStale` 或 `TargetChanged` 时需重新生成计划；遇到 `PlanConflict` 时，每个冲突项都会附带可用的解决策略：`"force"`、`"adopt"` 或 `"backup"`。

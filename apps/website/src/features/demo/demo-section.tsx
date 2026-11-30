@@ -29,7 +29,7 @@ export function DemoSection({ lang }: { readonly lang: Lang }) {
     stepKey: state.selection,
     idleMs: 10_000,
     intervalMs: 5000,
-    onStep: () => dispatch({ type: "autoplay", rows: support })
+    onStep: () => dispatch({ type: "autoplay", rows: support, motion: allowMotion })
   });
 
   return (
@@ -53,7 +53,7 @@ export function DemoSection({ lang }: { readonly lang: Lang }) {
           const task = TASK_ORDER.find((key) => key === value);
           if (task !== undefined) {
             markUser();
-            dispatch({ type: "task", task, rows: support });
+            dispatch({ type: "task", task, rows: support, motion: allowMotion });
           }
         }}
         panelId={`task-panel-${lang}`}
@@ -92,7 +92,7 @@ export function DemoSection({ lang }: { readonly lang: Lang }) {
           agents={view.agents.map((agent) => ({ ...agent, label: agent.mine ? "+ my-agent" : agent.id }))}
           onSelect={(agentId) => {
             markUser();
-            dispatch({ type: "agent", agentId, rows: support });
+            dispatch({ type: "agent", agentId, rows: support, motion: allowMotion });
           }}
         />
       </CodeWindow>

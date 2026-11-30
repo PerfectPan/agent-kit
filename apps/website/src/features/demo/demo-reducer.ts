@@ -30,11 +30,10 @@ export interface DemoState {
 }
 
 export type DemoAction =
-  | { readonly type: "task"; readonly task: TaskKey; readonly rows: readonly SupportRow[] }
-  | { readonly type: "agent"; readonly agentId: string; readonly rows: readonly SupportRow[] }
-  | { readonly type: "autoplay"; readonly rows: readonly SupportRow[] }
+  | { readonly type: "task"; readonly task: TaskKey; readonly rows: readonly SupportRow[]; readonly motion: boolean }
+  | { readonly type: "agent"; readonly agentId: string; readonly rows: readonly SupportRow[]; readonly motion: boolean }
+  | { readonly type: "autoplay"; readonly rows: readonly SupportRow[]; readonly motion: boolean }
   | { readonly type: "raw"; readonly value: boolean }
-  | { readonly type: "transition"; readonly view: DemoView; readonly motion: boolean }
   | { readonly type: "clear-flash" }
   | { readonly type: "show"; readonly count: number }
   | { readonly type: "phase"; readonly phase: Phase };
@@ -56,35 +55,57 @@ export function initialDemoState(rows: readonly SupportRow[]): DemoState {
   };
 }
 
+/**
+ * Applies a selection change and its flash diff in one synchronous reducer step so the browser never paints a
+ * half-transitioned frame before the effect runs.
+ */
+function applySelection(
+  state: DemoState,
+  selection: DemoSelection,
+  rows: readonly SupportRow[],
+  motion: boolean,
+  userAction: boolean
+): DemoState {
+  if (selection === state.selection) {
+    return state;
+  }
+  const view = demoView(selection, rows);
+  return {
+    ...state,
+    selection,
+    hopNonce: userAction ? state.hopNonce + 1 : state.hopNonce,
+    flashFields: new Set(changedFieldKeys(state.previousView.fields, view.fields)),
+    flashCode: new Set(changedLineIndexes(state.previousView.code, view.code)),
+    flashOutput: new Set(changedLineIndexes(state.previousView.output, view.output)),
+    flashNonce: state.flashNonce + 1,
+    previousView: view,
+    shown: motion ? 0 : view.output.length,
+    phase: motion ? "working" : "idle"
+  };
+}
+
 export function demoReducer(state: DemoState, action: DemoAction): DemoState {
   switch (action.type) {
     case "task":
-      return {
-        ...state,
-        selection: selectTask(state.selection, action.task, action.rows),
-        hopNonce: state.hopNonce + 1
-      };
+      return applySelection(
+        state,
+        selectTask(state.selection, action.task, action.rows),
+        action.rows,
+        action.motion,
+        true
+      );
     case "agent":
-      return {
-        ...state,
-        selection: selectAgent(state.selection, action.agentId, action.rows),
-        hopNonce: state.hopNonce + 1
-      };
+      return applySelection(
+        state,
+        selectAgent(state.selection, action.agentId, action.rows),
+        action.rows,
+        action.motion,
+        true
+      );
     case "autoplay":
-      return { ...state, selection: nextAutoplayStep(state.selection, action.rows) };
+      return applySelection(state, nextAutoplayStep(state.selection, action.rows), action.rows, action.motion, false);
     case "raw":
       return { ...state, raw: action.value };
-    case "transition":
-      return {
-        ...state,
-        flashFields: new Set(changedFieldKeys(state.previousView.fields, action.view.fields)),
-        flashCode: new Set(changedLineIndexes(state.previousView.code, action.view.code)),
-        flashOutput: new Set(changedLineIndexes(state.previousView.output, action.view.output)),
-        flashNonce: state.flashNonce + 1,
-        previousView: action.view,
-        shown: action.motion ? 0 : action.view.output.length,
-        phase: action.motion ? "working" : "idle"
-      };
     case "clear-flash":
       return { ...state, flashFields: new Set(), flashCode: new Set(), flashOutput: new Set() };
     case "show":
@@ -94,12 +115,12 @@ export function demoReducer(state: DemoState, action: DemoAction): DemoState {
   }
 }
 
-/** Timings are part of the demo, while scheduling and cancellation belong to the hook. */
+/**
+ * Follow-up timings after a selection changes: clear flashes once the 480ms swap-in finishes (never mid-animation),
+ * reveal raw output lines, and settle the mascot phase.
+ */
 export function demoSequence(view: DemoView, motion: boolean): readonly TimedEvent<DemoAction>[] {
-  const events: TimedEvent<DemoAction>[] = [
-    { delay: 0, event: { type: "transition", view, motion } },
-    { delay: 200, event: { type: "clear-flash" } }
-  ];
+  const events: TimedEvent<DemoAction>[] = [{ delay: 520, event: { type: "clear-flash" } }];
   if (motion) {
     view.output.forEach((_, index) =>
       events.push({ delay: 50 * (index + 1), event: { type: "show", count: index + 1 } })

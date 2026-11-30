@@ -3,9 +3,9 @@ title: 进程锁
 description: 每台机器一个运行实例，通过 acquireProcessLock 取得。
 ---
 
-`@rivus/agent-kit-collab/process-lock` 导出 `acquireProcessLock`、`isProcessLockHeld`、`ProcessLock` 和 `ProcessLockPlatform`。它是普通 TypeScript，并接受一个平台。
+`@rivus/agent-kit-collab/process-lock` 导出 `acquireProcessLock`、`isProcessLockHeld`、`ProcessLock` 和 `ProcessLockPlatform`。采用普通 TypeScript 异步接口，需传入 `Platform`。
 
-进程锁是单实例锁，给并排运行编码 Agent 的进程使用。`@rivus/agent-kit-collab` 不绑定具体 Agent。
+进程锁用于确保同一台机器上只运行一个守护进程实例。`@rivus/agent-kit-collab` 不绑定任何具体 Agent。
 
 ```ts title="acquireProcessLock"
 import { createNodePlatform } from "@rivus/agent-kit/node";
@@ -22,9 +22,9 @@ await lock.value.release();
 
 ## SQLite 与锁文件
 
-有 `platform.sqlite` 时，锁是以 `locking_mode=EXCLUSIVE` 持有的 SQLite 数据库。持有者退出或崩溃的瞬间，内核就放下它，没有东西需要回收。持有者身份只为诊断写入 `<path>.holder`。因此读不到自己身份的进程仍然可以取得锁。例如 macOS 沙箱拒绝运行 `ps` 或 `sysctl`，使 `platform.process.self` 抛出。此时 `lock.value.holder` 为 `undefined`，不写入 `<path>.holder`。已死持有者留下的那份会被删除。
+当 `platform.sqlite` 可用时，锁通过 `locking_mode=EXCLUSIVE` 的 SQLite 数据库实现：持有者退出或崩溃的瞬间，操作系统内核会自动释放锁，无需额外回收机制。持有者身份信息仅用于诊断并写入 `<path>.holder`，因此即使进程因沙箱限制（如 macOS 沙箱禁止运行 `ps` / `sysctl`）读不到自身身份，依然可以正常加锁，此时 `lock.value.holder` 为 `undefined` 且不写入 `.holder` 文件（若存在已退出持有者的旧文件则会清理）。
 
-没有 SQLite 时，锁是一份保存身份的文件。持有者死在本机上的锁文件，会在下一次尝试时回收，一次只有一个回收者。锁文件需要身份才能判断持有者。因此那里的 `acquireProcessLock` 以读取身份的错误拒绝，并且什么都不创建。
+在没有 SQLite 时，会回退为记录进程身份的锁文件：若持有者已在本机退出，下次加锁会自动回收该锁文件，且同一时间只有一个竞争者能完成回收。由于锁文件依赖进程身份判定存活性，无法读取身份时 `acquireProcessLock` 会直接返回错误且不创建任何文件。
 
 锁文件回退有两个限制：
 

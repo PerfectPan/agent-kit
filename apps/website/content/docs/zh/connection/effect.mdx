@@ -1,17 +1,17 @@
 ---
 title: Effect 入口
-description: PlatformService 与 NodePlatformLive 返回 Effect，工具包自己不运行。
+description: PlatformService 与 NodePlatformLive 返回 Effect，由应用自行提供 Layer 并运行。
 ---
 
 ## PlatformService
 
-Effect 入口返回从 `PlatformService` 读取平台的 Effect 和 Layer。由应用提供 Layer，并自己运行程序。工具包没有 Promise 包装，也不运行 Effect。
+所有 Effect 入口均返回依赖 `PlatformService` 的 Effect 或 Layer，由宿主应用提供 Layer 并统一运行；工具包本身不封装 Promise，也不主动执行 Effect。
 
-`@rivus/agent-kit/platform/effect` 导出 `PlatformService`，也就是作为 Effect 服务的 `Platform`。任何环境都可以用，需要 `effect`。
+`@rivus/agent-kit/platform/effect` 导出 `PlatformService`（将 `Platform` 封装为 Effect 服务）。支持 Node 与浏览器环境，需安装 `effect`。
 
 ## NodePlatformLive
 
-`@rivus/agent-kit/node/effect` 导出 `NodePlatformLive`。它是用 `createNodePlatform()` 提供 `PlatformService` 的 Layer，只在 Node 里运行，需要 `effect`。
+`@rivus/agent-kit/node/effect` 导出 `NodePlatformLive`（通过 `createNodePlatform()` 提供 `PlatformService` 的 Layer）。仅支持 Node 环境，需安装 `effect`。
 
 ```ts title="PlatformService"
 import * as Effect from "effect/Effect";
@@ -26,10 +26,10 @@ const program = Effect.gen(function* () {
 const exit = await Effect.runPromiseExit(program.pipe(Effect.provide(NodePlatformLive)));
 ```
 
-换一份 `env` 或 `home` 时，改为提供 `Layer.succeed(PlatformService, createNodePlatform({ env, home }))`。
+如需自定义 `env` 或 `home`，可改为提供 `Layer.succeed(PlatformService, createNodePlatform({ env, home }))`。
 
 ## Peer 依赖
 
-安装满足 `peerDependencies.effect` 的单份 `effect`。见 [安装](/docs/installation)。普通入口不会加载上述可选 peer。
+宿主需安装单份满足 `peerDependencies.effect` 范围的 `effect`，详见 [安装](/docs/installation)。普通入口不会加载该可选 peer 依赖。
 
-其他 Effect 入口是 [Harness 安装](/docs/connection/harness)、[ACP](/docs/connection/acp)、[租约](/docs/coordination/leases) 和 [车道](/docs/coordination/lanes)。
+其他 Effect 入口包括：[Harness 安装](/docs/connection/harness)、[ACP](/docs/connection/acp)、[租约](/docs/coordination/leases) 和 [调度队列](/docs/coordination/lanes)。

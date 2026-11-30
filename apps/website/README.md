@@ -38,21 +38,14 @@ Styles are Tailwind CSS v4 utilities on the elements that render them. A compone
 state receives that state as a prop or reads it from an `aria-*` or `data-*` attribute through a
 variant; it does not hold state for styling. The stylesheets live in `src/components/`:
 
-| File          | Contents                                                                                                                                                                 |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `theme.css`   | The shared `@theme`: fonts, colours, type scale (`text-display`, `text-body-sm`, `text-ui`, …), radii, shadows, easings and the `animate-*` keyframes.                   |
-| `landing.css` | Linked by the landing route only. Scans the landing UI and features; defines the `phone` (≤640 px), `narrow` (≤900 px) and `zh` variants and the `reveal` utility.       |
-| `app.css`     | Linked on every route. The fonts, the Fumadocs colours, and rules for Fumadocs and MDX output that takes no class: code blocks, prose headings and links, sidebar items. |
+| File        | Contents                                                                                                                                                                                                   |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `theme.css` | The shared `@theme`: fonts, colours, type scale (`text-display`, `text-body-sm`, `text-ui`, …), radii, shadows, easings and the `animate-*` keyframes.                                                     |
+| `app.css`   | Linked on every route. Single Tailwind CSS v4 entry: fonts, Fumadocs colours, landing variants (`phone`, `narrow`, `zh`) and `reveal` utility, plus rules for Fumadocs and MDX output that takes no class. |
 
-`app.css` excludes the landing folders from its sources, so landing utilities stay out of the docs
-stylesheet. Each remaining CSS rule carries a comment saying why it is not a utility. Tailwind's
-scanner reads class names literally: write complete class strings, and pick between them in code
-rather than building them from fragments.
+Keeping one Tailwind stylesheet avoids cascade collisions between unlayered utilities and responsive utilities during client-side navigation between the landing and docs routes. Each remaining CSS rule carries a comment saying why it is not a utility. Tailwind's scanner reads class names literally: write complete class strings, and pick between them in code rather than building them from fragments.
 
-`src/architecture.test.ts` enforces this (`styles-in-tailwind`): a stylesheet outside the three above fails, and so
-does a selector naming a class other than the ones that come from outside the markup (`dark`, `prose`, `shiki`, …).
-A stylesheet rule that needs a hook in the site's own markup selects a `data-*` attribute instead: `landing.css`
-styles `<body>` from `data-landing`, and `reveal` reads the `data-in-view` that `useInView` sets.
+`src/architecture.test.ts` enforces this (`styles-in-tailwind`): a stylesheet outside the two above fails, and so does a selector naming a class other than the ones that come from outside the markup (`dark`, `prose`, `shiki`, …). A stylesheet rule that needs a hook in the site's own markup selects a `data-*` attribute instead: `app.css` styles `<body>` from `data-landing`, and `reveal` reads the `data-in-view` that `useInView` sets.
 
 Controls come from [shadcn/ui](https://ui.shadcn.com) (`components.json`): `src/components/ui/` holds `Button`,
 `ToggleGroup` and `Tabs`, built on Radix primitives. Site looks are variants in those files (`Button`'s `card`,
