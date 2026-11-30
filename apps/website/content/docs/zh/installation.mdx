@@ -13,7 +13,7 @@ npm install @rivus/agent-kit
 
 除 `/node`、`/node/effect` 与 `/testing` 外，其余入口都可以打包到浏览器中使用。
 
-Effect 入口要求宿主安装的 `effect` 与 `peerDependencies.effect` 完全一致。用下面的命令查看版本：
+Effect 入口要求宿主安装满足 `peerDependencies.effect` 的单份 `effect`。用下面的命令查看范围：
 
 ```bash title="读取 effect peer"
 npm view @rivus/agent-kit peerDependencies.effect
@@ -25,16 +25,16 @@ npm view @rivus/agent-kit peerDependencies.effect
 
 ```bash title="安装两个包和 effect peer"
 npm install @rivus/agent-kit @rivus/agent-kit-collab
-# Read the exact effect peer version for /lease and /lanes, then install that version:
+# Read the compatible effect peer range for /lease and /lanes, then install one matching version:
 npm view @rivus/agent-kit-collab peerDependencies.effect
-npm install --save-exact "effect@$(npm view @rivus/agent-kit-collab peerDependencies.effect)"
+npm install "effect@$(npm view @rivus/agent-kit-collab peerDependencies.effect)"
 ```
 
 两个包使用同一版本。这些文档跟随 main 分支。npm 上的版本会落后，直到下一次发布。每个包的 CHANGELOG 列出已经发布的内容。
 
 安装更早的版本时，查询 `npm view @rivus/agent-kit-collab@<version> peerDependencies.effect`，并在安装命令的查询里使用同一个 `@<version>` 后缀。
 
-`@rivus/agent-kit` 是 peer。进程里因此只有一份平台类型。`/lease` 和 `/lanes` 要求宿主安装的 `effect` 与 `peerDependencies.effect` 完全一致，以上面那条命令的输出为准。普通入口不需要上述可选 peer。
+`@rivus/agent-kit` 是 peer。进程里因此只有一份平台类型。`/lease` 和 `/lanes` 要求宿主安装满足 `peerDependencies.effect` 的单份 `effect`，以上面那条命令的输出为准。普通入口不需要上述可选 peer。
 
 仅支持 ESM，没有副作用。在 darwin 或 linux 上需要 Node.js 22.13 及以上。
 

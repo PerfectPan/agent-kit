@@ -31,8 +31,8 @@ npm install @rivus/agent-kit-collab   # coordination primitives, optional
 
 ESM only, no side effects, Node.js 22.13 or later. Every entry except `/node`, `/node/effect` and `/testing` also
 bundles for browsers: files, processes and the environment come from a `Platform` object the caller passes in. The
-Effect entries (`/acp`, `/harness`, `*/effect`, and collab's `/lease` and `/lanes`) need `effect` installed at exactly
-the version in `peerDependencies.effect` (`npm view @rivus/agent-kit peerDependencies.effect`); the other entries do not
+Effect entries (`/acp`, `/harness`, `*/effect`, and collab's `/lease` and `/lanes`) need a single copy of `effect`
+satisfying `peerDependencies.effect` (`npm view @rivus/agent-kit peerDependencies.effect`); the other entries do not
 load it.
 
 ## Quick start

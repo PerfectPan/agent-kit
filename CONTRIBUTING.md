@@ -47,8 +47,10 @@ outside the catalog still installs, so keep shared versions in the catalog delib
 to exact versions. Runtime dependencies of `@rivus/agent-kit`, declared both in the shell and in the internal package
 that imports them, use caret ranges such as `^4.6.5` so that consumers can deduplicate them against their own
 copies; the catalog gives every package the same range, and packing writes that range into the published manifest.
-An optional peer such as `effect` stays exact, because two different Effect versions in one process can fail at
-runtime. A new published package needs a stable `version`, a `repository.url` pointing at this GitHub repository,
+An optional peer such as `effect` uses a caret major range (`^4.0.0`) so compatible hosts can share one single
+Effect instance without breaking on patch or minor releases; hosts still must resolve a single Effect copy per
+process, because two different Effect copies in one process can fail at runtime. A new published package needs a
+stable `version`, a `repository.url` pointing at this GitHub repository,
 `publishConfig.access: "public"`, a `files` list, and a place in the `fixed` group of `.changeset/config.json`.
 
 ## Contribution Flow

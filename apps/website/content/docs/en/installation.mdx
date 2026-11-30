@@ -13,7 +13,7 @@ ESM only, no side effects, Node.js 22.13 or later.
 
 Every entry except `/node`, `/node/effect` and `/testing` also bundles for browsers.
 
-Effect entries need the host to install `effect` at exactly the version in `peerDependencies.effect`. Read it with:
+Effect entries need the host to install a single copy of `effect` satisfying `peerDependencies.effect`. Read it with:
 
 ```bash title="Read the effect peer"
 npm view @rivus/agent-kit peerDependencies.effect
@@ -25,16 +25,16 @@ Plain entries do not load this optional peer. The entry table's **Runs in** colu
 
 ```bash title="Install both packages and the effect peer"
 npm install @rivus/agent-kit @rivus/agent-kit-collab
-# Read the exact effect peer version for /lease and /lanes, then install that version:
+# Read the compatible effect peer range for /lease and /lanes, then install one matching version:
 npm view @rivus/agent-kit-collab peerDependencies.effect
-npm install --save-exact "effect@$(npm view @rivus/agent-kit-collab peerDependencies.effect)"
+npm install "effect@$(npm view @rivus/agent-kit-collab peerDependencies.effect)"
 ```
 
 Both packages use the same version. These docs follow the main branch; the npm release can lag behind until the next release. Each package's CHANGELOG lists what shipped.
 
 For an older release, query `npm view @rivus/agent-kit-collab@<version> peerDependencies.effect` and use the same `@<version>` suffix in the install line's query.
 
-`@rivus/agent-kit` is a peer dependency, so the process holds one copy of the platform types. The Effect entries `/lease` and `/lanes` need the host to install `effect` at exactly the version in `peerDependencies.effect`, as reported by the command above. Plain entries do not need this optional peer.
+`@rivus/agent-kit` is a peer dependency, so the process holds one copy of the platform types. The Effect entries `/lease` and `/lanes` need the host to install a single copy of `effect` satisfying `peerDependencies.effect`, as reported by the command above. Plain entries do not need this optional peer.
 
 ESM only, no side effects, Node.js 22.13 or later on darwin or linux.
 

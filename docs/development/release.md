@@ -200,8 +200,10 @@ are not published either.
   `ignorePaths` excludes only `node_modules`, so the smoke-test workspace is included.
 
   The catch-all groups separate minor/patch updates from majors. Later rules give `size-limit` and
-  `@size-limit/*` their own group, the `packages:vitePlus` preset plus `oxlint-plugin-eslint` a Vite+ toolchain
-  group, `effect` and `@effect/vitest` an effect group, and the root `packageManager` pin a pnpm group.
+  `@size-limit/*` their own group, `vite-plus` its own Vite+ toolchain group (with `vitest`, `@vitest/**`,
+  `@voidzero-dev/vite-plus-core` and `oxlint-plugin-eslint` disabled from standalone updates so they move only when
+  `vite-plus` moves), `effect` and `@effect/vitest` an effect group, and the root `packageManager` pin a pnpm group.
+  `peerDependencies` updates are disabled so Renovate does not tighten published peer ranges.
   `@effect/vitest` requires a minimum `effect` version, so they must move together to satisfy strict peer checks;
   `@effect/tsgo` has no effect peer and stays in the catch-all group. Renovate updates both size-limit catalog
   pins together only when both releases have passed the seven-day wait in the same run. Different release dates
@@ -213,19 +215,18 @@ are not published either.
   from workflow inputs, and major `@types/node` updates are disabled. `@perfectpan/lint-config` stays disabled because it is a Git dependency whose upgrades
   need accompanying code fixes.
 
-  `vitest` and the `vite` alias (`npm:@voidzero-dev/vite-plus-core`) must equal `vite-plus`'s exact dependencies.
-  The `vite@*` override supplies the core alias to Vitest's `vite` peer; a different `vitest` gives `@effect/vitest`
-  a second copy whose runner never starts ("Cannot read properties of undefined (reading 'config')"). Grouping
-  does not guarantee alignment: members can finish their release waiting periods on different days, leaving only
-  part of the toolchain eligible. `scripts/toolchain.test.ts`, part of `pnpm run check`, first checks that installed
-  `vite-plus` matches the catalog (otherwise it asks for `pnpm install`), then checks its two dependencies.
+  `vitest`, the `vite` alias (`npm:@voidzero-dev/vite-plus-core`) and `oxlint-plugin-eslint` must equal `vite-plus`'s
+  exact dependencies. The `vite@*` override supplies the core alias to Vitest's `vite` peer; a different `vitest` gives
+  `@effect/vitest` a second copy whose runner never starts ("Cannot read properties of undefined (reading 'config')").
+  Standalone bot updates for those companions are disabled in `renovate.json`, and `scripts/toolchain.test.ts`, part of
+  `pnpm run check`, verifies that installed `vite-plus` matches the catalog and checks all three companions.
 
-  If a toolchain PR drifts, check out its branch, then:
+  When a `vite-plus` upgrade PR opens, check out its branch, then:
 
-  1. Change the `vitest` and `vite` alias catalog entries to the versions the new `vite-plus` requires
+  1. Change the `vitest`, `vite` alias, and `oxlint-plugin-eslint` entries to the versions the new `vite-plus` requires
      (`npm view vite-plus@<version> dependencies`).
   2. Run `pnpm install`.
-  3. Commit the catalog and lockfile changes.
+  3. Commit the catalog, manifest and lockfile changes.
   4. Push the branch.
 
   **Lock-file maintenance** runs on the first day of each month from 00:00 to 06:59 in Asia/Shanghai. Review the
@@ -282,13 +283,12 @@ are not published either.
 
   Three cases still need a person, with reminders in Renovate PR bodies:
 
-  - **Exact optional `effect` peer**: the tool does not inspect peer dependencies, and its devDependency is
-    excluded, so it generates no changeset. Add one `minor` changeset naming both `@rivus/agent-kit` and
-    `@rivus/agent-kit-collab`, whose summary names the new version and says that hosts pinning the old one fail to
-    install under npm. Keep the optional peer aligned with the catalog devDependency. This changeset is the only
-    required release note: current-state documentation refers to `peerDependencies.effect` (for example,
-    `npm view @rivus/agent-kit peerDependencies.effect`) rather than a version number, so peer updates need no
-    documentation version edits.
+  - **Optional `effect` peer range changes**: routine Effect 4.x catalog devDependency bumps do not change
+    `peerDependencies.effect` (`^4.0.0`) and need no changeset. If a release raises the minimum compatible Effect
+    version or moves to a new major, the tool does not inspect peer dependencies, so add a changeset naming both
+    `@rivus/agent-kit` and `@rivus/agent-kit-collab` explaining the new peer range. Current-state documentation refers
+    to `peerDependencies.effect` (for example, `npm view @rivus/agent-kit peerDependencies.effect`) rather than a
+    version number, so peer updates need no documentation version edits.
   - **Lock-file maintenance**: the tool does not inspect lockfile resolutions. Compare the built output with the
     PR base; if a bundled dependency such as `zod/mini` changes it, add a patch changeset for the affected published
     packages. A `packageManager`-only update also generates no changeset.

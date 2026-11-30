@@ -62,7 +62,7 @@
   },
   "peerDependencies": {
     "@rivus/agent-kit": "workspace:^",
-    "effect": "catalog:"
+    "effect": "^4.0.0"
   },
   "peerDependenciesMeta": {
     "effect": {

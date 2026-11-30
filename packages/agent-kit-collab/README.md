@@ -13,9 +13,9 @@ changes.
 
 ```bash
 npm install @rivus/agent-kit @rivus/agent-kit-collab
-# Read the exact effect peer version for /lease and /lanes, then install that version:
+# Read the compatible effect peer range for /lease and /lanes, then install one matching version:
 npm view @rivus/agent-kit-collab peerDependencies.effect
-npm install --save-exact "effect@$(npm view @rivus/agent-kit-collab peerDependencies.effect)"
+npm install "effect@$(npm view @rivus/agent-kit-collab peerDependencies.effect)"
 ```
 
 Select a verified non-placeholder release that exports the entries you need, with both packages at the same
@@ -24,7 +24,7 @@ For a verified older release, query `npm view @rivus/agent-kit-collab@<version> 
 the same `@<version>` suffix in the install line's query.
 
 `@rivus/agent-kit` is a peer dependency, so the process holds one copy of the platform types. The Effect entries
-`/lease` and `/lanes` need the host to install `effect` at exactly the version in `peerDependencies.effect`, as
+`/lease` and `/lanes` need the host to install a single copy of `effect` satisfying `peerDependencies.effect`, as
 reported by the command above. Plain entries do not need this optional peer. ESM only, no side effects, Node.js 22.13 or later on darwin or
 linux. win32 is not supported: the platform cannot identify processes there (boot id, pid and start time), which
 leases and lock files need; a SQLite process lock is still taken, with `holder` undefined, as described below.
