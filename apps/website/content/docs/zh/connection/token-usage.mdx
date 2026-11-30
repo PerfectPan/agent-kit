@@ -32,31 +32,31 @@ for await (const item of scan) {
 state = scan.state;
 ```
 
-调用方如果保留状态，还要在旁边保留自己的合计。同一个 `since` 窗口只用一份状态，并且一次只跑一次扫描。从同一份状态并发跑两次，两次都会产出新记录。计数遵循[用量约定](/docs/concepts/usage-convention)。
+如果调用方持久化保存了增量状态，需要把对应的累计汇总结果一并保存。同一个 `since` 时间窗口只维护一份状态，且不要对同一份状态并发启动多次扫描（否则两次都会重复产出新增记录）。统计口径遵循[用量约定](/docs/concepts/usage-convention)。
 
 ## UsageRecord
 
-一条 `UsageRecord` 是一次模型请求（`granularity: "request"`）。Agent 只记录回合合计时，它是一个回合。Grok 就是这样，并带 `modelCalls` 和 `usageByModel`。
+每条 `UsageRecord` 通常对应一次模型请求（`granularity: "request"`）。如果某个 Agent 的日志仅记录回合级合计（如 Grok），则粒度为 `"turn"`，并附带 `modelCalls` 与 `usageByModel`。
 
-会话的 `events.jsonl` 和 `chat_history.jsonl` 记下了每次模型调用时，加载出的 Grok 转录仍按调用各显示一个 `request`。这些请求本身不带用量：回合的最后一次调用带上整个回合的合计（`granularity: "turn"`），扫描报告的也还是这条回合记录。
+当 Grok 的 `events.jsonl` 与 `chat_history.jsonl` 记录了单次模型调用时，`loadTranscript` 仍会逐次还原每个 `request` 事件，但用量合计挂在回合最后一次调用上（`granularity: "turn"`），`scanUsage` 同样按回合产出。
 
-日志里有 Agent 自己的费用时，记录带上 `costUsd` 和 `costSource: "agent"`。Codex 的优先层级还会带上 `pricingMultiplier`。
+如果日志本身包含 Agent 计算的费用，记录会附带 `costUsd` 与 `costSource: "agent"`；Codex 优先档位还会附带 `pricingMultiplier`。
 
-多个文件持有的同一次请求只计一次。这包括开头复制了另一份记录的 Claude Code 子 Agent 文件，以及迁移进 `.jsonl` 文件的较旧 Gemini CLI 对话。
+跨文件重复出现的同一次请求会自动去重，包括开头复制了父记录的 Claude Code 子 Agent 日志，以及从旧格式迁移到 `.jsonl` 的 Gemini CLI 对话。
 
-Claude Code 把一次响应写成多条记录。仍在运行的会话，最后几次请求会留在状态里。文件安静 30 分钟后，扫描才报告它们。
+Claude Code 会将单次响应拆写成多条日志记录。对于仍在活跃中的会话，最近几次请求会暂存在增量状态中，待文件静默 30 分钟后再正式产出，避免提前吐出不完整计数。
 
-从状态继续的扫描需要 `since`。状态为每个来源保留一个游标。Codex 归档之后，身份仍然成立。状态还保留此后每条已计数请求的短哈希。忙碌的一个月大约 1 MB。
+使用增量状态继续扫描时必须传入 `since`。状态中为每个数据源维护了独立游标（Codex 会话归档后身份仍可延续），并保留已计数请求的短哈希；高频使用一个月的状态体积大约在 1 MB 左右。
 
-读取失败时，`scanUsage` 产出 `{ agent, path, error }` 并继续。OpenCode 的 SQLite 存储需要 `platform.sqlite`。没有它时，扫描产出 `SqliteUnavailable`。
+扫描过程中遇到读取错误会产出 `{ agent, path, error }` 并继续处理其他来源。opencode 的 SQLite 存储依赖 `platform.sqlite`，缺失时产出 `SqliteUnavailable`。
 
-`signal` 选项中止时，调用以 `signal.reason` 拒绝。
+当传入的 `signal` 触发中止时，调用以 `signal.reason` 拒绝。
 
 ## 直接解码
 
-要直接解码某个来源，先取出描述符的 `usage` 服务，再调用 `sources` 和 `decode`。用 `sessionAdapterHome(usage, { home, env })` 解析主目录。该函数也接受用量服务。
+如需直接解码单个 Agent 的用量来源，可从对应描述符中取出 `usage` 服务，再调用 `sources` 与 `decode`，并用 `sessionAdapterHome(usage, { home, env })` 解析主目录：
 
-```ts title="解码一个 Agent 的用量来源"
+```ts title="解码单个 Agent 的用量来源"
 import { createNodePlatform } from "@rivus/agent-kit/node";
 import { builtinProviders } from "@rivus/agent-kit/providers";
 import { sessionAdapterHome } from "@rivus/agent-kit/sessions";
@@ -77,6 +77,6 @@ if (usage) {
 }
 ```
 
-解码器的游标用来继续一个来源。`scanUsage` 为跨 Agent 的扫描管理这些游标。
+单个来源的增量游标由解码器提供，`scanUsage` 在其上统一管理跨 Agent 的游标状态。
 
-用传给 `/cost` 的价格表给记录标价。工具包不附带价格。见 [费用](/docs/connection/cost)。
+如需将用量换算为金额，请配合 `/cost` 与自定义价格表（或内置 LiteLLM 价格快照）使用，详见 [费用](/docs/connection/cost)。

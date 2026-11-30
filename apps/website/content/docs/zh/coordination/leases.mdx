@@ -32,18 +32,18 @@ const program = Effect.scoped(
 await Effect.runPromiseExit(program.pipe(Effect.provide(LeaseLive)));
 ```
 
-## 持有者与 fencing
+## 持有者与 Fencing 机制
 
-- 一份 lease 只有一个持有者。它的代次就是 fencing token。每次取得都会增长，永不回退。释放后记录留作 tombstone。失去 lease 后再取得，会得到新的代次。旧句柄上的 token 会被拒绝。
-- 持有者在取得它的 Scope 里每 `heartbeatMs` 续约一次。`heartbeatMs × 2` 不得超过 `ttlMs`。关闭 Scope 会停止心跳并释放 lease。
-- 同一台主机上，进程已经消失的持有者会被立刻接管。pid 现在属于另一个进程时也一样。还活着但停止续约的持有者，在 TTL 之后被接管。这段时间由观察者自己的单调时钟计量，从它第一次看到当前记录的那一刻起算。
-- `runFenced` 持有仓储的按键 fence，并在工作开始前重新读取记录。等待 fence 会在 lease 丢失时停止。工作的 fiber 结束时释放 fence，因此后继者的 fenced 工作在那之后才开始。被中断的 fiber 立刻结束，但它启动的 Promise 继续运行。无法取消的写入放进 `Effect.uninterruptible`，fence 会等它落定。也可以把 `Effect.tryPromise` 提供的 AbortSignal 传给写入，让它只在写入停止后才落定。
-- 只有每个写入者都经过同一台机器上的同一个仓储时，守卫加重新读取才和受保护资源自己做的检查一样强。能够原子比较的资源应当保留它见过的最高 token，并拒绝更小的代次。
-- `sqliteLeaseRepository` 在 `BEGIN IMMEDIATE` 事务里比较 revision。`fileLeaseRepository` 是没有 SQLite 时的回退：每个键一个 JSON 文件，在按键的锁文件下写入。`memoryLeaseRepository` 服务一个进程。
-- 仓储端口遵循工具包的仓储形状。`load(key)` 是已存储的 `LeaseSnapshot` 或 `undefined`。`save(key, snapshot, expectedRevision)` 只覆盖该 revision。另一个写入者先移动了记录时，以 `RevisionConflict` 失败。
+- 每条租约同一时间仅有一个持有者，其代次（generation）即为单调递增、永不回退的 Fencing Token。释放后记录会以 tombstone 形式保留；租约丢失后再次获取会分配更大代次，旧句柄携带的 token 将被拒绝。
+- 持有者在所属 `Scope` 生命周期内按 `heartbeatMs` 定期续约（要求 `heartbeatMs × 2 <= ttlMs`）。关闭 `Scope` 会自动停止心跳并释放租约。
+- 本机上如果原持有进程已退出（或 pid 已被其他进程复用），竞争者会立即接管；若进程仍在但停止续约，则等待 TTL 超时后接管（由观察者本机单调时钟从首次观测到当前记录起计时）。
+- `runFenced` 在执行受保护任务前会获取仓储层的按键互斥守卫并重读最新租约记录；若租约丢失则中断等待与执行，且直到任务 fiber 退出后才释放守卫，确保后继者不会提前进入。对于无法取消的外部写入，可包裹在 `Effect.uninterruptible` 中等待其落定，或将 `Effect.tryPromise` 提供的 `AbortSignal` 透传给写入调用。
+- 当所有写入方都经过本机同一仓储时，守卫 + 重读即可提供强一致保护；对于支持原子比较的外部资源，建议直接持久化已见过的最高 token 并拒绝更小代次的写入。
+- 内置三种仓储实现：`sqliteLeaseRepository` 在 `BEGIN IMMEDIATE` 事务中做乐观锁校验；`fileLeaseRepository` 作为无 SQLite 时的回退（每键一个 JSON 文件 + 按键锁文件）；`memoryLeaseRepository` 仅用于单进程内存场景。
+- 仓储端口遵循统一的乐观锁接口：`load(key)` 返回 `LeaseSnapshot | undefined`，`save(key, snapshot, expectedRevision)` 仅在 revision 匹配时写入，冲突时返回 `RevisionConflict`。
 
-## 仓库与失败
+## 仓储与失败标签
 
-预期失败是带 `_tag` 的值：`LeaseHeld`、`LeaseLost`、`LeaseConfigInvalid`、`LeaseRepositoryFailure`，以及仓储的 `RevisionConflict`。工具包自己不运行 Effect。请在应用的组装根上运行程序。
+可预期的失败均以带 `_tag` 的类型表示：`LeaseHeld`、`LeaseLost`、`LeaseConfigInvalid`、`LeaseRepositoryFailure` 以及仓储层的 `RevisionConflict`。工具库本身不执行 Effect，请由应用在顶层统一运行。
 
-持有者按主机名、boot id、pid 和启动时间判断。win32、NFS、容器和被改名的主机见 [安装](/docs/installation)。
+持有者身份通过主机名、boot id、pid 与启动时间联合判定；Windows、NFS、容器与主机改名限制见 [安装](/docs/installation)。

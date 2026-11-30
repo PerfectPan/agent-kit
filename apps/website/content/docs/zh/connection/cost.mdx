@@ -31,36 +31,36 @@ for await (const item of scanUsage(createNodePlatform(), week)) {
 const { total, groups } = summarize(records, pricing, { window: week, groupBy: ["agent"] });
 ```
 
-## 如何计价
+## 计价规则
 
-记录里已有 Agent 记下的金额时，`summarize` 直接使用该金额（Pi、opencode、Grok）。否则按模型价格给每一项计数计价，计数包括不含缓存的输入、缓存读取、5 分钟缓存写入、1 小时缓存写入和输出，再乘以记录的 `pricingMultiplier`。Codex 的优先层级为 2。
+如果日志记录中已包含 Agent 自行统计的金额（如 Pi、opencode、Grok），`summarize` 会直接采信该金额；否则按价格表分别计算非缓存输入、缓存读取、5 分钟缓存写入、1 小时缓存写入与输出 Token 的费用，并乘以 `pricingMultiplier`（例如 Codex 优先档位为 `2`）。
 
-## 模型如何匹配价格
+## 模型价格匹配
 
-键的匹配不区分大小写。
+所有键名匹配均不区分大小写：
 
-- **价格表的键**各自只对应一个模型。一个键可以匹配这个 id 本身、id 加日期后缀（`-20250929`、`-2025-08-07`，或 Vertex AI 的 `@20250929`）、思考强度后缀（`-minimal`、`-low`、`-medium`、`-high`、`-xhigh` 或 `-tiered-<effort>`）、两者的组合，以及它们加一个 `<provider>/` 前缀的形式。因此 `claude-sonnet-4-5` 可以给 `claude-sonnet-4-5-20250929` 和 `anthropic/claude-sonnet-4-5` 计价，`gemini-4-neon` 可以给 `gemini-4-neon-xhigh` 和 `google/gemini-4-neon-medium` 计价。其他后缀都视为另一个模型，所以 `gpt-5` 既不匹配 `gpt-5.7`，也不匹配 `gpt-5-codex`。
-- **`fallback`** 存放系列别名，例如 `opus`：没有任何键匹配的 id，使用它所包含的最长别名。
-- **`overrides`** 是你自己的规则。与价格表的键不同，它按子串匹配：id 使用它所包含的最长 override 键，该 override 覆盖价格表和 fallback 的价格，可以只覆盖一部分。因此 `{ opus: … }` 会同时改动 `claude-opus-4-8` 和 `claude-3-opus` 的价格，`{ "gpt-4o": … }` 也会作用到 `gpt-4o-mini`。
+- **精确键（价格表主表）**：每个键只对应一个模型，可自动匹配该模型 id 本身、日期后缀（`-20250929`、`-2025-08-07` 或 Vertex AI 的 `@20250929`）、思考强度后缀（`-minimal`、`-low`、`-medium`、`-high`、`-xhigh`、`-tiered-<effort>`）、上述后缀的组合，以及带 `<provider>/` 前缀的写法。例如 `claude-sonnet-4-5` 可匹配 `claude-sonnet-4-5-20250929` 和 `anthropic/claude-sonnet-4-5`，但 `gpt-5` 不会误匹配 `gpt-5.7` 或 `gpt-5-codex`。
+- **`fallback`（系列兜底）**：存放模型系列别名（如 `opus`）。当主表无精确命中时，取模型 id 中包含的最长别名。
+- **`overrides`（自定义覆盖）**：由调用方自行配置，采用**子串匹配**并取命中的最长键，可部分覆盖主表或 fallback 的价格。例如 `{ opus: … }` 会同时影响 `claude-opus-4-8` 和 `claude-3-opus`，`{ "gpt-4o": … }` 也会命中 `gpt-4o-mini`。
 
-只覆盖部分价格的 override，缺少的价格取自这个 id 在不加 override 时的价格。以快照为例，`{ "gpt-4o": { input: 1 } }` 给 `gpt-4o-2024-05-13` 计价时，输出价格用它自己的 15 美元，而不是 `gpt-4o` 的 10 美元；本身没有价格的 id 仍然不计价。
+当 `overrides` 只覆盖部分字段（如仅改 `input`）时，未填写的字段会沿用该模型原本的价格；如果该模型本身无基础价格，部分覆盖也不会凭空补出总价。
 
-## 没有价格时
+## 缺失价格时的行为
 
-没有价格的模型没有费用，结果是 `undefined`，不是 0。汇总中没有任何一项被计价时，`costUsd` 缺失。按模型拆开的 Grok 回合，按模型分别计价和分组。
+未命中价格表的模型不计算费用，结果为 `undefined` 而非 `0`；如果一组记录中没有任何一项命中价格，汇总的 `costUsd` 也保持 `undefined`。对于按模型拆分的 Grok 回合，系统会按模型分别计价并分组。
 
-记录来自 [Token 用量](/docs/connection/token-usage)。日志里有 Agent 自己记下的费用时，记录带 `costUsd` 和 `costSource: "agent"`；Codex 的优先层级还带 `pricingMultiplier`。
+用量记录来自 [Token 用量](/docs/connection/token-usage)。若日志自带金额，记录包含 `costUsd` 与 `costSource: "agent"`；Codex 优先档位还会附带 `pricingMultiplier`。
 
-Codex transcript 的 `request` 事件也带同样的 `pricingMultiplier`，`summarizeSession` 会在 `requestUsage` 里返回它（[会话](/docs/connection/sessions)）。
+Codex 对话记录中的 `request` 事件同样携带 `pricingMultiplier`，可通过 `summarizeSession` 的 `requestUsage` 字段获取（见 [会话与记录](/docs/connection/sessions)）。
 
 ## 逐条计价
 
-`priceRecord(record, pricing): PricedRecord` 按同样的规则给单条记录计价，适合需要自行分桶（例如按小时汇总）的宿主。它只读取记录的 `PriceableRecord` 字段（`granularity`、`modelCalls`、`model`、`usage`、`usageByModel`、`costUsd`、`costSource` 和 `pricingMultiplier`），所以用 transcript 的 `request` 事件或摘要的 `requestUsage` 条目构造的请求，也按同样的方式计价。
+`priceRecord(record, pricing): PricedRecord` 使用同一套规则对单条记录计价，适合需要自行分桶（如按小时聚合）的场景。它只依赖 `PriceableRecord` 字段（`granularity`、`modelCalls`、`model`、`usage`、`usageByModel`、`costUsd`、`costSource`、`pricingMultiplier`），因此直接传入 transcript 的 `request` 事件或 `requestUsage` 条目同样适用：
 
-- 返回 `{ parts }`：记录按模型拆分（`usageByModel`）时，每个模型一个 part；否则整条记录一个 part。
-- 每个 part 包含 `model`（记录没有模型名时缺失）、`usage`、计数时的 `modelCalls`，以及 `cost`：`{ costUsd, costSource }`。Agent 记下的金额，`costSource` 为 `"agent"`；按价格表算出的金额为 `"pricing-table"`。
-- 无法计价的 part 没有 `cost`，这不等于费用为 0。把各 part 的费用按 Agent 和模型相加，就是 `summarize` 的分组结果。
-- 拆分后的 part 只带它所属模型那一份的 `modelCalls`，不带整条记录的值；那一份没有计数时，part 就没有 `modelCalls`，所以各 part 加起来可能少于 `record.modelCalls`。按记录统计调用次数的宿主应读取 `record.modelCalls`，自行决定如何分给各模型。
+- 返回 `{ parts }`：记录按模型拆分（存在 `usageByModel`）时每个模型对应一个 part，否则整条记录为一个 part。
+- 每个 part 包含 `model`（缺失时省略）、`usage`、对应模型的 `modelCalls` 以及 `cost`（`{ costUsd, costSource }`，来自 Agent 日志为 `"agent"`，来自价格表为 `"pricing-table"`）。
+- 无法计价的 part 不含 `cost`（而非 `0`）。将各 part 按 Agent 和模型累加即可得到与 `summarize` 一致的分组结果。
+- 拆分后的 part 仅记录所属模型的 `modelCalls`，各 part 之和可能小于 `record.modelCalls`；需要按记录统计调用次数的宿主应直接读取 `record.modelCalls`。
 
 ```ts title="priceRecord"
 for (const record of records) {
@@ -73,7 +73,7 @@ for (const record of records) {
 
 ## 价格快照
 
-`/cost/prices` 是工具包内置的 LiteLLM [模型价格表](https://github.com/BerriAI/litellm/blob/main/model_prices_and_context_window.json)快照，覆盖内置 Agent 会记录的模型。`litellmPrices` 是可以直接传给 `createPricing` 的价格表。`litellmPricesVersion` 的格式是 `<日期>+<commit>`，表示生成快照时所用的 LiteLLM 文件的日期（UTC）和 commit。把它和算出的费用一起保存，就能知道费用是按哪一版价格表算的。这个入口不导入任何模块，并且与 `/cost` 分开，自带价格表的宿主不会加载它。
+`/cost/prices` 内置了一份来自 LiteLLM [模型价格表](https://github.com/BerriAI/litellm/blob/main/model_prices_and_context_window.json) 的快照，覆盖内置 Agent 常见模型。`litellmPrices` 可直接传入 `createPricing`；`litellmPricesVersion` 格式为 `<日期>+<commit>`（UTC），建议与费用结果一起持久化以便溯源。该入口零外部依赖且与 `/cost` 拆包，自带价格表的项目无需加载它。
 
 ```ts title="使用价格快照"
 import { createPricing, summarize } from "@rivus/agent-kit/cost";
@@ -84,6 +84,6 @@ const { total } = summarize(records, pricing);
 // Keep { costUsd: total.costUsd, pricedWith: litellmPricesVersion } together.
 ```
 
-快照只保留 Agent 直接调用其 API 的那些服务商的对话模型：Anthropic、OpenAI、Google Gemini、xAI、DeepSeek、Z.ai、Moonshot 和 MiniMax。键使用 LiteLLM 的模型名，并去掉服务商自己的前缀（写作 `grok-4.20`，而不是 `xai/grok-4.20`），因为 Agent 记录的就是不带前缀的名字；经由云平台和网关转发的同一批模型（`bedrock/…`、`vertex_ai/…`、`openrouter/…`）不收录。每个条目包含 LiteLLM 列出的输入、输出、缓存写入、1 小时缓存写入和缓存读取价格。每周一，一个 workflow 会在快照收录的价格发生变化时发起 PR，变化随下一次发布生效。
+快照仅收录 Agent 直连的对话模型服务商：Anthropic、OpenAI、Google Gemini、xAI、DeepSeek、Z.ai、Moonshot 和 MiniMax，并去掉服务商前缀以匹配日志写法（例如 `grok-4.20` 而非 `xai/grok-4.20`），不收录经由云平台或网关转发的条目（如 `bedrock/…`、`vertex_ai/…`、`openrouter/…`）。每条包含输入、输出、5 分钟缓存写入、1 小时缓存写入与缓存读取价格；CI 每周一会自动检测上游变动并发起更新 PR，随下一次发版生效。
 
-每个键只对应一个模型，所以快照里没有对应键的 id 就没有价格，不会借用其他模型的价格：在快照收录 `gpt-5.7` 之前，它不计价，也不会按 `gpt-5` 计价。想给这类 id 估价的宿主，可以在 `fallback` 里传入系列别名和自定的价格，或者用 `overrides` 直接给这些 id 定价。override 仍然按子串匹配，因为它由宿主自己编写：键为 `gpt-5` 的完整 override 会给 `gpt-5.7` 计价，并改动快照中所有 id 含 `gpt-5` 的模型的价格；只覆盖部分价格的 override 会改动这些模型，但 `gpt-5.7` 本身没有价格可补，仍然不计价。
+由于精确键一一对应模型，快照未收录的新模型（例如尚未入库的 `gpt-5.7`）不会借用旧模型（如 `gpt-5`）的价格。如需为新模型估价，可在 `fallback` 中配置系列别名价格，或通过 `overrides` 显式指定完整价格。
