@@ -1,34 +1,48 @@
 ---
 title: Providers
-description: Built-in descriptors, your own, and how services merge.
+description: Built-in providers, overriding individual services, and plugging in your own Agent.
 ---
 
-## Built-in descriptors
+Every Agent in `agent-kit` is described by a `Provider` object from `@rivus/agent-kit/providers`. Built-in providers live in `builtinProviders` and attach whichever services that Agent supports (`identity`, `discovery`, `hooks`, `install`, `sessions`, `usage`, `acp`). See [Supported Agents](/docs/agents) for the generated capability matrix.
 
-`@rivus/agent-kit/providers` exports `Provider` and `builtinProviders`. It runs anywhere.
+## Plugging in your own Agent
 
-`builtinProviders` exposes each Agent's `identity`, `discovery`, `install`, `sessions`, `usage` and `acp` services when supported. Select a descriptor by `id`, then check the optional service before use. The ordinary entries share these service objects.
+Pass a `providers` array to any routed function (`detectAgents`, `listSessions`, `loadTranscript`, `scanUsage`, etc.). Custom descriptors merge by `id` and service field, so you can add a new Agent or override a single service on a built-in one without touching the rest:
 
-## Hook dialects and catalog
+```ts title="Add a custom Agent or override one service"
+import { createNodePlatform } from "@rivus/agent-kit/node";
+import { builtinProviders, type Provider } from "@rivus/agent-kit/providers";
+import { listSessions } from "@rivus/agent-kit/sessions";
 
-Hook commands keep using `builtinHookDialects` from `/harness/events`. That isolated build imports nothing and owns separate hook objects. It does not take the provider list.
+const platform = createNodePlatform();
 
-`/catalog` retains `AgentKitError` and `isAgentKitError` so callers can recognize errors from shell functions.
+// 1. Add a brand-new Agent
+const myAgent: Provider = { id: "my-agent", sessions: mySessionAdapter };
+for await (const item of listSessions(platform, { agents: ["my-agent"], providers: [myAgent] })) {
+  console.log(item);
+}
 
-Which services exist for each built-in Agent is the generated table on [Supported Agents](/docs/agents). Today's built-in Agents are examples. The table lists them.
+// 2. Override only one service on a built-in Agent (e.g. disable auth checks in discovery)
+const codexDiscovery = builtinProviders.find((p) => p.id === "codex")?.discovery;
+const customCodex: Provider = {
+  id: "codex",
+  discovery: codexDiscovery ? { ...codexDiscovery, auth: {} } : undefined
+};
+```
 
-## Adding your own
+## Looking up display names & metadata
 
-Routed functions accept `providers?: readonly Provider[]`. The type and `builtinProviders` come from `@rivus/agent-kit/providers`.
+Use `builtinProviders` whenever your UI needs an Agent's display name or service descriptor:
 
-Descriptors merge over built-ins by id and service. `{ id: "codex", hooks: dialect }` changes only Codex hooks. Omitted services and other Agents remain available. The old `adapters`, `dialects`, `recipes` and `profiles` options are removed.
+```ts title="Read an Agent's display name"
+import { builtinProviders } from "@rivus/agent-kit/providers";
 
-A custom `identity` supplies aliases and a fallback home rule. Conflicting aliases, or an identity whose id differs from its descriptor, are rejected.
+const displayName = builtinProviders.find((p) => p.id === "claude-code")?.identity?.displayName;
+// "Claude Code"
+```
 
-To display an Agent name, find `builtinProviders.find((provider) => provider.id === id)?.identity?.displayName`.
+## Validation & conformance
 
-To customize discovery, select its `discovery` recipe and pass `providers: [{ id, discovery: { ...recipe, auth: {} } }]`.
-
-Option and result types without named consumers remain in signatures. Derive them with `Parameters` or `ReturnType`, and with Effect's success and error types for Effect operations.
-
-To read another Agent, pass `providers: [{ id: "my-agent", sessions: adapter }]` and check it with `sessionAdapterConformance` from `/testing`. An adapter's event builder that is generic over the kind takes its payload as `TranscriptEventPayloads[K]` (exported from `/transcript`) and returns a `TranscriptEventOf<K>`. The suites are on [Testing your adapters](/docs/testing).
+- **Identity rules**: a custom `identity` defines aliases and fallback home rules. Conflicting aliases or mismatched `identity.id` values are rejected immediately.
+- **Hook events isolation**: `/harness/events` (`builtinHookDialects`) is bundled with zero dependencies for fast hook processes and does not accept a `providers` list.
+- **Conformance testing**: validate custom session adapters, hook dialects, and probe recipes with the suites in `/testing` (see [Testing adapters](/docs/testing)).

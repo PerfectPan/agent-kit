@@ -1,16 +1,26 @@
 ---
-title: 脱敏
-description: redact 与 redactText 自动脱敏主目录路径与密钥类字符串。
+title: 日志脱敏
+description: 在展示或持久化日志前自动隐藏主目录路径与密钥类字符串。
 ---
+
+使用 `@rivus/agent-kit/redact` 在展示日志、错误报告或界面预览前，对纯文本和 JSON 对象中的用户主目录路径与敏感凭据进行脱敏。该入口零外部依赖，兼容 Node 与浏览器环境。
 
 ## 快速上手
 
-`@rivus/agent-kit/redact` 提供 `redact`（递归脱敏 JSON 结构）与 `redactText`（脱敏纯文本）两个工具函数，用于日志输出前的隐私保护。
+```ts title="脱敏纯文本与结构化对象"
+import { redact, redactText } from "@rivus/agent-kit/redact";
+
+const options = { home: "/u/me" };
+
+redactText("Reading /u/me/.claude/projects with password=secret-value", options);
+// "Reading ~/.claude/projects with password=[redacted]"
+
+redact({ cwd: "/u/me/work", header: "Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig" }, options);
+// { cwd: "~/work", header: "Bearer [redacted]" }
+```
 
 ## 脱敏范围
 
-两者均可自动识别并隐藏主目录路径的各种常见拼法（含转义、URL 编码与 Windows 路径），以及常见 API Key、Token、JWT 和私钥块等敏感字符串。
-
-## 零依赖隔离
-
-零外部依赖，支持在 Node、浏览器或独立脚本中按需打包使用。具体参数与返回类型请参阅 API 参考。
+- **主目录路径**：将 `options.home` 的各种写法统一替换为 `~`，覆盖 POSIX / Windows 路径分隔符、JSON 转义、URL 编码、ANSI 颜色序列以及 Claude Code 项目 slug。传入空字符串或根目录时不替换路径。
+- **密钥与凭据**：将常见 API Key 前缀（`sk-`、`AKIA`、`ghp_`、`github_pat_`、`npm_`、`xoxb-`、`glpat-`、`hf_`、`AIza`、Stripe 密钥）、JWT、Slack Webhook URL、PEM 私钥块以及带标签的凭据赋值（`password=...`、`Authorization: Bearer ...`）统一替换为 `[redacted]`。
+- **不可变遍历**：`redact` 深拷贝数组和普通对象（同时脱敏对象键名与字符串值），对 `Date` 或类实例等非普通对象原样返回，不修改原始输入。

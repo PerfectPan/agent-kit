@@ -1,20 +1,33 @@
 ---
 title: 适配器测试
-description: 会话适配器、Hook 规则、检测配方与仓储的一致性测试套件。
+description: 纯内存平台工具与自定义 Provider、仓储的一致性测试套件。
 ---
 
-## 测试套件
-
-`@rivus/agent-kit/testing` 提供纯内存平台 `createMemoryPlatform` 以及会话、Hook、检测配方的一致性测试套件（仅限 Node 环境运行）。若需验证自定义聚合仓储，可使用基于 `effect` 的 `@rivus/agent-kit/testing/effect`（`aggregateRepositoryConformance`）。
-
-## 适配器与 Hook 规则
-
-接入自定义 Agent 时，通过 `providers: [{ id: "my-agent", sessions: adapter }]` 传入适配器，并使用 `sessionAdapterConformance` 跑完一致性测试。按事件类型泛型化的构造器以 `TranscriptEventPayloads[K]`（从 `/transcript` 导出）接收载荷，返回对应的 `TranscriptEventOf<K>`。
-
-`hookDialectConformance` 用于校验自定义 Hook 规则，`probeRecipeConformance` 用于校验自定义检测配方。描述符的合并与覆盖规则见 [Provider](/docs/concepts/providers)。
-
-各测试套件的详细参数与返回类型可直接通过 TypeScript 的 `Parameters<T>`、`ReturnType<T>` 或 API 参考查看；Effect 操作的成功与错误类型同样可直接从函数签名推导。
+`@rivus/agent-kit/testing` 提供纯内存平台 `createMemoryPlatform` 以及一致性测试套件，让自定义 Provider 能与内置 Agent 接受完全相同的行为校验（仅限 Node 环境运行）。`@rivus/agent-kit/testing/effect` 额外提供用于校验自定义 Effect 仓储的 `aggregateRepositoryConformance`。
 
 ## 内存平台
 
-`createMemoryPlatform` 用于在测试中构造纯内存的 `Platform` 实例。仓库内的回归测试会在内存主目录上依次执行 `planInstall` / `applyInstall` 再跑检测，并用各 Provider 的用量 fixture 覆盖多种目录布局与环境变量覆盖场景。相关说明见 [Agent 检测](/docs/connection/discovery)。
+在单元测试中用 `createMemoryPlatform` 模拟文件系统、环境变量和命令输出，无需读写本机真实目录：
+
+```ts title="基于内存文件系统测试 Agent 检测"
+import { detectAgents } from "@rivus/agent-kit/discovery";
+import { createMemoryPlatform } from "@rivus/agent-kit/testing";
+
+const platform = createMemoryPlatform({
+  home: "/u/me",
+  files: { "/u/me/.claude/projects/demo/session.jsonl": "{}\n" }
+});
+
+const installations = await detectAgents(platform, { versionProbe: false });
+```
+
+## 一致性测试套件
+
+| 套件                             | 所属入口                          | 校验内容                                                         |
+| :------------------------------- | :-------------------------------- | :--------------------------------------------------------------- |
+| `sessionAdapterConformance`      | `@rivus/agent-kit/testing`        | 自定义 `SessionAdapter` 的列举、读取、排序、错误处理与取消行为。 |
+| `hookDialectConformance`         | `@rivus/agent-kit/testing`        | 自定义 Hook 规则的载荷归一化、权限门元数据以及永不抛错保证。     |
+| `probeRecipeConformance`         | `@rivus/agent-kit/testing`        | 自定义 `ProbeRecipe` 的证据归类与主目录覆盖解析。                |
+| `aggregateRepositoryConformance` | `@rivus/agent-kit/testing/effect` | 自定义 Effect 仓储的乐观锁（`RevisionConflict`）与读写语义。     |
+
+自定义描述符的合并规则见 [Provider](/docs/concepts/providers)，检测证据的测试方式见 [Agent 检测](/docs/connection/discovery)。

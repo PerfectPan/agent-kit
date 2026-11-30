@@ -33,7 +33,7 @@ export function DemoSection({ lang }: { readonly lang: Lang }) {
   });
 
   return (
-    <div className="relative mt-2 pt-22 text-left phone:pt-15 xl:mt-0" {...interactionProps}>
+    <div className="relative mt-2 pt-18 text-left phone:pt-14 xl:mt-0" {...interactionProps}>
       <Mascot
         state={state.phase}
         hop={hop}

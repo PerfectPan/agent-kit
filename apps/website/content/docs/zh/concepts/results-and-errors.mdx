@@ -1,26 +1,55 @@
 ---
 title: 结果与错误
-description: Result 返回值、流式读取错误、Effect 失败标签与抛出的 AgentKitError。
+description: 区分可预期的业务失败（Result、流式错误、Effect 标签）与抛出的编程错误。
 ---
 
-## Result 返回值
+`agent-kit` 将可预期的运行时失败保留在返回值或错误通道中，只在遇到编程错误（如传入不支持的能力或非法参数）时抛出异常。
 
-可预期的读取与业务失败统一通过 `@rivus/agent-kit/catalog` 的 `Result` 与错误标签表示（编程错误则抛出 `AgentKitError`，可用 `isAgentKitError` 识别）：
+## 三种错误处理方式
 
-- `loadTranscript` 和 `summarizeSession` 返回 `Result`：`{ ok: true, value }` 或 `{ ok: false, error }`，由 `error._tag` 区分失败原因，包括 `SessionNotFound`、`ReadFailed`、`UnknownFormatGeneration`、`NoAdapterAccepted` 和 `CapabilityUnsupported`。
-- `detectAgents` 返回 `Installation[]`，单个 Agent 的探测异常记录在其 `problems` 数组中。
-- `listSessions` 遇到缺失的根目录（`RootMissing`）、不可读的根目录（`ReadFailed`，详见 [会话](/docs/connection/sessions)）或根下无法读取的文件/目录（`ReadFailed`）时，会在迭代流中产出 `{ ref, error }` 并继续遍历后续条目。`scanUsage` 同样产出 `{ agent, path, error }`。
-- 当传入的 `AbortSignal` 触发中止时，Promise 会以 `signal.reason` 拒绝。
-- `/acp` 使用相同的 `_tag` 风格表示 Effect 失败：`connectAgent` 可能失败于 `AgentUnavailable`、`HandshakeFailed`；打开会话可能失败于 `AuthRequired`、`AcpTimeout`、`AcpRequestFailed`、`ConnectionClosed`、`BindingNotFound`、`LoadUnsupported`、`SessionBindingStoreFailure`；执行回合可能失败于 `TurnInProgress`、`SessionClosed`、`CancelUnsettled`。
+```ts title="Result 返回值、流式错误项与抛出的 AgentKitError"
+import { isAgentKitError } from "@rivus/agent-kit/catalog";
+import { createNodePlatform } from "@rivus/agent-kit/node";
+import { isSessionHead, listSessions } from "@rivus/agent-kit/sessions";
+import { loadTranscript } from "@rivus/agent-kit/transcript";
 
-## 抛出的错误
+const platform = createNodePlatform();
 
-- 编程错误或非法参数会直接抛出异常。例如在 `listSessions({ agents })` 中传入没有会话适配器的 Agent，或在 `readHookEvent` 中传入没有 Hook 规则的 Agent，会抛出 `code: "capability-unsupported"` 的 `AgentKitError`（可用 `isAgentKitError` 捕获）。`summarizeSession` 在 `prompts` 上限不是有效整数范围时抛出 `code: "invalid-prompts"`；`readHookEvent` 绝不会因为输入载荷格式异常而抛出。
+try {
+  for await (const item of listSessions(platform, { agents: ["claude-code"] })) {
+    // 1. Streaming scan errors stay inline so other files keep scanning
+    if (!isSessionHead(item)) {
+      console.warn(item.ref.path, item.error._tag);
+      continue;
+    }
 
-## Effect 失败标签
+    // 2. Single-item reads return a discriminated Result
+    const result = await loadTranscript(platform, item.ref);
+    if (!result.ok) {
+      console.warn(item.ref.path, result.error._tag);
+      continue;
+    }
+  }
+} catch (error) {
+  // 3. Invalid arguments or unsupported capabilities throw AgentKitError
+  if (isAgentKitError(error)) {
+    console.error(error.code, error.message);
+  }
+}
+```
 
-租约（`/lease`）的所有失败均以带 `_tag` 的类型表示：`LeaseHeld`、`LeaseLost`、`LeaseConfigInvalid`、`LeaseRepositoryFailure` 以及仓储层的 `RevisionConflict`。工具库本身不执行 Effect，请由应用在顶层入口统一运行。
+## 错误通道速查表
 
-调度队列（`/lanes`）的失败标签包括：`LaneQueueFull`、`LanesClosed` 和 `LanesConfigInvalid`。
+| 入口 / 函数                            | 失败表达方式                              | 常见 `_tag` / `code`                                                                                                         |
+| :------------------------------------- | :---------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------- |
+| `loadTranscript`、`summarizeSession`   | `Result<T, E>`（`{ ok: false, error }`）  | `SessionNotFound`、`ReadFailed`、`UnknownFormatGeneration`、`NoAdapterAccepted`、`CapabilityUnsupported`                     |
+| `listSessions`、`scanUsage`            | 异步流中的内联错误项                      | `RootMissing`、`ReadFailed`、`SqliteUnavailable`                                                                             |
+| `detectAgents`                         | `Installation.problems[]`                 | 单个探测步骤的非致命诊断                                                                                                     |
+| `/acp`、`/harness`、`/lease`、`/lanes` | 带 `_tag` 的 Effect 失败通道              | `AgentUnavailable`、`HandshakeFailed`、`PlanStale`、`PlanConflict`、`LeaseHeld`、`LeaseLost`、`LaneQueueFull`、`LanesClosed` |
+| 编程错误与非法参数                     | 抛出 `AgentKitError`（`isAgentKitError`） | `capability-unsupported`、`invalid-prompts`、`unknown-plan`                                                                  |
 
-如果传入 `applyInstall` 的不是由 `planInstall` 生成的计划，会以 `code: "unknown-plan"` 的 `AgentKitError` 终止；遇到 `PlanStale` 或 `TargetChanged` 时需重新生成计划；遇到 `PlanConflict` 时，每个冲突项都会附带可用的解决策略：`"force"`、`"adopt"` 或 `"backup"`。
+## 取消与 Effect 约定
+
+- **AbortSignal**：当传入的 `signal` 触发中止时，Promise 会直接以 `signal.reason` 拒绝。
+- **Effect 运行**：所有 Effect 入口本身不执行 Effect，请由应用在顶层统一提供 Layer 并运行程序。
+- **Harness 计划**：传入非 `planInstall` 返回的计划会报 `unknown-plan`；遇到 `PlanStale` 或 `TargetChanged` 需重新规划；`PlanConflict` 会为每项冲突列出可用的解决策略（`"force"`、`"adopt"`、`"backup"`）。

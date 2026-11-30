@@ -149,7 +149,7 @@ html[lang="zh"] #nd-page :is(h2, h3, h4) {
 #nd-page > .prose :where(pre),
 #nd-page > .prose :where(figure.shiki),
 #nd-page > .prose :where(table) {
-  max-width: min(52rem, 100%);
+  max-width: 100%;
 }
 
 #nd-page > .prose :where(a):not(:where(.not-prose *, h1 *, h2 *, h3 *, h4 *)) {

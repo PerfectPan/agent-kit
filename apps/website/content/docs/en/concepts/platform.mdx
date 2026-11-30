@@ -1,28 +1,27 @@
 ---
 title: Platform
-description: The object that supplies files, processes and the environment.
+description: The Platform boundary that decouples files, processes, and environment from Node.js.
 ---
 
-## Platform object
+Every I/O operation in `agent-kit` and `agent-kit-collab` goes through a `Platform` object passed by the caller. Because core logic never imports `node:fs` or `node:child_process` directly, every entry except `/node`, `/node/effect`, and `/testing` bundles cleanly for browsers and edge runtimes.
 
-Files, processes and the environment come from a `Platform` object that the caller passes in, so the reading code also runs in a browser.
+## Node.js platform
 
-`@rivus/agent-kit/platform` exports `Platform` as a type only. It runs anywhere.
+In Node.js, create a default platform with `createNodePlatform()` from `@rivus/agent-kit/node`:
 
-## Node
-
-`@rivus/agent-kit/node` exports `createNodePlatform` and runs in Node. Guides that read sessions, usage or locks start from it:
-
-```ts title="createNodePlatform"
+```ts title="Create a Node platform"
 import { createNodePlatform } from "@rivus/agent-kit/node";
 
 const platform = createNodePlatform();
 ```
 
-## Browser and SQLite
+You can also override `home` or `env` (`createNodePlatform({ home, env })`) when inspecting another user profile or running isolated tests. For Effect-based entries, use `NodePlatformLive` from `@rivus/agent-kit/node/effect` (see [Effect entries](/docs/connection/effect)).
 
-`@rivus/agent-kit-collab` knows no particular Agent. It reaches files, processes, clocks and SQLite through the same `Platform`.
+## Custom platforms & SQLite
 
-`/node`, `/node/effect` and `/testing` do not bundle for browsers. Every other entry does. Effect wrappers of the platform are on [Effect entries](/docs/connection/effect).
+Import the `Platform` type from `@rivus/agent-kit/platform` to implement a browser, virtual, or remote platform.
 
-OpenCode's SQLite store needs `platform.sqlite`. Without it, a usage scan yields `SqliteUnavailable`. Process locks use `platform.sqlite` when it is present, and `platform.process.self` for the holder's identity. Details are on [Token usage](/docs/connection/token-usage) and [Process locks](/docs/coordination/process-locks).
+SQLite support (`platform.sqlite`) is optional:
+
+- **Token usage**: Agents backed by SQLite (such as opencode, ZCode, and DimCode) require `platform.sqlite`; when absent, `scanUsage` yields `SqliteUnavailable` (see [Token usage](/docs/connection/token-usage)).
+- **Process locks**: `acquireProcessLock` prefers `platform.sqlite` with `platform.process.self` and falls back to lock files when SQLite is unavailable (see [Process locks](/docs/coordination/process-locks)).

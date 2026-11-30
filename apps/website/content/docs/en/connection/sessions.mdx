@@ -1,15 +1,13 @@
 ---
-title: Sessions and transcripts
-description: listSessions reads file heads and tails, and loadTranscript reads one session.
+title: Sessions & transcripts
+description: List local Agent sessions quickly and load full ordered events or bounded summaries.
 ---
 
-`@rivus/agent-kit/sessions` exports `listSessions`, `sessionAdapterHome`, `isSessionHead` and `SessionAdapter`. It runs anywhere, with a platform.
+Use `@rivus/agent-kit/sessions` to enumerate local Agent sessions by reading only file heads and tails, and `@rivus/agent-kit/transcript` to load full ordered events or compute bounded summaries. Both entries take a caller-provided `Platform` and run in Node or browsers.
 
-`@rivus/agent-kit/transcript` exports `loadTranscript`, `summarizeSession`, `Transcript` and `TranscriptEvent`. It runs anywhere, with a platform.
+## Quick start
 
-## Quick example
-
-```ts title="List sessions and load one transcript"
+```ts title="List sessions and load a transcript"
 import { createNodePlatform } from "@rivus/agent-kit/node";
 import { isSessionHead, listSessions } from "@rivus/agent-kit/sessions";
 import { loadTranscript } from "@rivus/agent-kit/transcript";
@@ -32,42 +30,31 @@ for await (const item of listSessions(platform, { agents: ["claude-code", "codex
 }
 ```
 
-## Listing and reading
+## Bounded summaries & prompts
 
-`listSessions` reads only the head and tail of each file. It yields `{ ref, error }` for a missing root (`RootMissing`), a root that cannot be stat'ed, or can be neither listed nor entered (`ReadFailed`, naming the root itself) or an unreadable file or directory below it (`ReadFailed`) and goes on with the next one. A root that can be entered but not listed is reported as the root's own `ReadFailed` by an adapter that lists it to find its sessions; an adapter that reads a database at a known path below the root instead lists the sessions of such a root as usual. A root that can be listed but not entered is the other way round: an adapter that lists it reports one `ReadFailed` item for each entry it cannot enter, and an adapter that reads a database at a known path below it reports the root's own `ReadFailed`. Naming an Agent without a session adapter in `listSessions({ agents })` throws an `AgentKitError` with `code: "capability-unsupported"`.
+When you only need counts, user prompts, or per-request usage without holding every transcript event in memory, call `summarizeSession`:
 
-`loadTranscript` reads every file of one session and returns its ordered `events`, its subagent lanes (`agents`) and the records it skipped. It returns the complete session. There is no live file-following API, and a compaction marks the events it replaced with `shadowedBy` only after the whole session is read.
+```ts title="Summarize a session with user prompts and request usage"
+import { summarizeSession } from "@rivus/agent-kit/transcript";
 
-On Windows (a platform whose `os` is `win32`), the session refs `listSessions` lists use `/`, and a target path typed with `\` reads as the same session. The home `sessionAdapterHome` returns and the paths of usage records keep the spelling they always had.
+const summary = await summarizeSession(platform, ref, {
+  prompts: { limit: 5, maxChars: 200 },
+  requestUsage: true
+});
+if (summary.ok) {
+  console.log(summary.value.turns, summary.value.prompts, summary.value.requestUsage?.length);
+}
+```
 
-## Summaries and prompts
+- **`prompts: { limit, maxChars }`**: extracts up to `limit` user prompts from the main lane (trimmed, host injections excluded, each truncated to `maxChars`). Non-integer or out-of-range bounds throw `AgentKitError` (`code: "invalid-prompts"`).
+- **`requestUsage: true`**: returns per-request billing fields (`SessionRequestUsage`: `model`, `usage`, `granularity`, `modelCalls`, `usageByModel`, `pricingMultiplier`) so summary-only hosts can price long-context requests accurately via `/cost`.
 
-`summarizeSession` reads the Agent's bounded summarize pass where it has one and folds the loaded transcript otherwise, with the same numbers either way. The pass's memory grows with the session's requests, lanes and tool calls, not with the file's bytes.
+## Event model
 
-It takes `prompts: { limit, maxChars }` to return the main lane's user prompts in the same read.
+Each `TranscriptEvent` is discriminated by `kind` (for example, narrowing on `event.kind === "tool_call"` types `event.payload` as `TranscriptEventPayloads["tool_call"]`). Events link via `agentId`, `parentId`, `requestId`, `payload.callId`, and `shadowedBy` (for compacted turns). Token counts follow the [usage convention](/docs/concepts/usage-convention): missing counts remain `undefined`, never `0`.
 
-- A record's prompt text joins its own text blocks, not the text the host adds beside them, and an image block is the user's own.
-- Each block is trimmed, with a blank line between blocks.
-- A record whose blocks are all host-added text is injected and counts no turn.
-- One whose own text is only whitespace counts a turn without a prompt.
-- The first `limit` records in transcript order are returned, each capped at `maxChars`.
+## Errors & edge cases
 
-Caps that are not whole numbers in range throw an `AgentKitError` with `code: "invalid-prompts"`.
-
-With `requestUsage: true` it also returns `requestUsage`: each request's billed fields (`SessionRequestUsage`: `model`, `usage`, `granularity`, `modelCalls`, `usageByModel` and `pricingMultiplier`), in transcript order and equal to those of the loaded transcript's `request` events. A host prices a session it only summarized from them request by request, so a long-context request is charged at its own tier, as when the host prices the loaded transcript. Without the option they stay out.
-
-## Events
-
-An event's `kind` types its `payload`. After `event.kind === "tool_call"`, `event.payload` is a `TranscriptEventPayloads["tool_call"]`, and a field an Agent adds beyond its kind's payload type reads as `unknown`.
-
-Events reference each other through `agentId`, `parentId`, `requestId`, `payload.callId` and `shadowedBy`.
-
-Token counts on those events follow the [usage convention](/docs/concepts/usage-convention): absent, not 0, when the log does not record a count.
-
-`sessionAdapterHome` resolves a session or usage service's home. Direct usage decoding calls it as `sessionAdapterHome(usage, { home, env })`. See [Token usage](/docs/connection/token-usage).
-
-## Errors and cancellation
-
-`loadTranscript` and `summarizeSession` resolve to a `Result`: `{ ok: true, value }` or `{ ok: false, error }`, where `error._tag` names the failure. They fail with `SessionNotFound`, `ReadFailed`, `UnknownFormatGeneration`, `NoAdapterAccepted` or `CapabilityUnsupported`.
-
-When the `signal` option aborts, the call rejects with `signal.reason`.
+- **Streaming list errors**: `listSessions` yields `{ ref, error }` (`RootMissing` or `ReadFailed`) and continues iterating rather than aborting the whole scan. Passing an Agent without a session adapter throws `AgentKitError` (`code: "capability-unsupported"`).
+- **Result errors**: `loadTranscript` and `summarizeSession` return `Result` with `_tag` in `SessionNotFound | ReadFailed | UnknownFormatGeneration | NoAdapterAccepted | CapabilityUnsupported`.
+- **Cancellation & paths**: aborting `signal` rejects with `signal.reason`. On Windows, session ref paths are normalized to `/`, and `sessionAdapterHome(service, { home, env })` resolves the Agent's home directory for both session and usage services (see [Token usage](/docs/connection/token-usage)).

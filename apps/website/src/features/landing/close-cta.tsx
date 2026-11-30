@@ -9,7 +9,7 @@ export function CloseCta({ lang }: { readonly lang: Lang }) {
   const api = guide("api");
   return (
     <section
-      className="reveal mt-16 flex flex-wrap items-center justify-between gap-6 rounded-container bg-card p-7 shadow-card phone:px-5 phone:py-6"
+      className="reveal mt-12 flex flex-wrap items-center justify-between gap-6 rounded-container bg-card p-7 shadow-card phone:px-5 phone:py-6"
       aria-labelledby={`close-cta-heading-${lang}`}
     >
       <div className="max-w-[46ch]">

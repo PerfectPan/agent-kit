@@ -24,7 +24,7 @@ export function LandingHero({ lang }: { readonly lang: Lang }) {
   const { copied, copy } = useClipboard(INSTALL_KIT);
   const start = guide("installation");
   return (
-    <section className="grid gap-7 pt-12 text-left phone:pt-8 xl:grid-cols-[minmax(20rem,28rem)_minmax(0,1fr)] xl:items-center xl:gap-x-14 xl:pt-18">
+    <section className="grid gap-7 pt-8 text-left phone:pt-6 xl:grid-cols-[minmax(20rem,29rem)_minmax(0,1fr)] xl:items-center xl:gap-x-12 xl:pt-10">
       <div>
         <h1 className={cn("mb-4 text-balance motion-safe:animate-enter", HEADLINE[lang])}>{text(lang, "heroTitle")}</h1>
         <p className={cn("mb-6 text-ink-2 [--enter-delay:70ms] motion-safe:animate-enter", LEAD[lang])}>

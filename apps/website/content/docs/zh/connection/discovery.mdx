@@ -1,61 +1,55 @@
 ---
 title: Agent 检测
-description: detectAgents 报告 runnable、found、missing 或 unknown，并附证据与登录状态。
+description: 检测本机安装了哪些 Agent、是否可执行以及当前登录状态。
 ---
 
-## 状态与探测
+使用 `@rivus/agent-kit/discovery` 检查本机已安装的 [内置 Agent](/docs/agents)、版本号和登录状态。该入口兼容 Node 与浏览器环境，只需传入 `Platform`。
 
-通过 `@rivus/agent-kit/discovery` 中的 `detectAgents(platform)`，可以检测 [支持的 Agent](/docs/agents) 表中各内置 Agent 的安装状态（`runnable`、`found`、`missing` 或 `unknown`），并一并获取检测证据、版本号以及登录状态。该入口兼容 Node 与浏览器环境，只需传入 `Platform`。
+## 快速上手
 
-默认情况下，登录状态仅通过本地凭据文件和环境变量判断，不执行任何外部命令，也不会返回密钥原文。传入 `authProbe: "commands"` 后才会额外调用 Agent 自身的状态命令，每条检测配方都会标明这些命令可能带来的副作用。
+```ts title="检测本机已安装的 Agent"
+import { detectAgents } from "@rivus/agent-kit/discovery";
+import { createNodePlatform } from "@rivus/agent-kit/node";
 
-版本探测默认开启，执行成功后该 Agent 状态记为 `runnable`；设置 `versionProbe: false` 可跳过命令执行。只有通过版本探测，状态才会判定为 `runnable`。
+const platform = createNodePlatform();
+const installations = await detectAgents(platform);
 
-所有探测命令均不经过 shell 且设有超时限制；执行失败的诊断信息会记录在对应 `Installation` 对象的 `problems` 数组中。
+for (const item of installations) {
+  if (item.status === "missing") continue;
+  console.log(item.agent, item.status, item.version ?? "unknown version", item.auth?.status ?? "unknown auth");
+}
+```
 
-`builtinProviders` 中的每个 Agent 都带有 `identity` 信息，除 Cursor 外均定义了默认主目录规则。
+## 状态说明
 
-## 什么算作 found
+`detectAgents` 返回 `Installation[]`，每项包含以下四种状态之一，并附带判定依据（`evidence`）与探测过程中的非致命诊断（`problems`）：
 
-当 `PATH` 中存在可执行命令、找到桌面应用路径，或检测到 Agent 自身的状态目录/文件时，`detectAgents` 将其状态报告为 `found`。
+| 状态       | 含义                                                                |
+| :--------- | :------------------------------------------------------------------ |
+| `runnable` | 找到可执行文件且版本探测成功。                                      |
+| `found`    | 找到可执行文件、桌面应用或 Agent 自身的状态目录，但未通过版本探测。 |
+| `missing`  | 未检测到可执行文件、应用路径或 Agent 自身状态。                     |
+| `unknown`  | 探测受阻，无法判定安装状态。                                        |
 
-配置证据归类为 `config`，仅采信会话存储、应用状态或凭据文件，而不是任意配置文件（空存储目录也算有效证据）。即使 CLI 命令已被卸载，残留的状态数据仍可将状态判定为 `found`。
+## 常用选项
 
-外部安装器可能会仅创建 Agent 主目录并写入 Hook、配置、MCP 服务器、Skill、插件或扩展，但本机其实并未安装该 Agent，因此这些路径**不会**作为 `found` 的证据。内置的 `mcpConfigPaths` 默认为空；`~/.claude.json` 也可能仅包含 MCP 配置，因此在已有其他安装证据时可用于判断登录状态，但单独存在时不算安装证据。认证环境变量同样不能单独证明 Agent 已安装。
+- **版本探测（默认开启）**：以超时保护、不经过 shell 的方式执行版本命令。传入 `{ versionProbe: false }` 可跳过命令执行（此时最高状态为 `found`）。
+- **登录探测（默认仅读文件与环境变量）**：只检查凭据文件与环境变量，不执行外部命令、不返回密钥原文。传入 `{ authProbe: "commands" }` 可额外调用各 Agent 自带的状态检查命令。
+- **自定义检测配方**：从 `builtinProviders` 取出内置配方并通过 `providers` 覆盖（见 [Provider](/docs/concepts/providers)），自定义配方可用 `/testing` 的 `probeRecipeConformance` 校验。
 
-简言之，配置证据必须来自 Agent 自身的会话存储、应用状态或凭据文件；仅有主目录、Hook、MCP 配置、插件或 Skill 的机器仍会报告为 `missing`。
+## 什么算作 `found`
 
-下表列出了所有内置的配置证据路径。Agent 主目录统一遵循 catalog 规则，设置环境变量覆盖后只探测覆盖后的目录，不会同时探测默认目录。仓库中的会话与用量 fixture 仅用于校验目录布局，不会读取本机真实数据；凭据路径复用已有的登录探测规则，只返回不含敏感信息的认证状态。
+为避免仅写入了 Hook、Skill 或共享配置就被误判为已安装，`detectAgents` 只采信**Agent 自身的状态路径**（会话存储、应用数据库或凭据文件）作为 `config` 证据；只存在主目录、Hook、MCP 配置、插件或 Skill 时仍报告 `missing`。
 
-| Agent            | 相对其数据主目录的证据                                                                                       | 主目录与覆盖                                                                                                                               | 来源与理由                                                                                                                                                                                                                                                                                                                                            |
-| ---------------- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Claude Code      | `projects/`、`.credentials.json`                                                                             | `~/.claude`；`CLAUDE_CONFIG_DIR` 替换它                                                                                                    | [会话布局](https://github.com/PerfectPan/agent-kit/blob/main/packages/providers/claude-code/src/layout.ts) 存放项目对话记录；[凭据探测](https://github.com/PerfectPan/agent-kit/blob/main/packages/providers/claude-code/src/discovery.ts) 识别 CLI 登录文件。                                                                                        |
-| Codex            | `sessions/`、`archived_sessions/`、`auth.json`                                                               | `~/.codex`；`CODEX_HOME` 替换它                                                                                                            | [会话布局](https://github.com/PerfectPan/agent-kit/blob/main/packages/providers/codex/src/layout.ts) 读取进行中与已归档的会话日志；[凭据探测](https://github.com/PerfectPan/agent-kit/blob/main/packages/providers/codex/src/discovery.ts) 读取本地登录状态。                                                                                         |
-| Gemini CLI       | `tmp/`、`oauth_creds.json`                                                                                   | `~/.gemini`；`GEMINI_CLI_HOME` 替换父目录，得到 `$GEMINI_CLI_HOME/.gemini`                                                                 | [会话布局](https://github.com/PerfectPan/agent-kit/blob/main/packages/providers/gemini-cli/src/layout.ts) 读取 `tmp` 下的对话；[凭据探测](https://github.com/PerfectPan/agent-kit/blob/main/packages/providers/gemini-cli/src/discovery.ts) 检查 OAuth 凭据存储。                                                                                     |
-| Grok             | `sessions/`、`auth.json`                                                                                     | `~/.grok`；`GROK_HOME` 替换它                                                                                                              | [会话布局](https://github.com/PerfectPan/agent-kit/blob/main/packages/providers/grok/src/layout.ts) 读取会话更新和元数据；[凭据探测](https://github.com/PerfectPan/agent-kit/blob/main/packages/providers/grok/src/discovery.ts) 读取带作用域的凭据。                                                                                                 |
-| opencode         | `opencode.db`、`storage/message/`、`auth.json`                                                               | `~/.local/share/opencode`；设置了 `$XDG_DATA_HOME/opencode` 时使用该路径                                                                   | [用量解码器](https://github.com/PerfectPan/agent-kit/blob/main/packages/providers/opencode/src/usage.ts) 读取 SQLite 及旧版消息存储；[凭据探测](https://github.com/PerfectPan/agent-kit/blob/main/packages/providers/opencode/src/discovery.ts) 读取 Provider 登录状态。注意这是数据目录，而非插件或配置目录。                                        |
-| Pi               | `sessions/`                                                                                                  | `~/.pi/agent`；`PI_CODING_AGENT_DIR` 替换它，并展开开头的 `~`                                                                              | [会话布局](https://github.com/PerfectPan/agent-kit/blob/main/packages/providers/pi/src/layout.ts) 读取会话 JSONL。                                                                                                                                                                                                                                    |
-| DeepSeek Harness | `sessions/`、`.credentials.yaml`                                                                             | `~/.dsh`；`DSH_HOME` 替换它，并展开开头的 `~`                                                                                              | [会话布局](https://github.com/PerfectPan/agent-kit/blob/main/packages/providers/dsh/src/layout.ts) 读取会话日志；[凭据探测](https://github.com/PerfectPan/agent-kit/blob/main/packages/providers/dsh/src/discovery.ts) 仅检查凭据 YAML 文件是否存在，不读取内容。                                                                                     |
-| Cursor           | 各平台桌面目录下的 `User/globalStorage/`；`~/.config/cursor/auth.json`、`~/AppData/Roaming/Cursor/auth.json` | 桌面目录：`~/Library/Application Support/Cursor`、`~/.config/Cursor`、`~/AppData/Roaming/Cursor`；固定 CLI 凭据路径；无 catalog 主目录规则 | [Cursor 社区讨论](https://forum.cursor.com/t/custom-modes-where-are-they-saved/124271) 说明了 `globalStorage` 中的桌面状态库；[凭据探测](https://github.com/PerfectPan/agent-kit/blob/main/packages/providers/cursor/src/discovery.ts) 识别 Linux 与 Windows 的 CLI 登录存储（macOS 存于钥匙串）。`CURSOR_CONFIG_DIR` 与 `XDG_CONFIG_HOME` 暂不支持。 |
+| Agent            | Agent 自身状态证据（相对数据主目录）           | 主目录与环境变量覆盖                                   |
+| :--------------- | :--------------------------------------------- | :----------------------------------------------------- |
+| Claude Code      | `projects/`、`.credentials.json`               | `~/.claude`（`CLAUDE_CONFIG_DIR`）                     |
+| Codex            | `sessions/`、`archived_sessions/`、`auth.json` | `~/.codex`（`CODEX_HOME`）                             |
+| Gemini CLI       | `tmp/`、`oauth_creds.json`                     | `~/.gemini`（`GEMINI_CLI_HOME` 替换父级主目录）        |
+| Grok             | `sessions/`、`auth.json`                       | `~/.grok`（`GROK_HOME`）                               |
+| opencode         | `opencode.db`、`storage/message/`、`auth.json` | `~/.local/share/opencode`（`$XDG_DATA_HOME/opencode`） |
+| Pi               | `sessions/`                                    | `~/.pi/agent`（`PI_CODING_AGENT_DIR`，展开 `~`）       |
+| DeepSeek Harness | `sessions/`、`.credentials.yaml`               | `~/.dsh`（`DSH_HOME`，展开 `~`）                       |
+| Cursor           | 桌面端 `User/globalStorage/`、CLI `auth.json`  | 各系统桌面数据目录（无 catalog 主目录规则）            |
 
-Pi 目前仅通过会话目录作为安装证据，暂未提供登录状态探测（也没有公开文档说明其凭据文件位置）。
-
-主目录覆盖由 [Provider 主目录规则](https://github.com/PerfectPan/agent-kit/blob/main/packages/agent-kit/src/providers/identity.ts) 和 [`homeFromRule`](https://github.com/PerfectPan/agent-kit/blob/main/packages/catalog/src/domain/coding-agent/services/home-from-rule.ts) 负责解析。[用量来源测试](https://github.com/PerfectPan/agent-kit/blob/main/packages/testing/test/usage-sources.test.ts) 使用各 Provider 的 fixture 覆盖了默认布局与覆盖场景（[Claude Code](https://github.com/PerfectPan/agent-kit/blob/main/packages/providers/claude-code/test/fixtures/usage)、[Codex](https://github.com/PerfectPan/agent-kit/blob/main/packages/providers/codex/test/fixtures/usage)、[Gemini CLI](https://github.com/PerfectPan/agent-kit/blob/main/packages/providers/gemini-cli/test/fixtures/usage)、[Grok](https://github.com/PerfectPan/agent-kit/blob/main/packages/providers/grok/test/fixtures/usage)、[opencode](https://github.com/PerfectPan/agent-kit/blob/main/packages/providers/opencode/test/fixtures/usage)、[Pi](https://github.com/PerfectPan/agent-kit/blob/main/packages/providers/pi/test/fixtures/usage)）。[证据回归测试](https://github.com/PerfectPan/agent-kit/blob/main/packages/testing/test/discovery-evidence.test.ts) 则会独立验证每条路径，并确保在内存目录上执行 `planInstall` / `applyInstall` 不会误触发 `found`。
-
-## 不算证据的路径
-
-Harness 写入的产物与共享配置文件不计入安装证据：
-
-| Agent       | 排除在证据之外的路径                                                                           | 来源                                                                                                    |
-| ----------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| Claude Code | `skills/`、`settings.json`                                                                     | [策略](https://github.com/PerfectPan/agent-kit/blob/main/packages/providers/claude-code/src/install.ts) |
-| Codex       | `plugins/`、`config.toml`、`hooks.json`、共享 skill                                            | [策略](https://github.com/PerfectPan/agent-kit/blob/main/packages/providers/codex/src/install.ts)       |
-| Gemini CLI  | `extensions/`、`settings.json`                                                                 | [策略](https://github.com/PerfectPan/agent-kit/blob/main/packages/providers/gemini-cli/src/install.ts)  |
-| Grok        | `hooks/`                                                                                       | [策略](https://github.com/PerfectPan/agent-kit/blob/main/packages/providers/grok/src/install.ts)        |
-| opencode    | `$XDG_CONFIG_HOME/opencode/plugins/`（默认 `~/.config/opencode/plugins/`）、`opencode.json(c)` | [策略](https://github.com/PerfectPan/agent-kit/blob/main/packages/providers/opencode/src/install.ts)    |
-| Pi          | `extensions/`、`settings.json`                                                                 | [策略](https://github.com/PerfectPan/agent-kit/blob/main/packages/providers/pi/src/install.ts)          |
-| Cursor      | `~/.cursor/`、`~/.cursor/plugins/local/`、三平台桌面目录下的 `User/mcp.json`                   | [策略](https://github.com/PerfectPan/agent-kit/blob/main/packages/providers/cursor/src/install.ts)      |
-
-上述规则会影响所有使用内置配方的 `detectAgents` 调用方（例如 `agent-presence` 及各类安装检测界面）：当机器上既无 CLI 命令、无已识别应用、也无 Agent 自身状态时，会准确报告为 `missing`（即使存在 `~/.claude.json`、Hook 或 MCP 配置也是如此）。未安装 CLI 但存在 Cursor 桌面状态时仍会报告为 `found`。命令检测、应用路径检测、自定义配方以及返回接口保持不变。
-
-如需定制内置检测配方，可取出对应 Provider 的 `discovery` 服务并通过 `providers` 参数覆盖，见 [Provider](/docs/concepts/providers)；自定义配方可用 `/testing` 中的 `probeRecipeConformance` 校验。
+由 Harness 安装写入的路径（如 `skills/`、`hooks/`、`plugins/`、`extensions/`、`settings.json`、`config.toml`、`User/mcp.json`）均排除在安装证据之外。
