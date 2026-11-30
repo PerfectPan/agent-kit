@@ -146,6 +146,30 @@ const legacyUninstallPlan = (platform: Platform, legacyMarkers: readonly string[
   );
 
 describe("Kimi hook entries read back from the ledger", () => {
+  it.each([
+    ["missing", undefined],
+    ["hook-free", '# Kimi Code settings\nmodel = "kimi-k2" # keep me\n']
+  ])("install, verify and uninstall from a %s config", async (_name, initialConfig) => {
+    const platform = machine();
+    await platform.fs.mkdir(HOME);
+    if (initialConfig !== undefined) {
+      await platform.fs.writeAtomic(KIMI_CONFIG, initialConfig);
+    }
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        yield* applyInstall(yield* planInstall(BUNDLE, { agents: ["kimi"], providers: PROVIDERS }));
+      }).pipe(Effect.provide(harnessLayer(platform)))
+    );
+
+    const installedConfig = await text(platform, KIMI_CONFIG);
+    expect(installedConfig).toContain("[[hooks]]");
+    expect(installedConfig).toContain('event = "SessionStart"');
+    expect(installedConfig).toContain('event = "Stop"');
+    expect(await statuses(platform)).toEqual(["in-sync", "in-sync"]);
+    expect(await uninstallAll(platform)).toEqual({ kept: [], entries: [] });
+    expect(await text(platform, KIMI_CONFIG)).toBe(initialConfig);
+  });
+
   it("are found by verify and uninstall once the ledger is loaded again, and gone afterwards", async () => {
     const platform = await installed();
     expect(await text(platform, KIMI_CONFIG)).toContain('event = "SessionStart"');

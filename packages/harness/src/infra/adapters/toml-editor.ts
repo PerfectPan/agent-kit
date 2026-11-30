@@ -1,5 +1,5 @@
 import { err, ok, type Result } from "@rivus/agent-kit-catalog/public";
-import { parse, patch, TomlDocument } from "@decimalturn/toml-patch";
+import { parse, patch, stringify, TomlDocument } from "@decimalturn/toml-patch";
 
 import type { DocumentInvalid, UnexpectedShape } from "../../application/ports.js";
 import type { EntryEdit, EntryPath } from "../services/config-entries.js";
@@ -202,11 +202,13 @@ function removalRanges(text: string, cst: readonly TomlNode[], path: EntryPath):
  * removing a table `patch` appended restores the text as it was.
  */
 function deleteRanges(text: string, ranges: readonly Range[]): string {
+  const newline = text.includes("\r\n") ? "\r\n" : "\n";
   let next = text;
   for (const [start, end] of ranges.toSorted((a, b) => b[0] - a[0])) {
-    const blankBefore = start >= 2 && next.slice(start - 2, start) === "\n\n";
-    const blankAfter = start === 0 && next[end] === "\n";
-    next = next.slice(0, blankBefore ? start - 1 : start) + next.slice(blankAfter ? end + 1 : end);
+    const blankBefore = next.slice(0, start).endsWith(newline.repeat(2));
+    const blankAfter = start === 0 && next.startsWith(newline, end);
+    next =
+      next.slice(0, blankBefore ? start - newline.length : start) + next.slice(blankAfter ? end + newline.length : end);
   }
   return next;
 }
@@ -225,7 +227,7 @@ function canonical(value: Document | undefined): string {
 
 /**
  * Applies entry edits to a TOML document, keeping comments, whitespace and the layout of untouched tables. An
- * addition goes through `@decimalturn/toml-patch`'s `patch`, which writes new values inline or appends array tables;
+ * addition goes through `@decimalturn/toml-patch`'s `patch`, except for a new root array table, serialized on its own;
  * a removal deletes exact text ranges (see `removalRanges`). The result is parsed again and must hold exactly the data
  * the edits describe, so a layout the editor cannot handle is refused with `UnexpectedShape` instead of written
  * damaged.
@@ -239,9 +241,27 @@ export function editToml(
   let current = text ?? "";
   let expected: Document | undefined = data ?? {};
   for (const edit of edits) {
+    const previous = expected;
     expected = applyEdit(expected, edit.path, edit);
     if (edit.value !== undefined) {
-      current = patch(current, expected);
+      const [root] = edit.path;
+      const added = typeof root === "string" && isDocumentRecord(expected) ? expected[root] : undefined;
+      if (
+        typeof root === "string" &&
+        isDocumentRecord(previous) &&
+        !Object.hasOwn(previous, root) &&
+        Array.isArray(added) &&
+        added.length > 0 &&
+        added.every(isDocumentRecord)
+      ) {
+        // Why: toml-patch cannot create a missing root array table. Serializing just that new key avoids its
+        // missing-node lookup and leaves every byte of the existing document untouched.
+        const newLine = current.includes("\r\n") ? "\r\n" : "\n";
+        const separator = current === "" ? "" : current.endsWith("\n") ? newLine : newLine.repeat(2);
+        current += separator + stringify({ [root]: added }, { newLine, trailingNewline: 1 });
+      } else {
+        current = patch(current, expected);
+      }
       continue;
     }
     // Chevrotain types its cst as the parser's own node union, but the document was built without a parser class, so
