@@ -1,20 +1,20 @@
 ---
 title: 用量约定
-description: Token 计数遵循 OTel GenAI 与 AI SDK，缺失的计数不是 0。
+description: Token 统计遵循 OTel GenAI 与 AI SDK 规范，缺失值不补 0。
 ---
 
-## 计数
+## 计数规则
 
-用量遵循 OTel GenAI 与 AI SDK。
+Token 统计口径与 OpenTelemetry GenAI 及 Vercel AI SDK 保持一致：
 
-- `inputTokens` 包含缓存读取和缓存写入。
-- `outputTokens` 包含推理。
-- 日志里没有的计数是缺失，不是 0。
+- `inputTokens` 包含缓存读取（cache read）和缓存写入（cache write）。
+- `outputTokens` 包含推理（reasoning）Token。
+- 原始日志中未记录的字段保持缺失（`undefined`），不补 `0`。
 
-## 缺席与费用
+## 缺失值与费用
 
-费用合计用同一条规则。没有价格的模型没有费用，结果是 `undefined`，不是 0。一组记录里如果没有任何一项被标价，汇总的 `costUsd` 也缺失。见 [费用](/docs/connection/cost)。
+费用汇总遵循同样的原则：未配置价格的模型不会算作 `0`，其费用为 `undefined`。如果一组记录中没有任何一项命中价格表，汇总结果的 `costUsd` 也保持缺失。详见 [费用](/docs/connection/cost)。
 
 ## 增量扫描
 
-带状态的 `scanUsage` 只产出上次之后新写入的内容。调用方要把自己的合计和这份状态放在一起，同一个 `since` 窗口只用一份状态，并且一次只跑一次扫描。从同一份状态并发跑两次，两次都会产出新记录。扫描本身见 [Token 用量](/docs/connection/token-usage)。
+传入 `state` 的 `scanUsage` 只会产出上次扫描之后新写入的记录。调用方应将累计汇总结果与对应的 `state` 成对保存：同一个 `since` 时间窗口只维护一份 `state`，且同一时间不要并发运行两次扫描（否则两次都会重复产出新增记录）。详细用法见 [Token 用量](/docs/connection/token-usage)。

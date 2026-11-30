@@ -1,26 +1,55 @@
 ---
-title: Results and errors
-description: Result values, yielded read errors, Effect tags, and thrown AgentKitError.
+title: Results & errors
+description: How agent-kit separates expected failures (Result, streaming items, Effect tags) from thrown programming errors.
 ---
 
-## Result values
+`agent-kit` keeps expected runtime failures in return values and reserves `throw` for programmer mistakes (such as unsupported capabilities or invalid options).
 
-`@rivus/agent-kit/catalog` exports `isBuiltinCodingAgentId`, `Result`, `ok`, `err`, `AgentKitError` and `isAgentKitError`. It runs anywhere. `/catalog` retains `AgentKitError` and `isAgentKitError` so callers can recognize errors from shell functions.
+## Handling each error channel
 
-- `loadTranscript` and `summarizeSession` resolve to a `Result`: `{ ok: true, value }` or `{ ok: false, error }`, where `error._tag` names the failure. `loadTranscript` and `summarizeSession` fail with `SessionNotFound`, `ReadFailed`, `UnknownFormatGeneration`, `NoAdapterAccepted` or `CapabilityUnsupported`.
-- `detectAgents` resolves to `Installation[]`. A failed probe is recorded in that Agent's `problems`.
-- `listSessions` yields `{ ref, error }` for a missing root (`RootMissing`), an unreadable root (`ReadFailed`; [Sessions](/docs/connection/sessions) says when it names the root itself) or an unreadable file or directory below it (`ReadFailed`) and goes on with the next one. `scanUsage` yields `{ agent, path, error }` items the same way.
-- When the `signal` option aborts, the call rejects with `signal.reason`.
-- `/acp` fails Effects with the same kind of `_tag` errors: `AgentUnavailable` and `HandshakeFailed` from `connectAgent`; `AuthRequired`, `AcpTimeout`, `AcpRequestFailed`, `ConnectionClosed`, `BindingNotFound`, `LoadUnsupported` and `SessionBindingStoreFailure` from opening sessions; `TurnInProgress`, `SessionClosed` and `CancelUnsettled` from turns.
+```ts title="Result values, streaming errors, and thrown AgentKitError"
+import { isAgentKitError } from "@rivus/agent-kit/catalog";
+import { createNodePlatform } from "@rivus/agent-kit/node";
+import { isSessionHead, listSessions } from "@rivus/agent-kit/sessions";
+import { loadTranscript } from "@rivus/agent-kit/transcript";
 
-## Thrown errors
+const platform = createNodePlatform();
 
-- Programming errors and defects throw. Naming an Agent without a session adapter in `listSessions({ agents })`, or without a hook dialect in `readHookEvent`, throws an `AgentKitError` with `code: "capability-unsupported"`. Test for it with `isAgentKitError`. `summarizeSession` throws the same way, with `code: "invalid-prompts"`, for `prompts` caps that are not whole numbers in range. `readHookEvent` never throws because of a payload.
+try {
+  for await (const item of listSessions(platform, { agents: ["claude-code"] })) {
+    // 1. Streaming scan errors stay inline so other files keep scanning
+    if (!isSessionHead(item)) {
+      console.warn(item.ref.path, item.error._tag);
+      continue;
+    }
 
-## Effect tags
+    // 2. Single-item reads return a discriminated Result
+    const result = await loadTranscript(platform, item.ref);
+    if (!result.ok) {
+      console.warn(item.ref.path, result.error._tag);
+      continue;
+    }
+  }
+} catch (error) {
+  // 3. Invalid arguments or unsupported capabilities throw AgentKitError
+  if (isAgentKitError(error)) {
+    console.error(error.code, error.message);
+  }
+}
+```
 
-Lease failures are typed values with a `_tag`: `LeaseHeld`, `LeaseLost`, `LeaseConfigInvalid`, `LeaseRepositoryFailure` and the repository's `RevisionConflict`. The kit runs no Effect itself. Run the program at your application's assembly root.
+## Error channels at a glance
 
-Lane failures are typed values with a `_tag`: `LaneQueueFull`, `LanesClosed` and `LanesConfigInvalid`.
+| Surface                                | Failure representation                     | Common `_tag` / `code` values                                                                                                |
+| :------------------------------------- | :----------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------- |
+| `loadTranscript`, `summarizeSession`   | `Result<T, E>` (`{ ok: false, error }`)    | `SessionNotFound`, `ReadFailed`, `UnknownFormatGeneration`, `NoAdapterAccepted`, `CapabilityUnsupported`                     |
+| `listSessions`, `scanUsage`            | Inline error items in async iterable       | `RootMissing`, `ReadFailed`, `SqliteUnavailable`                                                                             |
+| `detectAgents`                         | `Installation.problems[]`                  | Non-fatal per-probe diagnostics                                                                                              |
+| `/acp`, `/harness`, `/lease`, `/lanes` | Typed Effect error channel (`_tag`)        | `AgentUnavailable`, `HandshakeFailed`, `PlanStale`, `PlanConflict`, `LeaseHeld`, `LeaseLost`, `LaneQueueFull`, `LanesClosed` |
+| Programmer mistakes                    | Thrown `AgentKitError` (`isAgentKitError`) | `capability-unsupported`, `invalid-prompts`, `unknown-plan`                                                                  |
 
-`applyInstall` dies with an `AgentKitError` whose `code` is `"unknown-plan"` when the plan was not returned by `planInstall`. Re-plan after `PlanStale` or `TargetChanged`. A `PlanConflict` names, per conflict, the choices that resolve it (`"force"`, `"adopt"`, `"backup"`).
+## Cancellation & Effect notes
+
+- **AbortSignal**: aborting a `signal` rejects the promise with `signal.reason`.
+- **Effect runtime**: Effect entries never run Effects internally — provide the required layers and run the program at your application's entry point.
+- **Harness plans**: `applyInstall` rejects forged or stale plans with `unknown-plan`, `PlanStale`, or `TargetChanged`; `PlanConflict` lists the available resolution strategies (`"force"`, `"adopt"`, `"backup"`).

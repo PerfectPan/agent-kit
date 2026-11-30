@@ -61,7 +61,7 @@ export function OutputFields({
         >
           {fields.map((field) => (
             <div
-              key={`${flashNonce}-${field.key}`}
+              key={field.flash ? `${flashNonce}-${field.key}` : field.key}
               className={cn(
                 "grid grid-cols-[11rem_minmax(0,1fr)] gap-3 narrow:grid-cols-[8rem_minmax(0,1fr)]",
                 field.flash && "motion-safe:animate-line-in"
@@ -71,7 +71,7 @@ export function OutputFields({
               <dd
                 className={cn(
                   "tabular-nums",
-                  field.swap ? [SWAP_HIGHLIGHT, "justify-self-start px-1"] : "text-code-dim",
+                  field.swap ? [SWAP_HIGHLIGHT, "justify-self-start px-1"] : "text-code-ink/80",
                   field.swap && field.flash && "motion-safe:animate-swap-in"
                 )}
               >

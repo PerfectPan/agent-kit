@@ -1,34 +1,48 @@
 ---
 title: Provider
-description: 内置 provider、自行添加，以及服务如何合并。
+description: 内置 Provider、按服务覆盖定制，以及接入自定义 Agent。
 ---
 
-## 内置描述符
+`agent-kit` 中的每个 Agent 都由 `@rivus/agent-kit/providers` 定义的 `Provider` 描述。`builtinProviders` 按各 Agent 的实际能力挂载 `identity`、`discovery`、`hooks`、`install`、`sessions`、`usage` 和 `acp` 服务；完整能力矩阵见 [支持的 Agent](/docs/agents)。
 
-`@rivus/agent-kit/providers` 导出 `Provider` 和 `builtinProviders`。任何环境都可以用。
+## 接入自定义 Agent 或覆盖单个服务
 
-`builtinProviders` 在对应能力存在时，暴露每个 Agent 的 `identity`、`discovery`、`install`、`sessions`、`usage` 和 `acp`。先按 `id` 取描述符，使用前再检查可选服务是否存在。普通入口共用这些服务对象。
+所有按 Agent 路由的函数（`detectAgents`、`listSessions`、`loadTranscript`、`scanUsage` 等）都支持传入 `providers` 参数。自定义描述符按 `id` 和服务字段精确合并，既可以接入全新 Agent，也可以只替换某个内置 Agent 的单项服务：
 
-## Hook 方言与 catalog
+```ts title="接入新 Agent 或局部覆盖内置服务"
+import { createNodePlatform } from "@rivus/agent-kit/node";
+import { builtinProviders, type Provider } from "@rivus/agent-kit/providers";
+import { listSessions } from "@rivus/agent-kit/sessions";
 
-Hook 命令继续使用 `/harness/events` 的 `builtinHookDialects`。这份隔离构建不导入其他模块，并持有单独的 hook 对象。它不接受 provider 列表。
+const platform = createNodePlatform();
 
-`/catalog` 保留 `AgentKitError` 和 `isAgentKitError`，调用方可以据此识别 shell 函数抛出的错误。
+// 1. Add a brand-new Agent
+const myAgent: Provider = { id: "my-agent", sessions: mySessionAdapter };
+for await (const item of listSessions(platform, { agents: ["my-agent"], providers: [myAgent] })) {
+  console.log(item);
+}
 
-每个内置 Agent 提供哪些服务，见 [支持的 Agent](/docs/agents) 上生成的表。目前的内置 Agent 只是示例。有哪些 Agent，以那张表为准。
+// 2. Override only one service on a built-in Agent (e.g. disable auth checks in discovery)
+const codexDiscovery = builtinProviders.find((p) => p.id === "codex")?.discovery;
+const customCodex: Provider = {
+  id: "codex",
+  discovery: codexDiscovery ? { ...codexDiscovery, auth: {} } : undefined
+};
+```
 
-## 自行添加
+## 读取展示名称与元数据
 
-路由函数接受 `providers?: readonly Provider[]`。类型和 `builtinProviders` 来自 `@rivus/agent-kit/providers`。
+在界面或日志中展示 Agent 名称时，直接从 `builtinProviders` 读取 `identity.displayName`：
 
-描述符按 id 和服务覆盖内置项。`{ id: "codex", hooks: dialect }` 只改 Codex 的 hook。省略的服务和其他 Agent 仍然可用。旧的 `adapters`、`dialects`、`recipes` 和 `profiles` 已经移除。
+```ts title="读取 Agent 的友好名称"
+import { builtinProviders } from "@rivus/agent-kit/providers";
 
-自定义 `identity` 提供别名和回退主目录规则。别名冲突，或者 identity 的 id 与描述符不一致，都会被拒绝。
+const displayName = builtinProviders.find((p) => p.id === "claude-code")?.identity?.displayName;
+// "Claude Code"
+```
 
-显示 Agent 名称时，查找 `builtinProviders.find((provider) => provider.id === id)?.identity?.displayName`。
+## 校验与一致性测试
 
-定制发现时，取出它的 `discovery` 配方，并传入 `providers: [{ id, discovery: { ...recipe, auth: {} } }]`。
-
-没有具名消费者的选项类型和结果类型仍留在签名里。用 `Parameters` 或 `ReturnType` 推导。Effect 操作用 Effect 的成功类型和错误类型。
-
-读取另一个 Agent 时，传入 `providers: [{ id: "my-agent", sessions: adapter }]`，并用 `/testing` 的 `sessionAdapterConformance` 检查。按 kind 泛型化的事件构造器，以 `TranscriptEventPayloads[K]`（从 `/transcript` 导出）接收载荷，并返回 `TranscriptEventOf<K>`。测试套件见 [适配器测试](/docs/testing)。
+- **Identity 校验**：自定义 `identity` 可声明别名和回退主目录规则；若别名冲突或 `identity.id` 与描述符 `id` 不一致会立即报错。
+- **Hook 进程隔离**：`/harness/events`（`builtinHookDialects`）面向 Hook 子进程采用零依赖独立打包，不接受外部 `providers` 列表。
+- **一致性套件**：自定义会话适配器、Hook 规则与检测配方可通过 `/testing` 提供的套件做回归校验，详见 [适配器测试](/docs/testing)。

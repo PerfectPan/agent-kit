@@ -1,16 +1,26 @@
 ---
 title: Redaction
-description: redact and redactText hide home path spellings and secret-shaped strings.
+description: Mask home directory paths and secret-shaped strings before showing or storing logs.
 ---
 
-## Exports
+Use `@rivus/agent-kit/redact` to scrub user home paths and credentials from plain text or JSON-like structures before rendering logs, error reports, or previews. It has zero external dependencies and runs in Node or browsers.
 
-`@rivus/agent-kit/redact` exports `redact` and `redactText`.
+## Quick start
 
-## What it hides
+```ts title="Redact text and structured objects"
+import { redact, redactText } from "@rivus/agent-kit/redact";
 
-They hide home path spellings and secret-shaped strings.
+const options = { home: "/u/me" };
 
-## Isolation
+redactText("Reading /u/me/.claude/projects with password=secret-value", options);
+// "Reading ~/.claude/projects with password=[redacted]"
 
-The entry runs anywhere and imports nothing outside the package. The README states no further options or return values.
+redact({ cwd: "/u/me/work", header: "Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig" }, options);
+// { cwd: "~/work", header: "Bearer [redacted]" }
+```
+
+## What it masks
+
+- **Home directory spellings**: replaces `options.home` with `~`, covering POSIX and Windows separators, JSON/C escapes, URL percent-encoding, ANSI sequences, and Claude Code project slugs. An empty string or filesystem root masks no path.
+- **Credentials & keys**: replaces common API key prefixes (`sk-`, `AKIA`, `ghp_`, `github_pat_`, `npm_`, `xoxb-`, `glpat-`, `hf_`, `AIza`, Stripe keys), JWTs, Slack webhook URLs, PEM private key blocks, and labelled credential assignments (`password=...`, `Authorization: Bearer ...`) with `[redacted]`.
+- **Non-mutating traversal**: `redact` deep-copies arrays and plain objects (masking both keys and string values) and returns non-plain objects such as `Date` or class instances unchanged.

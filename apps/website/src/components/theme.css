@@ -70,8 +70,8 @@
   --color-code-chip: #3d312b;
   --color-code-edge: #4a3d37;
 
-  --container-wide: 1400px;
-  --container-read: 72ch;
+  --container-wide: 1560px;
+  --container-read: 80ch;
 
   --text-display: clamp(2.5rem, 4.6vw, 4.25rem);
   --text-display--line-height: 1.04;
@@ -150,8 +150,7 @@
 
   @keyframes ak-line-in {
     from {
-      opacity: 0;
-      translate: 0 3px;
+      opacity: 0.35;
     }
   }
 

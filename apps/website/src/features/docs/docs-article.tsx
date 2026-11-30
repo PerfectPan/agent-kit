@@ -40,7 +40,7 @@ export function DocsArticle({ path, fallback, lang }: { path: string; fallback: 
       </DocsTitle>
       {page.description === undefined ? null : <DocsDescription>{page.description}</DocsDescription>}
       <DocsBody
-        className={cn("max-w-read text-[1.0625rem] leading-[1.7] text-pretty", lang === "zh" && "[line-break:strict]")}
+        className={cn("max-w-none text-[1.03125rem] leading-[1.7] text-pretty", lang === "zh" && "[line-break:strict]")}
       >
         {fallback ? <Callout>此页尚无中文译本，以下为英文原文。</Callout> : null}
         <MDX components={defaultMdxComponents} />

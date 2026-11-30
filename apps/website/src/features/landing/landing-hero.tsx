@@ -24,15 +24,18 @@ export function LandingHero({ lang }: { readonly lang: Lang }) {
   const { copied, copy } = useClipboard(INSTALL_KIT);
   const start = guide("installation");
   return (
-    <section className="grid gap-7 pt-12 text-left phone:pt-8 xl:grid-cols-[minmax(20rem,28rem)_minmax(0,1fr)] xl:items-center xl:gap-x-14 xl:pt-18">
+    <section className="grid gap-7 pt-8 text-left phone:pt-6 xl:grid-cols-[minmax(20rem,29rem)_minmax(0,1fr)] xl:items-center xl:gap-x-12 xl:pt-10">
       <div>
         <h1 className={cn("mb-4 text-balance motion-safe:animate-enter", HEADLINE[lang])}>{text(lang, "heroTitle")}</h1>
         <p className={cn("mb-6 text-ink-2 [--enter-delay:70ms] motion-safe:animate-enter", LEAD[lang])}>
           {text(lang, "heroLead")}
         </p>
         <div className="flex flex-wrap items-center justify-start gap-3 [--enter-delay:140ms] motion-safe:animate-enter">
-          <span className="inline-flex items-center gap-3.5 rounded-control bg-card px-4.5 py-3 font-mono text-ui shadow-card">
-            {INSTALL_KIT}{" "}
+          <span className="inline-flex items-center gap-3 rounded-control bg-card px-4 py-2.5 font-mono text-ui shadow-card">
+            <span aria-hidden="true" className="select-none text-muted-foreground">
+              $
+            </span>
+            <span>{INSTALL_KIT}</span>
             <CopyButton
               copied={copied}
               label={text(lang, copied ? "copied" : "copy")}

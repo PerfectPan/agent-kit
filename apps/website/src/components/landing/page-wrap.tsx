@@ -10,7 +10,5 @@ export function PageWrap({
   ...props
 }: ComponentProps<"div"> & { readonly asChild?: boolean }) {
   const Comp = asChild ? Slot : "div";
-  return (
-    <Comp className={cn("mx-auto w-[calc(100%-96px)] max-w-wide phone:w-[calc(100%-32px)]", className)} {...props} />
-  );
+  return <Comp className={cn("mx-auto w-full max-w-wide px-8 phone:px-4", className)} {...props} />;
 }

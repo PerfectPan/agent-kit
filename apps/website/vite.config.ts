@@ -11,17 +11,6 @@ import { defineConfig } from "vite-plus";
 import { normalizeBasePath } from "./src/lib/site.ts";
 
 const basePath = normalizeBasePath(process.env.SITE_BASE_PATH ?? "/agent-kit");
-
-// better-tailwindcss reads the classes in className, cn(), cva() and clsx() against a stylesheet. The landing folders
-// compile against landing.css, which defines the phone, narrow and zh variants; the docs and shared UI compile against
-// app.css, which carries the Fumadocs colours.
-const landingSources = [
-  "src/components/landing/**",
-  "src/components/mascot.tsx",
-  "src/features/landing/**",
-  "src/features/demo/**",
-  "src/features/layer/**"
-];
 const stylesheet = (name: string) => fileURLToPath(new URL(`./src/components/${name}`, import.meta.url));
 
 export default defineConfig({
@@ -57,10 +46,7 @@ export default defineConfig({
   },
   lint: defineLint({
     tailwind: {
-      stylesheets: [
-        { entryPoint: stylesheet("app.css"), files: ["src/**/*.{ts,tsx}"], excludeFiles: landingSources },
-        { entryPoint: stylesheet("landing.css"), files: landingSources }
-      ],
+      stylesheets: [{ entryPoint: stylesheet("app.css"), files: ["src/**/*.{ts,tsx}"] }],
       // The 43 literal colours and lengths wait for theme tokens; see lint-config#6.
       literalValues: false
     },

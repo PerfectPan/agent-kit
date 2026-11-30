@@ -141,6 +141,14 @@ it.each(["discovery", "hooks", "install", "sessions", "usage", "acp"] as const)(
   }
 );
 
+const partial: Readonly<
+  Partial<Record<BuiltinCodingAgentId, Partial<Record<Exclude<keyof Provider, "id">, boolean>>>>
+> = {
+  dsh: { install: true }
+};
+
+const readmeServices = ["discovery", "hooks", "install", "sessions", "usage", "acp"] as const;
+
 it.each(["../README.md", "../../../README.md"])(
   "keeps the support matrix in %s equal to the shipped tables",
   (path) => {
@@ -157,12 +165,15 @@ it.each(["../README.md", "../../../README.md"])(
           .map((cell) => cell.trim())
       );
     expect(rows).toEqual([
-      ["Agent", ...services],
+      ["Agent", ...readmeServices],
       ...ids.map((id) => [
-        id,
-        ...services.map((service) =>
-          tables[service][id] === undefined ? unsupported[id as BuiltinCodingAgentId][service] : "yes"
-        )
+        `${tables.identity[id]!.displayName} (\`${id}\`)`,
+        ...readmeServices.map((service) => {
+          if (tables[service][id] === undefined) {
+            return "—";
+          }
+          return partial[id as BuiltinCodingAgentId]?.[service] ? "◐" : "✓";
+        })
       ])
     ]);
   }

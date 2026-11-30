@@ -13,7 +13,7 @@ export function LandingSection({
   readonly body: string;
 }) {
   return (
-    <section className="reveal grid grid-cols-1 gap-y-5 pt-16" {...props}>
+    <section className="reveal grid grid-cols-1 gap-y-5 pt-12" {...props}>
       <div>
         <h2 id={headingId} className="mb-2 text-left text-section tracking-[-0.03em] text-balance zh:break-keep">
           {title}

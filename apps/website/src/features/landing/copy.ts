@@ -7,7 +7,7 @@ export interface Localized {
   readonly zh: string;
 }
 
-/** Every visible landing string. Wording matches the approved mockup.
+/** Every visible landing string.
  * @internal
  */
 export const copy = {
@@ -17,19 +17,19 @@ export const copy = {
   primaryNav: { en: "Primary", zh: "主导航" },
   heroTitle: { en: "The Universal Agent Toolkit", zh: "通用 Agent 工具库" },
   heroLead: {
-    en: "One API across Agents; only the id changes. Connect to one Agent, or coordinate many, through the same TypeScript surface.",
-    zh: "同一套 API，切换 Agent 只需更换 id。连接单个 Agent，或协调多个 Agent，都走同一套 TypeScript 接口。"
+    en: "Detect installs, read sessions and token usage, hook into lifecycles, drive over ACP, and coordinate parallel runs — switching agents only changes one id.",
+    zh: "检测本机安装状态、读取会话与 Token 用量、接入 Hook 与 ACP，以及多 Agent 并发协作——切换不同 Agent，代码只需改一个 id。"
   },
   getStarted: { en: "Get started", zh: "快速开始" },
-  copy: { en: "copy", zh: "copy" },
-  copied: { en: "copied", zh: "已复制" },
+  copy: { en: "Copy", zh: "复制" },
+  copied: { en: "Copied", zh: "已复制" },
   copyInstall: { en: "Copy the install command", zh: "复制安装命令" },
   outputFields: { en: "fields", zh: "字段" },
   outputRaw: { en: "raw", zh: "原始" },
   factsStrip: { en: "Kit facts", zh: "工具库概况" },
-  factsEntries: { en: "public entries", zh: "个公开入口" },
+  factsEntries: { en: "subpath entries", zh: "个独立入口" },
   factsPackages: { en: "packages", zh: "个包" },
-  factsZeroDep: { en: "zero-dependency entries", zh: "个零依赖入口" },
+  factsZeroDep: { en: "zero-dep entries", zh: "个零依赖入口" },
   factsTypescript: { en: "TypeScript", zh: "TypeScript" },
   stepExecute: { en: "Execute", zh: "执行" },
   stepReview: { en: "Review", zh: "评审" },
@@ -38,23 +38,23 @@ export const copy = {
   outputLabel: { en: "output", zh: "输出" },
   sampleLabel: { en: "sample", zh: "示例" },
   agentLabel: { en: "Agent", zh: "Agent" },
-  notSupportedYet: { en: "not supported yet", zh: "not supported yet" },
+  notSupportedYet: { en: "not supported yet", zh: "暂不支持" },
   tasksLabel: { en: "Tasks", zh: "任务" },
   taskDetect: { en: "Detect", zh: "检测" },
-  taskHooks: { en: "Hook events", zh: "hook 事件" },
+  taskHooks: { en: "Hook events", zh: "Hook 事件" },
   taskSessions: { en: "Sessions", zh: "会话" },
-  taskUsage: { en: "Token usage", zh: "token 用量" },
+  taskUsage: { en: "Token usage", zh: "Token 用量" },
   taskDrive: { en: "Drive (ACP)", zh: "驱动（ACP）" },
-  taskCoordinate: { en: "Coordinate (collab)", zh: "协作（collab）" },
-  layerTitle: { en: "The layer between your tools and every Agent", zh: "工具与 Agent 之间的通用层" },
+  taskCoordinate: { en: "Coordinate", zh: "多 Agent 协作" },
+  layerTitle: { en: "Unified adapter layer", zh: "统一适配层" },
   layerBody: {
-    en: "Tools talk to agent-kit; agent-kit talks to each Agent through a provider. A new Agent means a new provider, not a rewrite of your tool.",
-    zh: "工具只与 agent-kit 打交道，agent-kit 通过 provider 对接各家 Agent。新增一个 Agent，只需新增一个 provider，不必改写工具。"
+    en: "Build your status bar, usage dashboard, or orchestrator once against agent-kit. When a new Agent arrives, plug in a provider instead of rewriting your tool.",
+    zh: "状态栏、用量看板或任务编排器只需写一次。每当出现新的 Agent，只需接入一个 Provider，不必重写业务代码。"
   },
   yourTools: { en: "Your tools", zh: "你的工具" },
   toolUsage: { en: "Usage dashboard", zh: "用量看板" },
   toolStatus: { en: "Status bar", zh: "状态栏" },
-  toolHook: { en: "Hook script", zh: "hook 脚本" },
+  toolHook: { en: "Hook script", zh: "Hook 脚本" },
   toolEditor: { en: "Editor plugin", zh: "编辑器插件" },
   toolOrchestrator: { en: "Orchestrator", zh: "编排器" },
   toolRunner: { en: "Task runner", zh: "任务执行器" },
@@ -64,46 +64,64 @@ export const copy = {
   coordination: { en: "Coordination", zh: "协作" },
   providersLabel: { en: "Providers", zh: "Providers" },
   yourAgent: { en: "+ your Agent", zh: "+ 你的 Agent" },
-  connectTitle: { en: "Connection and coordination", zh: "连接与协作" },
+  connectTitle: { en: "Entries & size budgets", zh: "模块与体积" },
   connectBody: {
-    en: "agent-kit connects to each Agent; agent-kit-collab coordinates many. Every entry is bundled and size-checked on its own, and runs in Node, the browser or a hook process.",
-    zh: "agent-kit 负责连接单个 Agent，agent-kit-collab 负责协调多个 Agent。每个入口单独打包、单独检查体积，可在 Node、浏览器与 hook 进程中运行。"
+    en: "Import only what you need. Each subpath bundles independently, passes CI size budgets, and runs in Node, browsers, or lightweight hook processes.",
+    zh: "连接单个 Agent 用 agent-kit，多 Agent 并发协作用 agent-kit-collab。每个子路径独立打包、CI 校验体积上限，兼容 Node、浏览器与 Hook 进程。"
   },
-  blurbDiscovery: { en: "Installed, runnable and logged-in Agents", zh: "已安装、可运行、已登录的 Agent" },
-  blurbSessions: { en: "Session lists from file heads and tails", zh: "只读文件首尾的会话列表" },
-  blurbTranscript: { en: "Ordered events, subagents included", zh: "有序事件，包含子 Agent" },
-  blurbUsage: { en: "Incremental token usage scans", zh: "增量的 token 用量扫描" },
-  blurbCost: { en: "Cost from your own price table", zh: "按你的价格表计算费用" },
-  blurbCostPrices: { en: "LiteLLM price snapshot", zh: "LiteLLM 价格快照" },
-  blurbEvents: { en: "Hook payloads as lifecycle phases", zh: "hook 载荷转为生命周期阶段" },
-  blurbHarness: { en: "Hook and skill install with a ledger", zh: "带账本的 hook 与 skill 安装" },
-  blurbAcp: { en: "Agent sessions over ACP", zh: "通过 ACP 驱动的 Agent 会话" },
-  blurbRedact: { en: "Home paths and secrets masked", zh: "隐藏 home 路径与密钥" },
-  blurbLock: { en: "One running instance per machine", zh: "同一台机器只运行一个实例" },
-  blurbLease: { en: "One owner per task, with fencing tokens", zh: "一个任务只有一个持有者，带 fencing token" },
-  blurbLanes: { en: "One turn per key, under a global cap", zh: "同一 key 一次一轮，总并发有上限" },
+  blurbDiscovery: {
+    en: "Detect installed, runnable, and signed-in Agents",
+    zh: "检测本机已安装、可运行与已登录的 Agent"
+  },
+  blurbSessions: {
+    en: "List sessions fast by reading only file heads and tails",
+    zh: "只读文件首尾，快速列出会话列表"
+  },
+  blurbTranscript: { en: "Reconstruct ordered events, including subagents", zh: "按时序还原完整对话与子 Agent 事件" },
+  blurbUsage: { en: "Scan token usage incrementally across runs", zh: "增量扫描 Token 用量，只处理新增记录" },
+  blurbCost: { en: "Estimate spend from your own price table", zh: "按自定义价格表估算每次调用费用" },
+  blurbCostPrices: { en: "Bundled LiteLLM model price snapshot", zh: "内置 LiteLLM 模型价格快照" },
+  blurbEvents: { en: "Normalize hook payloads into lifecycle phases", zh: "将各家 Hook 载荷归一化为生命周期事件" },
+  blurbHarness: {
+    en: "Install and uninstall hooks and skills with a ledger",
+    zh: "带操作账本的 Hook 与 Skill 安装卸载"
+  },
+  blurbAcp: { en: "Drive agent sessions programmatically over ACP", zh: "通过 ACP 协议以代码方式驱动 Agent" },
+  blurbRedact: { en: "Mask home paths and secrets before logging", zh: "日志输出前自动脱敏主目录与密钥" },
+  blurbLock: { en: "Keep a single daemon instance running per machine", zh: "单机进程锁，防止守护进程重复启动" },
+  blurbLease: { en: "Single-owner task leases with fencing tokens", zh: "带 Fencing Token 的任务租约，确保单写者" },
+  blurbLanes: {
+    en: "Serialize turns per key under a global concurrency cap",
+    zh: "按 Key 串行排队，受全局并发上限保护"
+  },
   collabNote: {
-    en: "For orchestrators and daemons that run several Agents side by side.",
-    zh: "适用于同时运行多个 Agent 的编排器与守护进程。"
+    en: "For orchestrators and daemons coordinating multiple agents side by side.",
+    zh: "面向同时调度多个 Agent 的编排器与后台守护进程。"
   },
-  legendBefore: { en: "compressed size budget, checked in CI", zh: "压缩体积上限，由 CI 检查" },
+  legendBefore: {
+    en: "Compressed size budget (gzip + brotli), enforced in CI",
+    zh: "压缩体积上限，每次提交均由 CI 强制校验"
+  },
   sizeBudget: { en: "compressed size budget", zh: "压缩体积上限" },
-  noDeps: { en: "no deps", zh: "零依赖" },
-  builtTitle: { en: "Built with agent-kit", zh: "基于 agent-kit 构建" },
-  builtBody: { en: "Open-source projects running on agent-kit today.", zh: "目前基于 agent-kit 的开源项目。" },
+  noDeps: { en: "zero deps", zh: "零依赖" },
+  builtTitle: { en: "Built with agent-kit", zh: "应用案例" },
+  builtBody: { en: "Open-source tools already powered by agent-kit.", zh: "已经基于 agent-kit 构建并开源的工具。" },
   presenceBody: {
-    en: "Agents running on your machine, and their token usage, shown in a Feishu signature preview.",
-    zh: "把本机正在运行的 Agent 及其 token 用量，同步到飞书个人签名的链接预览。"
+    en: "Syncs locally active Agents and today's token spend into a live Feishu signature preview.",
+    zh: "把本机正在运行的 Agent 与当日 Token 消耗，实时同步到飞书个人签名预览。"
   },
   loopBody: {
-    en: "Agents taken through task execution, review, rework and pull-request handoff.",
-    zh: "驱动 Agent 完成任务执行、评审、返工与 PR 交付。"
+    en: "Drives Agents end-to-end through execution, code review, rework, and PR handoff.",
+    zh: "自动驱动 Agent 完成任务执行、代码评审、返工修复到 PR 交付的完整闭环。"
   },
-  viewOnGithub: { en: "View on GitHub", zh: "在 GitHub 上查看" },
-  presenceGithub: { en: "agent-presence on GitHub", zh: "agent-presence 在 GitHub" },
-  loopGithub: { en: "agent-task-loop on GitHub", zh: "agent-task-loop 在 GitHub" },
-  addProject: { en: "Built something on agent-kit? Add it here →", zh: "基于 agent-kit 做了工具？加到这里 →" },
-  sampleData: { en: "Sample data", zh: "示例数据" },
+  viewOnGithub: { en: "View on GitHub →", zh: "查看 GitHub 仓库 →" },
+  presenceGithub: { en: "View on GitHub →", zh: "查看 GitHub 仓库 →" },
+  loopGithub: { en: "View on GitHub →", zh: "查看 GitHub 仓库 →" },
+  addProject: {
+    en: "Built something with agent-kit? Submit your project →",
+    zh: "基于 agent-kit 做了工具？提交到这里展示 →"
+  },
+  sampleData: { en: "Sample preview", zh: "界面示例" },
   presenceName: { en: "Lin Yue", zh: "林越" },
   presenceSig: { en: "presence.local/status", zh: "presence.local/status" },
   presenceWorking: { en: "Claude Code · working", zh: "Claude Code · 工作中" },
@@ -116,14 +134,14 @@ export const copy = {
   loopCheckNotes: { en: "Description filled", zh: "描述已写" },
   loopPrChip: { en: "PR #128", zh: "PR #128" },
   loopPr: { en: "#128 ready for review", zh: "#128 待评审" },
-  groupRead: { en: "Read", zh: "读取" },
-  groupHook: { en: "Hook into", zh: "接入" },
-  groupUtilities: { en: "Utilities", zh: "工具" },
-  groupCollab: { en: "Coordination", zh: "协作" },
-  providersTitle: { en: "Built-in providers", zh: "内置 provider" },
+  groupRead: { en: "Read & inspect", zh: "读取与观测" },
+  groupHook: { en: "Hook & drive", zh: "接入与驱动" },
+  groupUtilities: { en: "Utilities", zh: "通用工具" },
+  groupCollab: { en: "Multi-agent coordination", zh: "多 Agent 协作原语" },
+  providersTitle: { en: "Built-in Agents", zh: "内置 Agent" },
   providersBody: {
-    en: "Today's built-in coverage. Any other Agent can join as a provider, checked by the same conformance tests.",
-    zh: "当前内置的支持范围。其他 Agent 可以作为 provider 接入，并由同一套一致性测试检查。"
+    en: "14 Agents ready out of the box, verified by a shared conformance suite. Any other Agent plugs in as a provider.",
+    zh: "开箱支持 14 个主流 Agent，由同一套一致性测试保障行为统一；任何其他 Agent 都可以作为自定义 Provider 接入。"
   },
   colDetect: { en: "Detect", zh: "检测" },
   colHooks: { en: "Hooks", zh: "Hooks" },
@@ -131,16 +149,38 @@ export const copy = {
   colSessions: { en: "Sessions", zh: "会话" },
   colUsage: { en: "Usage", zh: "用量" },
   colAcp: { en: "ACP", zh: "ACP" },
-  addProvider: { en: "+ your Agent, as a provider", zh: "+ 你的 Agent，以 provider 接入" },
-  supported: { en: "supported", zh: "支持" },
-  unsupported: { en: "not supported", zh: "不支持" },
-  providersLegend: { en: "✓ supported · – not yet", zh: "✓ 支持 · – 暂未" },
-  guidesTitle: { en: "Guides and API reference", zh: "指南与 API 参考" },
+  addProvider: { en: "Add your own Agent", zh: "接入你的 Agent" },
+  addProviderBody: {
+    en: "Plug in a provider and validate it with the same conformance suite.",
+    zh: "实现一个 Provider，用同一套一致性测试验证。"
+  },
+  filterAll: { en: "All", zh: "全部" },
+  filterByCapability: { en: "Filter providers by capability", zh: "按能力筛选 Provider" },
+  supported: { en: "Supported", zh: "支持" },
+  partial: { en: "Partial", zh: "部分支持" },
+  unsupported: { en: "Not supported", zh: "不支持" },
+  noteCursor: {
+    en: "No session reader or usage decoder yet",
+    zh: "暂不支持会话读取与用量解码"
+  },
+  noteDsh: {
+    en: "No hook dialect · skills-only install",
+    zh: "暂不支持 Hook · 安装仅支持 skills"
+  },
+  dshInstallNote: {
+    en: "Skills only (no command-hook strategy)",
+    zh: "仅支持 skills（无命令式 Hook 策略）"
+  },
+  guidesTitle: { en: "Get started", zh: "开始使用" },
+  guidesBody: {
+    en: "Install the toolkit, import only the entries you need, and connect to any Agent through one typed API.",
+    zh: "安装依赖、按需引入子路径入口，用同一套 TypeScript 接口连接任意 Agent。"
+  },
   readGuide: { en: "Guides", zh: "指南" },
   apiReference: { en: "API reference", zh: "API 参考" },
-  footerBreak: { en: "0.x: minor releases may break", zh: "0.x：次版本可能包含不兼容变更" },
+  footerBreak: { en: "0.x: minor releases may break", zh: "0.x：次版本可能包含破坏性变更" },
   navNpm: { en: "npm", zh: "npm" },
-  navChangelog: { en: "Changelog", zh: "Changelog" }
+  navChangelog: { en: "Changelog", zh: "更新日志" }
 } as const satisfies Record<string, Localized>;
 
 export type CopyKey = keyof typeof copy;

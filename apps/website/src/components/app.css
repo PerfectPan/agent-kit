@@ -6,11 +6,39 @@
 @import "fumadocs-ui/css/preset.css";
 @import "./theme.css";
 
-/* The landing utilities are generated into landing.css, which only the landing route links. */
-@source not "./landing";
-@source not "../features/landing";
-@source not "../features/demo";
-@source not "../features/layer";
+/* The landing media queries include their boundary width, which Tailwind's max-* variants exclude.
+   Keep narrow (≤900px) before phone (≤640px) so phone overrides narrow on small viewports. */
+@custom-variant narrow (@media (max-width: 900px));
+@custom-variant phone (@media (max-width: 640px));
+/* Inside the Chinese language tree of the landing page. */
+@custom-variant zh (&:where([data-lang="zh"] *));
+
+/* The root shell renders <body> for every route, so the landing page sets its page colours and type from here. */
+body:has([data-landing]) {
+  margin: 0;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font: 18px/1.6 var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
+}
+
+/* useInView sets `data-in-view` on a section once it scrolls into view. */
+@utility reveal {
+  @media (prefers-reduced-motion: no-preference) {
+    :where([data-motion="on"]) &:not([data-in-view]) {
+      opacity: 0;
+      translate: 0 8px;
+    }
+    &[data-in-view] {
+      opacity: 1;
+      translate: 0;
+      transition:
+        opacity 0.7s var(--ease-enter),
+        translate 0.7s var(--ease-enter);
+    }
+  }
+}
 
 /* Fumadocs reads its palette from these variables; they follow the shadcn/ui colours, so .dark sets those alone. */
 :root {
@@ -121,7 +149,7 @@ html[lang="zh"] #nd-page :is(h2, h3, h4) {
 #nd-page > .prose :where(pre),
 #nd-page > .prose :where(figure.shiki),
 #nd-page > .prose :where(table) {
-  max-width: min(52rem, 100%);
+  max-width: 100%;
 }
 
 #nd-page > .prose :where(a):not(:where(.not-prose *, h1 *, h2 *, h3 *, h4 *)) {

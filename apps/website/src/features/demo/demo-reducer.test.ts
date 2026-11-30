@@ -14,8 +14,8 @@ it("starts settled and falls back on task changes without losing the output mode
   expect(initial.phase).toBe("idle");
   expect(initial.shown).toBe(demoView(initial.selection, rows).output.length);
   const raw = demoReducer(initial, { type: "raw", value: true });
-  const cursor = demoReducer(raw, { type: "agent", agentId: "cursor", rows });
-  const sessions = demoReducer(cursor, { type: "task", task: "sessions", rows });
+  const cursor = demoReducer(raw, { type: "agent", agentId: "cursor", rows, motion: true });
+  const sessions = demoReducer(cursor, { type: "task", task: "sessions", rows, motion: true });
   expect(sessions.selection).toEqual({ task: "sessions", agentId: "claude-code" });
   expect(sessions.raw).toBe(true);
   expect(sessions.hopNonce).toBe(2);
@@ -24,19 +24,17 @@ it("starts settled and falls back on task changes without losing the output mode
 });
 
 it("ignores unsupported selection and only restarts the hop for user actions", () => {
-  const sessions = demoReducer(initialDemoState(rows), { type: "task", task: "sessions", rows });
-  const ignored = demoReducer(sessions, { type: "agent", agentId: "cursor", rows });
-  expect(ignored.selection).toBe(sessions.selection);
-  const advanced = demoReducer(ignored, { type: "autoplay", rows });
+  const sessions = demoReducer(initialDemoState(rows), { type: "task", task: "sessions", rows, motion: true });
+  const ignored = demoReducer(sessions, { type: "agent", agentId: "cursor", rows, motion: true });
+  expect(ignored).toBe(sessions);
+  const advanced = demoReducer(ignored, { type: "autoplay", rows, motion: true });
   expect(advanced.selection.agentId).toBe("my-agent");
   expect(advanced.hopNonce).toBe(ignored.hopNonce);
 });
 
-it("flashes changed fields and lines, then clears only the flash state", () => {
+it("flashes changed fields and lines synchronously, then clears only the flash state", () => {
   const initial = initialDemoState(rows);
-  const selected = demoReducer(initial, { type: "agent", agentId: "cursor", rows });
-  const view = demoView(selected.selection, rows);
-  const next = demoReducer(selected, { type: "transition", view, motion: true });
+  const next = demoReducer(initial, { type: "agent", agentId: "cursor", rows, motion: true });
   expect([...next.flashFields]).toEqual(["agent"]);
   expect([...next.flashCode]).toEqual([2]);
   expect([...next.flashOutput]).toEqual([0]);
@@ -51,10 +49,10 @@ it("flashes changed fields and lines, then clears only the flash state", () => {
   expect(initial.previousView.fields[0]?.value).toBe("claude-code");
 });
 
-it("keeps the line, flash, work and blocked delays", () => {
-  let state = demoReducer(initialDemoState(rows), { type: "task", task: "coordinate", rows });
+it("keeps the line, flash, work and blocked delays without cutting off animations", () => {
+  let state = demoReducer(initialDemoState(rows), { type: "task", task: "coordinate", rows, motion: true });
   const sequence = demoSequence(demoView(state.selection, rows), true);
-  expect(sequence.map(({ delay }) => delay)).toEqual([0, 200, 50, 100, 1200, 2100]);
+  expect(sequence.map(({ delay }) => delay)).toEqual([520, 50, 100, 1200, 2100]);
   for (const { event } of [...sequence].sort((a, b) => a.delay - b.delay)) {
     state = demoReducer(state, event);
     if (event.type === "phase" && event.phase === "blocked") {
@@ -64,16 +62,15 @@ it("keeps the line, flash, work and blocked delays", () => {
   expect(state.phase).toBe("idle");
   expect(state.shown).toBe(2);
   expect(demoSequence(demoView(initialDemoState(rows).selection, rows), true).map(({ delay }) => delay)).toEqual([
-    0, 200, 50, 1200
+    520, 50, 1200
   ]);
 });
 
 it("reveals all output without a working phase under reduced motion, but preserves flashes", () => {
-  const state = demoReducer(initialDemoState(rows), { type: "task", task: "coordinate", rows });
-  const view = demoView(state.selection, rows);
+  const next = demoReducer(initialDemoState(rows), { type: "task", task: "coordinate", rows, motion: false });
+  const view = demoView(next.selection, rows);
   const sequence = demoSequence(view, false);
-  expect(sequence.map(({ delay }) => delay)).toEqual([0, 200]);
-  const next = demoReducer(state, sequence[0]!.event);
+  expect(sequence.map(({ delay }) => delay)).toEqual([520]);
   expect(next.phase).toBe("idle");
   expect(next.shown).toBe(view.output.length);
   expect(next.flashFields.size).toBeGreaterThan(0);

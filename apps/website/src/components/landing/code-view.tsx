@@ -16,7 +16,7 @@ function tokenClass(token: Token, flash: boolean): string {
     // A swapped value stays at full strength in the plain code colour over its highlight.
     return cn(SWAP_HIGHLIGHT, "px-0.5", flash && "motion-safe:animate-swap-in");
   }
-  return cn("opacity-55", token.tone && TONE[token.tone]);
+  return cn("opacity-85", token.tone && TONE[token.tone]);
 }
 
 export function CodeView({
@@ -32,7 +32,7 @@ export function CodeView({
 }) {
   return lines.map((line, index) => (
     <span
-      key={`${nonce}-${index}`}
+      key={flash.has(index) ? `${nonce}-${index}` : `line-${index}`}
       className={cn(
         "-mx-1 block min-h-[22px] rounded-sm px-1",
         index >= shown && "invisible",

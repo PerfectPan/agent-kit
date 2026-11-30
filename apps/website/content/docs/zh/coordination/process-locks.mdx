@@ -3,9 +3,7 @@ title: 进程锁
 description: 每台机器一个运行实例，通过 acquireProcessLock 取得。
 ---
 
-`@rivus/agent-kit-collab/process-lock` 导出 `acquireProcessLock`、`isProcessLockHeld`、`ProcessLock` 和 `ProcessLockPlatform`。它是普通 TypeScript，并接受一个平台。
-
-进程锁是单实例锁，给并排运行编码 Agent 的进程使用。`@rivus/agent-kit-collab` 不绑定具体 Agent。
+使用 `@rivus/agent-kit-collab/process-lock` 的 `acquireProcessLock` 可确保同一台机器上只运行一个守护进程实例。该入口采用普通异步接口（不依赖 `effect`），只需传入 `Platform`，不绑定任何具体 Agent。
 
 ```ts title="acquireProcessLock"
 import { createNodePlatform } from "@rivus/agent-kit/node";
@@ -22,34 +20,34 @@ await lock.value.release();
 
 ## SQLite 与锁文件
 
-有 `platform.sqlite` 时，锁是以 `locking_mode=EXCLUSIVE` 持有的 SQLite 数据库。持有者退出或崩溃的瞬间，内核就放下它，没有东西需要回收。持有者身份只为诊断写入 `<path>.holder`。因此读不到自己身份的进程仍然可以取得锁。例如 macOS 沙箱拒绝运行 `ps` 或 `sysctl`，使 `platform.process.self` 抛出。此时 `lock.value.holder` 为 `undefined`，不写入 `<path>.holder`。已死持有者留下的那份会被删除。
+当 `platform.sqlite` 可用时，锁通过 `locking_mode=EXCLUSIVE` 的 SQLite 数据库实现：持有者退出或崩溃的瞬间，操作系统内核会自动释放锁，无需额外回收机制。持有者身份信息仅用于诊断并写入 `<path>.holder`，因此即使进程因沙箱限制（如 macOS 沙箱禁止运行 `ps` / `sysctl`）读不到自身身份，依然可以正常加锁，此时 `lock.value.holder` 为 `undefined` 且不写入 `.holder` 文件（若存在已退出持有者的旧文件则会清理）。
 
-没有 SQLite 时，锁是一份保存身份的文件。持有者死在本机上的锁文件，会在下一次尝试时回收，一次只有一个回收者。锁文件需要身份才能判断持有者。因此那里的 `acquireProcessLock` 以读取身份的错误拒绝，并且什么都不创建。
+在没有 SQLite 时，会回退为记录进程身份的锁文件：若持有者已在本机退出，下次加锁会自动回收该锁文件，且同一时间只有一个竞争者能完成回收。由于锁文件依赖进程身份判定存活性，无法读取身份时 `acquireProcessLock` 会直接返回错误且不创建任何文件。
 
-锁文件回退有两个限制：
+文件锁回退方案存在两项边界限制：
 
-- 在创建锁文件和写入戳记之间崩溃，会留下一个空文件。它在 30 秒内算作已持有。
-- 持有者在这两步之间停顿超过这段时间，可能和它的回收者一起持有这把锁。
+- 在“创建锁文件”与“写入进程戳记”之间崩溃会留下空文件，该空文件在 30 秒内会被视为已持有。
+- 如果持有者在这两步之间停顿超过 30 秒，可能与回收者短暂同时认为自己持有锁。
 
-传入 `{ wait: true, signal }` 可以等待持有者，而不是立刻得到 `ProcessLockHeld`。
+传入 `{ wait: true, signal }` 可等待当前持有者释放，而不是立即返回 `ProcessLockHeld`。
 
-传入 `{ removeOnRelease: true }` 可以在释放锁时删掉锁文件，适合每个条目拿一把锁、否则会留下一个条目一个文件的调用方。释放会在锁仍然被持有时删掉 `<path>`（以及 `<path>.holder`），然后再解锁。为了让删除不破坏互斥，获取会在报告拿到锁之前验证它锁住的文件仍是路径上的那个文件：它把打开前读到的设备号、inode 号和出生时间与加锁之后的一次读取比较，不一致就重试——锁到已被取消链接的 inode 的等待者，绝不会在后继者持有路径上的文件时持有这把锁。没有 SQLite 时锁文件本来就总在释放时删除，该设置不改变任何行为。
+传入 `{ removeOnRelease: true }` 会在释放锁时一并删除锁文件（适合按条目动态加锁、避免残留大量锁文件的场景）。删除动作发生在解锁之前；为了保证互斥性不被删除破坏，加锁前会比对文件的设备号、inode 号与创建时间，发现路径已被替换则自动重试。文件锁回退模式本身就会在释放时删除锁文件，该选项对其无额外影响。
 
-在 win32 上，平台无法识别进程（boot id、pid 和启动时间）。SQLite 进程锁仍然可以取得，此时 `holder` 为 `undefined`。NFS、容器和被改名的主机见 [安装](/docs/installation)。
+在 Windows（`win32`）上无法获取进程身份（boot id、pid、启动时间），SQLite 进程锁仍可正常加锁，但 `holder` 为 `undefined`。关于 NFS、容器与主机改名的注意事项见 [安装](/docs/installation)。
 
-## 同一进程内的轮次
+## 进程内串行排队
 
-同一把锁在一个进程内的取得按内存中的轮次进行。因此可以从许多并发任务取得锁，而不必自己排队。一个任务持有锁或正在尝试时，下一个任务等它释放或放弃，然后才做自己的尝试。它从不对本进程里的持有者打开 SQLite。否则持有者完成并释放所需要的线程会被忙等堵住。
+同一进程内对同一锁路径的并发请求会先在内存中排队：当一个任务持有锁或正在尝试加锁时，后续任务会等待其释放或放弃后再发起尝试，不会对本进程持有的 SQLite 锁直接忙等（避免阻塞当前持有者释放锁所需的事件循环）。
 
-没有 `wait` 时，这样的调用立刻得到 `ProcessLockHeld`。中止 `signal` 会把任务移出队列。其他任务的轮次保持原样。
+未设置 `wait: true` 时，进程内冲突会立即返回 `ProcessLockHeld`；中止 `signal` 只会将当前等待任务移出队列，不影响其他任务。
 
-任务通过具有同一个 `sqlite` 对象的平台指名同一个文件时，共享这些轮次。没有 SQLite 时，则是同一个 `fs`。文件的目录会经符号链接解析。`createNodePlatform` 给出的每个平台都是这样。其他进程仍由 SQLite 或锁文件挡在外面。
+使用同一 `sqlite`（或无 SQLite 时使用同一 `fs`）且解析符号链接后指向同一文件的调用共享进程内队列；跨进程竞争仍由 SQLite 或锁文件保障互斥。
 
-轮次活在 `@rivus/agent-kit-collab` 的模块状态里。因此进程里的第二份副本不与它们共享。第二份副本可以是另一个版本，或打进某个依赖的一份。它会像另一个进程那样在 SQLite 里相遇。
+进程内队列状态保存在 `@rivus/agent-kit-collab` 的模块作用域中。如果进程里被加载了两份独立的包副本（例如多版本共存或被分别打包），两份副本之间不共享内存队列，会退化为通过 SQLite 进行跨进程竞争。
 
 ## isProcessLockHeld
 
-`isProcessLockHeld` 说明另一个进程，或本进程里的一次取得，是否持有这把锁。它自己不取得锁。短命进程可以用它把工作交给正在运行的持有者，只在没有持有者时才启动一个。
+`isProcessLockHeld` 仅探测锁当前是否被占用（包括本进程或其他进程），本身不会加锁。适合短生命周期进程先判断是否已有常驻 worker，仅在空闲时拉起新实例：
 
 ```ts title="isProcessLockHeld"
 import { isProcessLockHeld } from "@rivus/agent-kit-collab/process-lock";
@@ -59,10 +57,10 @@ if (!(await isProcessLockHeld(platform, "/var/run/my-daemon/daemon.lock"))) {
 }
 ```
 
-这次检查什么都不写，也没有 `<path>.holder`。缺失的锁文件读作空闲，并保持缺失。
+该检查为纯只读操作，不写入任何文件或 `.holder`；锁文件不存在时直接返回 `false`。
 
-有 SQLite 时，它做一次共享锁尝试，没有忙等超时，也没有重试。它不读取进程身份，并在远小于一毫秒内回答。同时运行的检查都会把空闲的锁看成空闲。同一时刻运行的 `acquireProcessLock` 的第一次尝试会等完一次检查（10 毫秒忙等超时，然后几次短重试），仍然得到空闲的锁。`wait: true` 的后续重试没有忙等超时，因此碰上检查的那一次可能发现空闲的锁正忙。这次调用会在另一次退避之后得到它。
+在 SQLite 模式下，它执行一次无等待、无重试的共享锁探测，无需读取进程身份，通常在亚毫秒级返回。并发检查不会互相阻塞；同时发生的 `acquireProcessLock` 首次尝试带有短暂忙等与重试，仍可正常拿到空闲锁（`wait: true` 的后续重试遇到并发检查时会经退避后成功获取）。
 
-没有 SQLite 时，它像一次取得那样判断锁文件的持有者，并把已死持有者的文件留给下一次取得去回收。
+在文件锁回退模式下，它按同样的进程存活规则判断锁文件是否有效，但不会主动回收已退出持有者的锁文件（留待下一次 `acquireProcessLock` 处理）。
 
-答案到达时可能已经过时。因此只有 `acquireProcessLock` 决定谁持有锁。它接受 `{ signal }`。检查从不等待，所以只在开始前看一次信号。若已中止，则以 `signal.reason` 拒绝。
+注意：探测结果在返回瞬间就可能过期，因此最终互斥权仍由 `acquireProcessLock` 裁定。函数支持传入 `{ signal }`，若调用前已中止则直接以 `signal.reason` 拒绝。

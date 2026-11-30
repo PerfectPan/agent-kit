@@ -1,6 +1,7 @@
 /** One built-in provider, with a flag per service the support table shows. */
 export interface ProviderServices {
   readonly id: string;
+  readonly identity?: { readonly displayName: string };
   readonly discovery?: unknown;
   readonly hooks?: unknown;
   readonly install?: unknown;
@@ -11,6 +12,7 @@ export interface ProviderServices {
 
 export interface SupportRow {
   readonly id: string;
+  readonly name?: string;
   readonly discovery: boolean;
   readonly hooks: boolean;
   readonly install: boolean;
@@ -27,6 +29,7 @@ export type Capability = (typeof CAPABILITIES)[number];
 export function supportFromProviders(providers: readonly ProviderServices[]): SupportRow[] {
   return providers.map((provider) => ({
     id: provider.id,
+    name: provider.identity?.displayName ?? provider.id,
     discovery: provider.discovery !== undefined,
     hooks: provider.hooks !== undefined,
     install: provider.install !== undefined,

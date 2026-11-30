@@ -1,15 +1,13 @@
 ---
 title: 会话与记录
-description: listSessions 读取文件头尾，loadTranscript 读取一个会话。
+description: 快速枚举本机 Agent 会话，并加载完整对话事件或轻量摘要。
 ---
 
-`@rivus/agent-kit/sessions` 导出 `listSessions`、`sessionAdapterHome`、`isSessionHead` 和 `SessionAdapter`。任何环境都可以用，需要平台。
+使用 `@rivus/agent-kit/sessions` 按文件头尾快速枚举本机 Agent 会话，再用 `@rivus/agent-kit/transcript` 加载完整对话事件或生成轻量摘要。两个入口均基于调用方传入的 `Platform` 运行，兼容 Node 与浏览器环境。
 
-`@rivus/agent-kit/transcript` 导出 `loadTranscript`、`summarizeSession`、`Transcript` 和 `TranscriptEvent`。任何环境都可以用，需要平台。
+## 快速上手
 
-## 快速示例
-
-```ts title="列出会话并读取一份记录"
+```ts title="列出会话并读取对话记录"
 import { createNodePlatform } from "@rivus/agent-kit/node";
 import { isSessionHead, listSessions } from "@rivus/agent-kit/sessions";
 import { loadTranscript } from "@rivus/agent-kit/transcript";
@@ -32,42 +30,31 @@ for await (const item of listSessions(platform, { agents: ["claude-code", "codex
 }
 ```
 
-## 列出与读取
+## 轻量摘要与提示词
 
-`listSessions` 只读取每个文件的头和尾。根目录缺失时产出 `{ ref, error }`，`error` 为 `RootMissing`；根目录 stat 不了，或者既列不出也进不去时同样产出，`error` 为 `ReadFailed`，`path` 是根目录本身；根下面的文件或目录读不了时也是 `ReadFailed`。然后继续下一项。能进入但不能列出的根目录，靠列目录找会话的 adapter 对它报根目录自己的 `ReadFailed`；改为读取根目录下已知路径数据库的 adapter，对这种根目录照常列出会话。能列出但不能进入的根目录正好相反：靠列目录的 adapter 对每个进不去的子项各报一个 `ReadFailed`，读根目录下已知路径数据库的 adapter 报根目录自己的 `ReadFailed`。在 `listSessions({ agents })` 中指定没有会话适配器的 Agent，会抛出 `code: "capability-unsupported"` 的 `AgentKitError`。
+如果只需要回合数、用户提示词或逐请求计费字段，而不必把完整对话事件全部留在内存中，可以使用 `summarizeSession`：
 
-`loadTranscript` 读取一个会话的每个文件，返回有序的 `events`、子 Agent lane（`agents`），以及跳过的记录。返回的是完整会话。没有跟随文件实时更新的 API。压缩只有在整个会话读完之后，才用 `shadowedBy` 标出被替换的事件。
+```ts title="生成会话摘要并提取提示词与请求用量"
+import { summarizeSession } from "@rivus/agent-kit/transcript";
 
-在 Windows 上（平台的 `os` 为 `win32`），`listSessions` 列出的会话 ref 用 `/` 分隔，用 `\` 写的目标路径读到的也是同一个会话。`sessionAdapterHome` 返回的 home 和用量记录的路径保持原来的写法。
+const summary = await summarizeSession(platform, ref, {
+  prompts: { limit: 5, maxChars: 200 },
+  requestUsage: true
+});
+if (summary.ok) {
+  console.log(summary.value.turns, summary.value.prompts, summary.value.requestUsage?.length);
+}
+```
 
-## 摘要与提示词
+- **`prompts: { limit, maxChars }`**：从主分支提取前 `limit` 条用户提示词（自动排除宿主注入文本、去除首尾空白并按 `maxChars` 截断）。范围参数非法时抛出 `AgentKitError`（`code: "invalid-prompts"`）。
+- **`requestUsage: true`**：按序返回每次请求的计费字段（`SessionRequestUsage`：`model`、`usage`、`granularity`、`modelCalls`、`usageByModel`、`pricingMultiplier`），便于配合 `/cost` 精确计价。
 
-Agent 自带有界摘要过程时，`summarizeSession` 读取该过程。否则它折叠已经加载的 transcript。两种做法得到的数字相同。占用的内存随会话的请求数、lane 数和工具调用数增长，不随文件字节数增长。
+## 事件结构
 
-它接受 `prompts: { limit, maxChars }`，并在同一次读取里返回主 lane 的用户提示词。
+`TranscriptEvent` 按 `kind` 区分载荷类型（例如在 `event.kind === "tool_call"` 分支下，`event.payload` 会自动收窄为 `TranscriptEventPayloads["tool_call"]`）。事件之间通过 `agentId`、`parentId`、`requestId`、`payload.callId` 和 `shadowedBy`（压缩替换）关联。Token 计数遵循[用量约定](/docs/concepts/usage-convention)，缺失值保持 `undefined` 而非 `0`。
 
-- 一条记录的提示词文本只拼接它自己的文本块，不包含宿主加在旁边的文本。图像块属于用户自己。
-- 每个块都会去掉首尾空白，块与块之间空一行。
-- 所有块都是宿主添加文本的记录算作注入，不计回合。
-- 自己的文本只有空白的记录计一个回合，但没有提示词。
-- 按 transcript 顺序返回前 `limit` 条记录，每条截到 `maxChars`。
+## 错误处理与边界行为
 
-上限不是范围内的整数时，抛出 `code: "invalid-prompts"` 的 `AgentKitError`。
-
-传入 `requestUsage: true` 时还会返回 `requestUsage`：每个请求的计费字段（`SessionRequestUsage`：`model`、`usage`、`granularity`、`modelCalls`、`usageByModel` 和 `pricingMultiplier`），按 transcript 顺序排列，和加载后的 transcript 里 `request` 事件的这些字段相同。宿主只做了摘要时，可以用它们逐个请求计价，长上下文请求按它自己的档位计费，和给加载后的 transcript 计价时一样。不传这个选项时不返回。
-
-## 事件
-
-事件的 `kind` 决定 `payload` 的类型。`event.kind === "tool_call"` 之后，`event.payload` 是 `TranscriptEventPayloads["tool_call"]`。Agent 在该 kind 的载荷类型之外添加的字段读作 `unknown`。
-
-事件通过 `agentId`、`parentId`、`requestId`、`payload.callId` 和 `shadowedBy` 互相引用。
-
-这些事件上的 Token 计数遵循[用量约定](/docs/concepts/usage-convention)。日志没有记录的计数是缺失，不是 0。
-
-`sessionAdapterHome` 解析会话服务或用量服务的主目录。直接解码用量时这样调用：`sessionAdapterHome(usage, { home, env })`。见 [Token 用量](/docs/connection/token-usage)。
-
-## 错误与取消
-
-`loadTranscript` 和 `summarizeSession` 的结果是 `Result`：`{ ok: true, value }` 或 `{ ok: false, error }`。`error._tag` 标出失败原因。失败为 `SessionNotFound`、`ReadFailed`、`UnknownFormatGeneration`、`NoAdapterAccepted` 或 `CapabilityUnsupported`。
-
-`signal` 选项中止时，调用以 `signal.reason` 拒绝。
+- **流式遍历错误**：`listSessions` 遇到缺失或不可读目录/文件时，会在流中产出 `{ ref, error }`（`RootMissing` 或 `ReadFailed`）并继续遍历，不会中断整个扫描；若传入不支持会话读取的 Agent，则抛出 `AgentKitError`（`code: "capability-unsupported"`）。
+- **读取错误**：`loadTranscript` 与 `summarizeSession` 返回 `Result`，错误 `_tag` 为 `SessionNotFound`、`ReadFailed`、`UnknownFormatGeneration`、`NoAdapterAccepted` 或 `CapabilityUnsupported`。
+- **取消与路径**：传入的 `signal` 中止时以 `signal.reason` 拒绝。在 Windows 上会话 ref 路径统一使用 `/` 分隔符；`sessionAdapterHome(service, { home, env })` 可解析会话或用量服务的主目录（详见 [Token 用量](/docs/connection/token-usage)）。
