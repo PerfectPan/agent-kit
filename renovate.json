@@ -61,18 +61,22 @@
       "groupName": "size-limit"
     },
     {
-      "extends": ["packages:vitePlus"],
-      "groupName": "vite-plus toolchain"
+      "matchPackageNames": ["vite-plus"],
+      "groupName": "vite-plus toolchain",
+      "prBodyNotes": [
+        "Update the `vite` core alias, `vitest` catalog entry and `oxlint-plugin-eslint` devDependency to match `npm view vite-plus@<version> dependencies` (`scripts/toolchain.test.ts` verifies alignment); follow [Bot Pull Requests](https://github.com/PerfectPan/agent-kit/blob/main/docs/development/release.md#bot-pull-requests)."
+      ]
     },
     {
-      "matchPackageNames": ["oxlint-plugin-eslint"],
-      "groupName": "vite-plus toolchain"
+      "description": "vitest, the vite core alias and oxlint-plugin-eslint must equal vite-plus's exact dependencies (enforced by scripts/toolchain.test.ts), so they move only with a vite-plus upgrade.",
+      "matchPackageNames": ["vitest", "@vitest/**", "@voidzero-dev/vite-plus-core", "oxlint-plugin-eslint"],
+      "enabled": false
     },
     {
       "matchPackageNames": ["effect", "@effect/vitest"],
       "groupName": "effect",
       "prBodyNotes": [
-        "The changeset automation does not detect optional effect peer updates. Add one minor changeset naming both @rivus/agent-kit and @rivus/agent-kit-collab, explaining the new peer version and npm install failure for hosts pinning the old version. Keep the optional peer aligned with the catalog devDependency. Documentation refers to peerDependencies.effect and needs no version edits; follow [Bot Pull Requests](https://github.com/PerfectPan/agent-kit/blob/main/docs/development/release.md#bot-pull-requests)."
+        "DevDependency-only Effect 4.x bumps need no changeset while `peerDependencies.effect` stays compatible. Only add a changeset naming both @rivus/agent-kit and @rivus/agent-kit-collab if the optional `peerDependencies.effect` range changes; follow [Bot Pull Requests](https://github.com/PerfectPan/agent-kit/blob/main/docs/development/release.md#bot-pull-requests)."
       ]
     },
     {
@@ -84,13 +88,12 @@
         "eslint",
         "eslint-plugin-boundaries",
         "eslint-import-resolver-typescript",
-        "oxlint-plugin-eslint",
         "oxc-parser"
       ],
       "minimumReleaseAge": "14 days"
     },
     {
-      "matchDepTypes": ["engines", "devEngines.runtime"],
+      "matchDepTypes": ["engines", "devEngines.runtime", "peerDependencies"],
       "enabled": false
     },
     {

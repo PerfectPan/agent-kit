@@ -434,12 +434,17 @@ function hookColdStartMs(consumer: string): number {
 
 /**
  * A host that installs effect itself: it imports every Effect entry, checks that each resolves the host's effect at
- * the peer version and that every companion entry resolves the host's copy of the shell, runs a program that reads
- * PlatformService through NodePlatformLive under the temporary home, and runs one prompt against the fake ACP agent
- * next to it, and installs and uninstalls a Claude Code bundle through `/harness`
+ * the installed version satisfying the peer range and that every companion entry resolves the host's copy of the shell,
+ * runs a program that reads PlatformService through NodePlatformLive under the temporary home, and runs one prompt
+ * against the fake ACP agent next to it, and installs and uninstalls a Claude Code bundle through `/harness`
  * under that home with an explicit environment.
  */
-function effectConsumerSource(packages: readonly ReleasePackage[], home: string, work: string): string {
+function effectConsumerSource(
+  packages: readonly ReleasePackage[],
+  home: string,
+  work: string,
+  expectedEffectVersion: string
+): string {
   const [{ manifest } = shellOnly()] = packages;
   const specifiers = entrySpecifiers(packages, true);
   const namespaces = specifiers.map((specifier, index) => `import * as entry${index} from "${specifier}";`);
@@ -485,7 +490,7 @@ for (const specifier of ${JSON.stringify(companionEntries)}) {
   assert.equal(resolved, shell, \`\${specifier} resolves another copy of ${manifest.name} than the host\`);
 }
 const { version } = JSON.parse(readFileSync(host, "utf8")) as { version: string };
-assert.equal(version, ${JSON.stringify(manifest.peerDependencies.effect)});
+assert.equal(version, ${JSON.stringify(expectedEffectVersion)});
 
 const program = Effect.gen(function* () {
   const platform = yield* PlatformService;
@@ -704,7 +709,7 @@ try {
   mkdirSync(consumer);
   npmInstall(consumer, tarballs);
   // The installed manifests are the packed ones, in which pnpm replaced the `workspace:` and `catalog:` ranges of the
-  // source manifests with the versions a consumer sees, such as the exact `effect` peer.
+  // source manifests with the versions a consumer sees.
   const packages = sources.map((release) => ({
     ...release,
     manifest: JSON.parse(
@@ -712,6 +717,13 @@ try {
     ) as Manifest
   }));
   const [{ manifest } = shellOnly()] = packages;
+  for (const release of packages) {
+    if (release.manifest.peerDependencies.effect !== manifest.peerDependencies.effect) {
+      throw new Error(
+        `${release.manifest.name} peerDependencies.effect (${release.manifest.peerDependencies.effect}) differs from ${manifest.name} (${manifest.peerDependencies.effect})`
+      );
+    }
+  }
   if (effectCopies(join(consumer, "node_modules")).length > 0) {
     throw new Error("npm installed effect, which must stay an optional peer");
   }
@@ -753,14 +765,17 @@ try {
     throw new Error(`/harness/events took ${coldStart} ms to import and read one payload`);
   }
 
+  const devEffectVersion = (
+    JSON.parse(readFileSync(join(packageRoot, "node_modules/effect/package.json"), "utf8")) as { version: string }
+  ).version;
   const effectConsumer = join(work, "effect-consumer");
   mkdirSync(effectConsumer);
-  npmInstall(effectConsumer, [...tarballs, `effect@${manifest.peerDependencies.effect}`]);
+  npmInstall(effectConsumer, [...tarballs, `effect@${devEffectVersion}`]);
   const copies = effectCopies(join(effectConsumer, "node_modules"));
   if (copies.length !== 1) {
     throw new Error(`expected one copy of effect, found ${copies.length}: ${copies.join(", ")}`);
   }
-  writeFileSync(join(effectConsumer, "consumer.ts"), effectConsumerSource(packages, home, work));
+  writeFileSync(join(effectConsumer, "consumer.ts"), effectConsumerSource(packages, home, work, devEffectVersion));
   cpSync(fakeAgent, join(effectConsumer, "fake-agent.ts"));
   // effect's own declarations name DOM types such as TextDecoderOptions.
   typecheck(effectConsumer, ["ES2024", "DOM"]);

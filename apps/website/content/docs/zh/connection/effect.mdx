@@ -30,6 +30,6 @@ const exit = await Effect.runPromiseExit(program.pipe(Effect.provide(NodePlatfor
 
 ## Peer 依赖
 
-`effect` 必须与 `peerDependencies.effect` 完全一致。见 [安装](/docs/installation)。普通入口不会加载上述可选 peer。
+安装满足 `peerDependencies.effect` 的单份 `effect`。见 [安装](/docs/installation)。普通入口不会加载上述可选 peer。
 
 其他 Effect 入口是 [Harness 安装](/docs/connection/harness)、[ACP](/docs/connection/acp)、[租约](/docs/coordination/leases) 和 [车道](/docs/coordination/lanes)。

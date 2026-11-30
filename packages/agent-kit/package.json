@@ -149,7 +149,7 @@
     "vite-plus": "catalog:"
   },
   "peerDependencies": {
-    "effect": "catalog:"
+    "effect": "^4.0.0"
   },
   "peerDependenciesMeta": {
     "effect": {
