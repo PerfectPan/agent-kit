@@ -4,8 +4,10 @@ import {
   type Bundle,
   ChezmoiExternalOwnerLive,
   FileLedgerRepositoryLive,
+  findLegacy,
   inventory,
   LedgerLock,
+  locatorKey,
   planInstall,
   PlatformArtifactFilesLive,
   ProcessAgentCliLive,
@@ -47,6 +49,8 @@ const BUNDLE: Bundle = {
 };
 /** The same bundle with the marker of what an older version installed without a ledger. */
 const MARKED: Bundle = { ...BUNDLE, legacyMarkers: ["demo-hook"] };
+/** What an older version installed without a ledger: the bundle's command, which carries the marker. */
+const LEGACY_COMMAND = "/opt/demo/bin/demo-hook --agent kimi";
 
 function machine(): Platform {
   const memory = createMemoryPlatform({ home: HOME, env: { HOME, PATH: "" }, now: () => 1_700_000_000_000 });
@@ -222,13 +226,81 @@ describe("Kimi hook entries read back from the ledger", () => {
     // Installed by an older version, without a ledger; it carries the marker.
     await platform.fs.writeAtomic(
       KIMI_CONFIG,
-      `${OWN_CONFIG}\n[[hooks]]\nevent = "SessionStart"\ncommand = "/opt/demo/bin/demo-hook --agent kimi"\n`
+      `${OWN_CONFIG}\n[[hooks]]\nevent = "SessionStart"\ncommand = "${LEGACY_COMMAND}"\n`
     );
     expect(await legacyUninstallPlan(platform, ["demo-hook"])).toEqual([
-      ["remove", true, "SessionStart\u001f/opt/demo/bin/demo-hook --agent kimi"]
+      ["remove", true, `SessionStart\u001f${LEGACY_COMMAND}`]
     ]);
     expect(await uninstallAll(platform, ["demo-hook"])).toEqual({ kept: [], entries: [] });
     // Only the old hook goes; the user's own stays as it was.
     expect(await text(platform, KIMI_CONFIG)).toBe(OWN_CONFIG);
+  });
+});
+
+describe("findLegacy: an older version's untracked Kimi hooks", () => {
+  /** A machine whose Kimi config holds the user's own hook and two untracked hooks of one command under two events. */
+  async function withLegacyHooks(): Promise<Platform> {
+    const platform = machine();
+    await platform.fs.mkdir(HOME);
+    const hook = (event: string): string => `[[hooks]]\nevent = "${event}"\ncommand = "${LEGACY_COMMAND}"\n`;
+    await platform.fs.writeAtomic(KIMI_CONFIG, `${OWN_CONFIG}\n${hook("SessionStart")}\n${hook("Stop")}`);
+    return platform;
+  }
+
+  /** The legacy listing for Kimi under `markers`, as the use case returns it. */
+  const listing = (platform: Platform, legacyMarkers: readonly string[]) =>
+    Effect.runPromise(
+      findLegacy("demo-app", { agents: ["kimi"], legacyMarkers, providers: PROVIDERS }).pipe(
+        Effect.provide(harnessLayer(platform))
+      )
+    );
+
+  /** The keys of the legacy steps an uninstall with `markers` plans, as the listing's entries are keyed. */
+  const removalKeys = (platform: Platform, legacyMarkers: readonly string[]) =>
+    Effect.runPromise(
+      uninstall("demo-app", { providers: PROVIDERS, legacyMarkers }).pipe(
+        Effect.map((report) =>
+          report.plan.steps
+            .filter((step) => step.legacy === true)
+            .map((step) => locatorKey(step.locator))
+            .toSorted()
+        ),
+        Effect.provide(harnessLayer(platform))
+      )
+    );
+
+  it("lists each as a hook by its own event and command, under the locator the ledger would hold", async () => {
+    const platform = await withLegacyHooks();
+    // A `[[hooks]]` entry's identity is its event and command together, so `member` joins them; the entry's own
+    // event and command are what the listing reports.
+    const locator = (event: string) => ({
+      kind: "toml-entry",
+      path: KIMI_CONFIG,
+      pointer: "/hooks",
+      member: `${event}\u001f${LEGACY_COMMAND}`,
+      memberKeys: ["event", "command"]
+    });
+    expect(await listing(platform, ["demo-hook"])).toEqual([
+      {
+        agent: "kimi",
+        locator: locator("SessionStart"),
+        kind: "toml-entry",
+        event: "SessionStart",
+        command: LEGACY_COMMAND,
+        treatment: "replace"
+      },
+      {
+        agent: "kimi",
+        locator: locator("Stop"),
+        kind: "toml-entry",
+        event: "Stop",
+        command: LEGACY_COMMAND,
+        treatment: "replace"
+      }
+    ]);
+    // The user's own hook carries no marker and stays off the listing; what is listed is exactly what an uninstall
+    // with the same markers removes.
+    const listed = (await listing(platform, ["demo-hook"])).map((entry) => locatorKey(entry.locator)).toSorted();
+    expect(await removalKeys(platform, ["demo-hook"])).toEqual(listed);
   });
 });

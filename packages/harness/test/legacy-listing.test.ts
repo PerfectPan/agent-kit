@@ -18,6 +18,7 @@ import {
 } from "../src/application/use-cases/plan-install.js";
 import { uninstall } from "../src/application/use-cases/uninstall.js";
 import { LedgerRepository } from "../src/application/ports.js";
+import type { InstallAdapters } from "../src/domain/bundle/spi/install-adapter.js";
 import type { BundleSnapshot } from "../src/domain/bundle/value-objects/bundle.js";
 import { locatorKey } from "../src/domain/install-plan/value-objects/artifact-locator.js";
 import { type PlanStepSnapshot } from "../src/domain/install-plan/value-objects/plan-step.js";
@@ -191,6 +192,36 @@ const replaceFixture = (home: TestHome, agent: CodingAgentId, installed: BundleS
     }
   });
 
+/**
+ * An `event-list` adapter, as Kimi's `[[hooks]]` is: the harness tests carry no Kimi provider, so grok's adapter
+ * stands in. Its hook list holds elements that carry their own event beside their command and are identified by
+ * both (`memberKeys`), beside a list of plugin references that is not hooks.
+ */
+const eventList: InstallAdapters = {
+  ...testInstall,
+  kimi: {
+    ...testInstall.grok,
+    agent: "kimi",
+    legacySources: (context) => [
+      {
+        kind: "entries",
+        format: "toml",
+        path: `${context.home}/.kimi-code/config.toml`,
+        pointer: "/hooks",
+        memberIn: "element",
+        memberKeys: ["event", "command"]
+      },
+      {
+        kind: "entries",
+        format: "json",
+        path: `${context.home}/.kimi-code/config.json`,
+        pointer: "/plugins",
+        memberIn: "element"
+      }
+    ]
+  }
+};
+
 /** One listed entry as the tests view it: the locator reduced to its file, position and member. */
 interface ExpectedEntry {
   readonly file: string;
@@ -355,6 +386,54 @@ describe("findLegacy: an owner's untracked legacy entries (issue #97)", () => {
       })
     );
   }
+
+  it.effect("an event-list hook source: each entry is a hook by its own event and command, beside other entries", () =>
+    Effect.gen(function* () {
+      const home = testHome();
+      const run = Effect.gen(function* () {
+        // One command under two events, as an older version's hook repeats: each entry is its own hook.
+        const entry = (event: string): string => `[[hooks]]\nevent = "${event}"\ncommand = ${JSON.stringify(LEGACY)}\n`;
+        home.write(".kimi-code/config.toml", `${entry("SessionStart")}\n${entry("Stop")}`);
+        home.write(
+          ".kimi-code/config.json",
+          `${JSON.stringify({ plugins: ["./plugins/legacy-demo.js", "some-other-plugin"] }, null, 2)}\n`
+        );
+        const entries = yield* findLegacy(OWNER, {
+          agents: ["kimi"],
+          legacyMarkers: MARKERS,
+          providers: { install: eventList, hooks: testHooks }
+        });
+        expect(asView(home, entries)).toEqual([
+          {
+            file: "/.kimi-code/config.toml",
+            pointer: "/hooks",
+            member: `SessionStart\u001f${LEGACY}`,
+            kind: "toml-entry",
+            event: "SessionStart",
+            command: LEGACY,
+            treatment: "replace"
+          },
+          {
+            file: "/.kimi-code/config.toml",
+            pointer: "/hooks",
+            member: `Stop\u001f${LEGACY}`,
+            kind: "toml-entry",
+            event: "Stop",
+            command: LEGACY,
+            treatment: "replace"
+          },
+          {
+            file: "/.kimi-code/config.json",
+            pointer: "/plugins",
+            member: "./plugins/legacy-demo.js",
+            kind: "json-entry",
+            treatment: "replace"
+          }
+        ]);
+      });
+      yield* run.pipe(Effect.provide(home.layer()));
+    })
+  );
 
   it.effect(
     "claude-code: a hook the ledger holds at its event is protected, and the plan preserves it as a conflict",

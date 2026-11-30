@@ -3,6 +3,7 @@ import type { InstallProviders } from "../providers.js";
 import { definedFields, type CodingAgentId } from "@rivus/agent-kit-catalog/public";
 import type { PlatformService } from "@rivus/agent-kit-platform/effect";
 import * as Effect from "effect/Effect";
+import * as z from "zod/mini";
 
 import { checkOwnerMarkers, type InvalidBundle } from "../../domain/bundle/value-objects/bundle.js";
 import { type HookCompat } from "../../domain/bundle/services/hook-registrations.js";
@@ -61,19 +62,34 @@ export type FindLegacyServices = ArtifactFiles | LedgerRepository | PlatformServ
 
 /** Whether a locator addresses one hook of a configuration file's hook events, rather than another kind of entry. */
 function isHookLocator(locator: ArtifactLocatorSnapshot): boolean {
-  return locator.memberIn === "hook-group" || (locator.pointer?.startsWith("/hooks/") ?? false);
+  // An `event-list` element, such as Kimi's `[[hooks]]` entry, is identified by its own event beside its command.
+  return (
+    locator.memberKeys !== undefined ||
+    locator.memberIn === "hook-group" ||
+    (locator.pointer?.startsWith("/hooks/") ?? false)
+  );
 }
 
-/** The event and command of a hook entry, with the event as the agent names it, or `undefined` for another entry. */
+/** An `event-list` hook element: the event that fires it beside the command it runs. */
+const eventListHook = z.object({ event: z.string(), command: z.string() });
+
+/**
+ * The event and command of a hook entry, with the event as the agent names it, or `undefined` for another entry.
+ * An `event-list` element's `member` joins its event and command, so both are read from the element itself.
+ */
 function hookOf(
   locator: ArtifactLocatorSnapshot,
   observation: LegacyObservation
-): { readonly event: string } | undefined {
+): { readonly event: string; readonly command: string | undefined } | undefined {
   if (!isHookLocator(locator)) {
     return undefined;
   }
+  if (locator.memberKeys !== undefined) {
+    const hook = eventListHook.safeParse(observation.observed.content);
+    return hook.success ? hook.data : undefined;
+  }
   const event = observation.event ?? pointerTail(locator.pointer);
-  return event === undefined ? undefined : { event };
+  return event === undefined ? undefined : { event, command: locator.member };
 }
 
 /**
@@ -153,7 +169,7 @@ export function findLegacy(
             kind: locator.kind,
             treatment,
             event: hook?.event,
-            command: hook === undefined ? undefined : locator.member
+            command: hook?.command
           })
         );
       }
