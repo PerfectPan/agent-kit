@@ -71,7 +71,9 @@ export const kimiInstallAdapter: InstallAdapter = {
       format: KIMI_HOOK_FORMAT,
       path: kimiConfigFile(context),
       pointer: KIMI_HOOKS_POINTER,
-      memberIn: "element"
+      memberIn: "element",
+      // A find must be the locator of the entry the ledger holds for the hook, which the event and command identify.
+      memberKeys: KIMI_HOOK_MEMBER_KEYS
     }
   ]
 };

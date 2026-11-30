@@ -24,7 +24,13 @@ import {
   nowIso,
   saveLedger
 } from "../services/ledger-session.js";
-import { observe, type RegistrationLookup, registrationLookup, registrationState } from "../services/observe.js";
+import {
+  memberKeysLookup,
+  observe,
+  type RegistrationLookup,
+  registrationLookup,
+  registrationState
+} from "../services/observe.js";
 import type { HarnessServices } from "./plan-install.js";
 import {
   AgentCli,
@@ -525,7 +531,8 @@ export function applyInstall(
       const { loaded } = yield* lockLedger(record.scope, {
         waitMs: options.lockWaitMs ?? DEFAULT_LOCK_WAIT_MS,
         lineage: basedOn.ledgerLineage,
-        registrations: registrationLookup(record.adapters, record.context)
+        registrations: registrationLookup(record.adapters, record.context),
+        memberKeys: yield* memberKeysLookup(record.adapters, record.context)
       });
       return yield* applyLocked(record, loaded);
     })

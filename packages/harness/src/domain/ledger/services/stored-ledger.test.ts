@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { type ArtifactLocatorSnapshot, locatorKey } from "../../install-plan/value-objects/artifact-locator.js";
 import { LEDGER_SCHEMA_VERSION, Ledger, type LedgerSnapshot } from "../aggregates/ledger.js";
 import type { LedgerEntrySnapshot } from "../entities/ledger-entry.js";
-import { readStoredLedger } from "./stored-ledger.js";
+import { type MemberKeysLookup, readStoredLedger } from "./stored-ledger.js";
 
 /** A hook in a settings file, spelled as 0.28.0 spelled a path it resolved on Windows: the directories realpath
  * answered for, with backslashes, and the file appended with `/`. */
@@ -60,8 +60,8 @@ const empty: LedgerSnapshot = {
   pending: []
 };
 
-function read(snapshot: LedgerSnapshot): LedgerSnapshot {
-  const result = readStoredLedger(snapshot);
+function read(snapshot: LedgerSnapshot, memberKeys?: MemberKeysLookup): LedgerSnapshot {
+  const result = readStoredLedger(snapshot, memberKeys);
   if (!result.ok) {
     throw new Error(JSON.stringify(result.error));
   }
@@ -234,4 +234,101 @@ describe("readStoredLedger", () => {
       expect(Ledger.restore(readOnce)).toMatchObject({ ok: false, error: { _tag: "InvalidLedger" } });
     }
   );
+});
+
+describe("readStoredLedger with memberKeys", () => {
+  /** A Kimi `[[hooks]]` entry as 0.28.0 stored it: no `memberKeys`, and a path it resolved on Windows. */
+  const kimiHook: ArtifactLocatorSnapshot = {
+    kind: "toml-entry",
+    path: String.raw`C:\me\.kimi-code/config.toml`,
+    pointer: "/hooks",
+    member: "SessionStart\u001f/opt/demo/bin/demo-hook --agent kimi",
+    memberIn: "element"
+  };
+  const KIMI_KEYS = ["event", "command"];
+  const readKimi: ArtifactLocatorSnapshot = {
+    ...kimiHook,
+    path: "C:/me/.kimi-code/config.toml",
+    memberKeys: KIMI_KEYS
+  };
+  const lookup: MemberKeysLookup = (locator) =>
+    locator.path === "C:/me/.kimi-code/config.toml" && locator.pointer === "/hooks" ? KIMI_KEYS : undefined;
+  const kimiEntry: LedgerEntrySnapshot = { ...entry, locator: kimiHook };
+  const ledger: LedgerSnapshot = {
+    ...empty,
+    entries: { [locatorKey(kimiHook)]: kimiEntry },
+    pending: [{ ...stored.pending[0]!, locator: kimiHook }],
+    kept: { [locatorKey(kimiHook)]: { locator: kimiHook, owner: "other-app", keptAt: KEPT_AT } }
+  };
+  it("gives every element locator of the file the lookup names its keys, the path as read, under the key it was stored", () => {
+    const readOnce = readStoredLedger(ledger, lookup);
+    expect(readOnce.ok && readOnce.value).toStrictEqual({
+      ...empty,
+      entries: { [locatorKey(readKimi)]: { ...kimiEntry, locator: readKimi } },
+      pending: [{ ...ledger.pending[0], locator: readKimi }],
+      kept: { [locatorKey(readKimi)]: { locator: readKimi, owner: "other-app", keptAt: KEPT_AT } }
+    });
+    // Keys are not part of a locator's key, and a locator with its keys is left as it is.
+    expect(readOnce.ok && readStoredLedger(readOnce.value, lookup)).toEqual(readOnce);
+  });
+
+  it("leaves a locator the lookup does not name, one with keys, a hook group and a non-entry as stored", () => {
+    const elsewhere: ArtifactLocatorSnapshot = {
+      kind: "toml-entry",
+      path: "/u/me/.other/config.toml",
+      pointer: "/hooks",
+      member: "elsewhere",
+      memberIn: "element"
+    };
+    // The last three are in the file the lookup names: a locator with keys of its own keeps them, a hook group takes
+    // none, and a file is no element. Each is read with its path as the kit spells it, and nothing else changes.
+    const forward = "C:/me/.kimi-code/config.toml";
+    const ownKeys: ArtifactLocatorSnapshot = { ...kimiHook, member: "own", memberKeys: ["name"] };
+    const group: ArtifactLocatorSnapshot = { ...kimiHook, member: "grouped", memberIn: "hook-group" };
+    const file: ArtifactLocatorSnapshot = { kind: "file", path: String.raw`C:\me\.kimi-code/config.toml` };
+    const records = [elsewhere, ownKeys, group, file];
+    const snapshot: LedgerSnapshot = {
+      ...empty,
+      entries: Object.fromEntries(records.map((locator) => [locatorKey(locator), { ...kimiEntry, locator }]))
+    };
+    const asRead = [elsewhere, ...[ownKeys, group, file].map((locator) => ({ ...locator, path: forward }))];
+    const readOnce = readStoredLedger(snapshot, lookup);
+    expect(readOnce.ok && Object.values(readOnce.value.entries).map(({ locator }) => locator)).toStrictEqual(asRead);
+    expect(readOnce.ok && Object.keys(readOnce.value.entries)).toStrictEqual(asRead.map(locatorKey));
+  });
+
+  it("reads a legacy operation's locator for its path alone: it addresses its element as the scan that planned it did", () => {
+    const legacyRemoval: ArtifactLocatorSnapshot = {
+      kind: "toml-entry",
+      path: String.raw`C:\me\.kimi-code/config.toml`,
+      pointer: "/hooks",
+      member: "/opt/demo/bin/demo-hook --agent kimi"
+    };
+    const snapshot: LedgerSnapshot = {
+      ...ledger,
+      pending: [
+        {
+          ...ledger.pending[0]!,
+          action: "remove",
+          precondition: { hash: `sha256:${"b".repeat(64)}` },
+          legacy: true,
+          locator: legacyRemoval
+        }
+      ]
+    };
+    const readOnce = readStoredLedger(snapshot, lookup);
+    expect(readOnce.ok && readOnce.value.pending[0]?.locator).toStrictEqual({
+      ...legacyRemoval,
+      path: "C:/me/.kimi-code/config.toml"
+    });
+    // The entry beside it has its keys.
+    expect(readOnce.ok && Object.values(readOnce.value.entries).map(({ locator }) => locator.memberKeys)).toEqual([
+      KIMI_KEYS
+    ]);
+  });
+
+  it("restores: what it reads is a ledger the domain accepts", () => {
+    const restored = Ledger.restore(read(ledger, lookup));
+    expect(restored.ok && restored.value.entries().map(({ locator }) => locator.memberKeys)).toEqual([KIMI_KEYS]);
+  });
 });

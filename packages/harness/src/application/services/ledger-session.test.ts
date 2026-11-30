@@ -2,6 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 
+import { type ArtifactLocatorSnapshot } from "../../domain/install-plan/value-objects/artifact-locator.js";
 import { LedgerRepository, type LedgerRepositoryShape } from "../ports.js";
 import { type LedgerSchemaVersion, type LedgerSnapshot } from "../../domain/ledger/aggregates/ledger.js";
 import { locatorKey } from "../../domain/install-plan/value-objects/artifact-locator.js";
@@ -115,6 +116,35 @@ describe("loadLedger", () => {
       }).pipe(Effect.provideService(LedgerRepository, holding(stored)));
     }
   );
+
+  it.effect("restores the memberKeys a lookup gives an element locator stored without them", () => {
+    // As 0.28.0 saved a Kimi hook once it had read the ledger through a shape without `memberKeys`.
+    const hook = {
+      kind: "toml-entry",
+      path: "/u/me/.kimi-code/config.toml",
+      pointer: "/hooks",
+      member: "SessionStart\u001f/opt/demo/bin/demo-hook --agent kimi",
+      memberIn: "element"
+    } as const satisfies ArtifactLocatorSnapshot;
+    const entry: LedgerEntrySnapshot = { ...hookEntry(hook.path), locator: hook };
+    const stored: LedgerSnapshot = {
+      schemaVersion: 2,
+      lineage: "fixture",
+      revision: 1,
+      entries: { [locatorKey(hook)]: entry },
+      pending: []
+    };
+    const keys = (locator: ArtifactLocatorSnapshot): readonly string[] | undefined =>
+      locator.path === hook.path && locator.pointer === hook.pointer ? ["event", "command"] : undefined;
+    return Effect.gen(function* () {
+      expect((yield* loadLedger(scope)).ledger.entries().map((item) => item.locator)).toEqual([hook]);
+      const loaded = yield* loadLedger(scope, undefined, keys);
+      const keyed = { ...hook, memberKeys: ["event", "command"] };
+      expect(loaded.ledger.entries().map((item) => item.locator)).toEqual([keyed]);
+      // Under the key it was stored under, so that what the next change saves carries the keys.
+      expect(loaded.ledger.toSnapshot().entries).toEqual({ [locatorKey(hook)]: { ...entry, locator: keyed } });
+    }).pipe(Effect.provideService(LedgerRepository, holding(stored)));
+  });
 
   it.effect("refuses an external repository's ledger of an unknown version before reading its records", () => {
     // A repository that leaves the version to the kit hands over what a newer kit wrote: a version this one does not

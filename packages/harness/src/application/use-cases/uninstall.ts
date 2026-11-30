@@ -15,7 +15,7 @@ import { fromResult } from "../services/from-result.js";
 import { type InstallPlan, recordOf } from "../services/install-plan-handle.js";
 import { ledgerScope, type ScopeOptions } from "../services/ledger-scope.js";
 import { DEFAULT_LOCK_WAIT_MS, lockLedger } from "../services/ledger-session.js";
-import { registrationLookup } from "../services/observe.js";
+import { memberKeysLookup, registrationLookup } from "../services/observe.js";
 import { buildPlan, type HarnessServices, planSetup, requireUserScope } from "./plan-install.js";
 import type { ArtifactFailure } from "../ports.js";
 
@@ -72,7 +72,8 @@ export function uninstall(
       const scope = yield* ledgerScope(options);
       const { loaded } = yield* lockLedger(scope, {
         waitMs: options.lockWaitMs ?? DEFAULT_LOCK_WAIT_MS,
-        registrations: registrationLookup(setup.adapters, setup.context)
+        registrations: registrationLookup(setup.adapters, setup.context),
+        memberKeys: yield* memberKeysLookup(setup.adapters, setup.context)
       });
       // Legacy Artifacts are in no ledger entry, so with markers every agent with an adapter is searched.
       const searched = bundle.legacyMarkers().length > 0 ? (Object.keys(setup.adapters) as CodingAgentId[]) : [];

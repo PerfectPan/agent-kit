@@ -350,11 +350,11 @@ function makeArtifactFiles(platform: FilesPlatform): ArtifactFilesShape {
         }
         return files;
       }
-      const { path, format, pointer, memberIn } = source;
+      const { path, format, pointer, memberIn, memberKeys } = source;
       const { symlinkTarget } = yield* inspect(path);
       const { data } = yield* document(path, format);
       const kind = format === "toml" ? "toml-entry" : "json-entry";
-      return listEntries(data, pointer, memberIn).map((entry) => ({
+      return listEntries(data, pointer, memberIn, memberKeys).map((entry) => ({
         locator: { kind, path, ...entry.locator } as ArtifactLocatorSnapshot,
         read: definedFields({ kind, content: entry.value, symlinkTarget } satisfies ArtifactRead)
       }));
