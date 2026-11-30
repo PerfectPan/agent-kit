@@ -1,5 +1,11 @@
 # Change Log - @rivus/agent-kit
 
+## 0.29.1
+
+### Patch Changes
+
+- [#378](https://github.com/PerfectPan/agent-kit/pull/378) [`01c8a15`](https://github.com/PerfectPan/agent-kit/commit/01c8a15fcb8626167da53ab9f6d1ab6e0164f41c) Thanks [@PerfectPan](https://github.com/PerfectPan)! - Match reasoning-effort model suffixes in createPricing and inherit the prior conversation model on model-less Antigravity CLI CHECKPOINT usage.
+
 ## 0.29.0
 
 ### Minor Changes

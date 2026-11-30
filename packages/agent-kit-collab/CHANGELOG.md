@@ -1,5 +1,12 @@
 # Change Log - @rivus/agent-kit-collab
 
+## 0.29.1
+
+### Patch Changes
+
+- Updated dependencies [[`01c8a15`](https://github.com/PerfectPan/agent-kit/commit/01c8a15fcb8626167da53ab9f6d1ab6e0164f41c)]:
+  - @rivus/agent-kit@0.29.1
+
 ## 0.29.0
 
 ### Patch Changes
