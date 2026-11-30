@@ -1,5 +1,13 @@
 # Change Log - @rivus/agent-kit-collab
 
+## 0.29.0
+
+### Patch Changes
+
+- [#377](https://github.com/PerfectPan/agent-kit/pull/377) [`46c28dd`](https://github.com/PerfectPan/agent-kit/commit/46c28ddd7eebb6d81355a43a04bd7ac62cf57ca7) Thanks [@PerfectPan](https://github.com/PerfectPan)! - Relax the optional `effect` peer dependency from an exact version to `^4.0.0` so compatible Effect 4.x hosts can upgrade `effect` or the kit independently while still resolving one shared Effect copy per process.
+- Updated dependencies [[`2998798`](https://github.com/PerfectPan/agent-kit/commit/2998798419e2b2419ab4899caa54db3eb291a75a), [`7c0f9c9`](https://github.com/PerfectPan/agent-kit/commit/7c0f9c9a7e37fa2eef17fd89b97cf4e3638e4d37), [`8d43272`](https://github.com/PerfectPan/agent-kit/commit/8d4327274b519549849b848de87cec56c7acff6d), [`7df5ff5`](https://github.com/PerfectPan/agent-kit/commit/7df5ff516b49dea16f08e4f8eea737c55106314b), [`656fa06`](https://github.com/PerfectPan/agent-kit/commit/656fa068b5ac8690dbd8ae8fa888a73ef20dee7e), [`bca4bc2`](https://github.com/PerfectPan/agent-kit/commit/bca4bc2e59cf0080c4fa1293ae158b42c2f93e73), [`46c28dd`](https://github.com/PerfectPan/agent-kit/commit/46c28ddd7eebb6d81355a43a04bd7ac62cf57ca7), [`ed8e6af`](https://github.com/PerfectPan/agent-kit/commit/ed8e6af9f78264586afe6b405a75bcd36d3b64dd), [`7c0f9c9`](https://github.com/PerfectPan/agent-kit/commit/7c0f9c9a7e37fa2eef17fd89b97cf4e3638e4d37)]:
+  - @rivus/agent-kit@0.29.0
+
 ## 0.28.0
 
 ### Patch Changes
