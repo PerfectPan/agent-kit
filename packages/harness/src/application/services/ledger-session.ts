@@ -14,7 +14,7 @@ import {
 import { type LedgerBusy } from "../../domain/ledger/errors/ledger-busy.js";
 import { type LedgerVersionUnsupported } from "../../domain/ledger/errors/ledger-version-unsupported.js";
 import { type PendingProbe } from "../../domain/ledger/entities/pending-operation.js";
-import { readStoredLedger } from "../../domain/ledger/services/stored-ledger.js";
+import { type MemberKeysLookup, readStoredLedger } from "../../domain/ledger/services/stored-ledger.js";
 import { fromResult } from "./from-result.js";
 import { observe, type RegistrationLookup } from "./observe.js";
 import {
@@ -48,11 +48,13 @@ export const nowIso: Effect.Effect<string, never, PlatformService> = Effect.gen(
 
 /**
  * The scope's ledger, or a new empty one when the scope has none stored: with `lineage` (the lineage a plan was built
- * on, which a first apply keeps) or a fresh one.
+ * on, which a first apply keeps) or a fresh one. With `memberKeys`, an element locator stored without its keys gets
+ * them from the lookup (see `readStoredLedger`).
  */
 export function loadLedger(
   scope: LedgerScope,
-  lineage?: string
+  lineage?: string,
+  memberKeys?: MemberKeysLookup
 ): Effect.Effect<LoadedLedger, LedgerReadError, LedgerRepository> {
   return Effect.gen(function* () {
     const snapshot = yield* (yield* LedgerRepository).load(scope);
@@ -75,7 +77,7 @@ export function loadLedger(
     }
     // Whatever repository held it, the ledger is read in the spelling the kit compares paths by, so that every
     // repository yields the one the file repository would; a record that cannot be settled is refused here.
-    const read = readStoredLedger(snapshot);
+    const read = readStoredLedger(snapshot, memberKeys);
     if (!read.ok) {
       return yield* Effect.fail(read.error);
     }
@@ -151,6 +153,8 @@ export interface LockLedgerOptions {
   readonly lineage?: string;
   /** How to read command-line registrations when probing pending operations. */
   readonly registrations?: RegistrationLookup;
+  /** The `memberKeys` to restore on element locators stored without them. */
+  readonly memberKeys?: MemberKeysLookup;
 }
 
 /**
@@ -167,6 +171,10 @@ export function lockLedger(
 > {
   return Effect.gen(function* () {
     yield* (yield* LedgerLock).acquire(scope, { waitMs: options.waitMs });
-    return yield* recoverPending(scope, yield* loadLedger(scope, options.lineage), options.registrations);
+    return yield* recoverPending(
+      scope,
+      yield* loadLedger(scope, options.lineage, options.memberKeys),
+      options.registrations
+    );
   });
 }

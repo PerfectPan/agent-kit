@@ -48,8 +48,9 @@ function foreignSource(file: ForeignHookFile, runner: CodingAgentId): LegacyHook
     ];
   }
   if (layout === "event-list" || layout === "named-hooks") {
-    // The elements carry their event in an `event` field (or under named hook keys), which the entries scan cannot
-    // address; the owner's markers judge its finds instead.
+    // Each element names its own event (or sits under a named hook key), so there is no event to restrict a runner's
+    // finds to; such a file is not scanned for a runner, and the owner's own `legacySources` find its hooks, by the
+    // keys they declare where an element has them.
     return [];
   }
   return [...events].map((event) => ({

@@ -102,6 +102,23 @@ const posix = {
   }
 };
 
+/** A Kimi `[[hooks]]` entry: an element identified by its event and command, the keys it is built from stored with
+ * it, since the editor finds the element by them. */
+const kimiHook: ArtifactLocatorSnapshot = {
+  kind: "toml-entry",
+  path: "/u/me/.kimi-code/config.toml",
+  pointer: "/hooks",
+  member: "SessionStart\u001f/opt/demo/bin/demo-hook --agent kimi",
+  memberIn: "element",
+  memberKeys: ["event", "command"]
+};
+const kimi = {
+  ...windows,
+  entries: { [locatorKey(kimiHook)]: { ...entry, locator: kimiHook } },
+  pending: [{ ...windows.pending[0], locator: kimiHook }],
+  kept: { [locatorKey(kimiHook)]: { locator: kimiHook, owner: "other-app", keptAt } }
+};
+
 const decode = (snapshot: object) => {
   const decoded = decodeLedger(`${JSON.stringify(snapshot)}\n`);
   if (!decoded.ok) {
@@ -131,6 +148,21 @@ describe("decodeLedger", () => {
     expect(decode(posix)).toStrictEqual(posix);
   });
 
+  it("keeps a locator's memberKeys, in an entry, a pending operation and a kept record", () => {
+    const decoded = decode(kimi);
+    expect(decoded).toStrictEqual(kimi);
+    const locators = [
+      decoded.entries[locatorKey(kimiHook)]?.locator,
+      decoded.pending[0]?.locator,
+      decoded.kept?.[locatorKey(kimiHook)]?.locator
+    ];
+    expect(locators.map((locator) => locator?.memberKeys)).toEqual([
+      ["event", "command"],
+      ["event", "command"],
+      ["event", "command"]
+    ]);
+  });
+
   it("leaves a map the file does not have absent, not empty", () => {
     const { kept: _kept, directories: _directories, ...without } = windows;
     expect(decode(without)).toStrictEqual(without);
@@ -155,7 +187,7 @@ describe("encodeLedger", () => {
     // Which version a ledger is stored in is `saveLedger`'s to set, for every repository alike; the repository
     // stores what it is given and `load` hands it back, as the repository conformance suite requires.
     for (const schemaVersion of [LEDGER_SCHEMA_VERSION, 3]) {
-      for (const snapshot of [windows, posix]) {
+      for (const snapshot of [windows, posix, kimi]) {
         expect(written({ ...decode(snapshot), schemaVersion })).toStrictEqual({ ...snapshot, schemaVersion });
       }
     }
@@ -164,7 +196,7 @@ describe("encodeLedger", () => {
   });
 
   it("writes a ledger that reads back as the same one, in the version written", () => {
-    for (const snapshot of [windows, posix]) {
+    for (const snapshot of [windows, posix, kimi]) {
       const text = encodeLedger(decode(snapshot));
       expect(decodeLedger(text)).toEqual({ ok: true, value: JSON.parse(text) });
     }

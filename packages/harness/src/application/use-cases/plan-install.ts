@@ -61,7 +61,7 @@ import type { PendingOperations } from "../../domain/ledger/errors/pending-opera
 import type { HookDialects } from "../../domain/lifecycle/spi/hook-dialect.js";
 import { hashContent } from "../services/content-hash.js";
 import { scanLegacy } from "../services/legacy-scan.js";
-import { observe, registrationLookup } from "../services/observe.js";
+import { memberKeysLookup, observe, registrationLookup } from "../services/observe.js";
 import { resolveIo, resolvePath } from "../services/resolve-path.js";
 import type { StrategyUnavailable } from "../errors.js";
 import { fromResult } from "../services/from-result.js";
@@ -72,6 +72,7 @@ import {
   registerPlan
 } from "../services/install-plan-handle.js";
 import { ledgerScope, type ScopeOptions } from "../services/ledger-scope.js";
+import type { MemberKeysLookup } from "../../domain/ledger/services/stored-ledger.js";
 import {
   DEFAULT_LOCK_WAIT_MS,
   type LedgerLockError,
@@ -158,7 +159,13 @@ function adapterOf(setup: PlanSetup, agent: CodingAgentId): InstallAdapter {
 export function loadPlanSetup(
   options: ScopeOptions & { readonly agents: readonly CodingAgentId[]; readonly providers: InstallProviders }
 ): Effect.Effect<
-  { readonly setup: PlanSetup; readonly scope: LedgerScope; readonly loaded: LoadedLedger },
+  {
+    readonly setup: PlanSetup;
+    readonly scope: LedgerScope;
+    readonly loaded: LoadedLedger;
+    /** The `memberKeys` of the adapters' `event-list` hook files, for reading the ledger again under the lock. */
+    readonly memberKeys: MemberKeysLookup;
+  },
   LedgerReadError,
   PlatformService | LedgerRepository
 > {
@@ -168,8 +175,9 @@ export function loadPlanSetup(
       adapterOf(setup, agent);
     }
     const scope = yield* ledgerScope(options);
-    const loaded = yield* loadLedger(scope);
-    return { setup, scope, loaded };
+    const memberKeys = yield* memberKeysLookup(setup.adapters, setup.context);
+    const loaded = yield* loadLedger(scope, undefined, memberKeys);
+    return { setup, scope, loaded, memberKeys };
   });
 }
 
@@ -602,12 +610,12 @@ export function planInstall(
   return Effect.gen(function* () {
     requireUserScope(options);
     const checked = yield* fromResult(Bundle.restore(bundle));
-    const { setup, scope, loaded: initial } = yield* loadPlanSetup(options);
+    const { setup, scope, loaded: initial, memberKeys } = yield* loadPlanSetup(options);
     let loaded = initial;
     if (loaded.ledger.pending.length > 0) {
       const registrations = registrationLookup(setup.adapters, setup.context);
       const waitMs = options.lockWaitMs ?? DEFAULT_LOCK_WAIT_MS;
-      loaded = (yield* Effect.scoped(lockLedger(scope, { waitMs, registrations }))).loaded;
+      loaded = (yield* Effect.scoped(lockLedger(scope, { waitMs, registrations, memberKeys }))).loaded;
     }
     const available = yield* probeCommands(options.agents, setup);
     const { rendered, droppedHooks } = yield* renderBundle(checked, options.agents, setup, {

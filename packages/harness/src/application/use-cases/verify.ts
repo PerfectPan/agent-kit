@@ -19,7 +19,7 @@ import { type PendingOperations } from "../../domain/ledger/errors/pending-opera
 import type { StrategyUnavailable } from "../errors.js";
 import { fromResult } from "../services/from-result.js";
 import { ledgerScope, type ScopeOptions } from "../services/ledger-scope.js";
-import { observe, registrationLookup } from "../services/observe.js";
+import { memberKeysLookup, observe, registrationLookup } from "../services/observe.js";
 import {
   DEFAULT_LOCK_WAIT_MS,
   type LedgerLockError,
@@ -92,7 +92,8 @@ export function verify(
     const scope = yield* ledgerScope(options);
     const setup = yield* planSetup(options);
     const registrations = registrationLookup(setup.adapters, setup.context);
-    const { ledger } = yield* loadLedger(scope);
+    const memberKeys = yield* memberKeysLookup(setup.adapters, setup.context);
+    const { ledger } = yield* loadLedger(scope, undefined, memberKeys);
     let desired: readonly DesiredArtifact[] = [];
     if (options.bundle !== undefined) {
       const bundle = yield* fromResult(Bundle.restore(options.bundle));
@@ -138,7 +139,8 @@ export function verify(
       Effect.gen(function* () {
         const { loaded } = yield* lockLedger(scope, {
           waitMs: options.lockWaitMs ?? DEFAULT_LOCK_WAIT_MS,
-          registrations
+          registrations,
+          memberKeys
         });
         const again = entriesInScope(loaded.ledger);
         const verification = verifyOwner(again, yield* watch(again), desired);

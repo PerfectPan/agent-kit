@@ -14,7 +14,9 @@ import {
 } from "../../domain/bundle/services/registration-record.js";
 import { type ArtifactLocatorSnapshot, isWithin } from "../../domain/install-plan/value-objects/artifact-locator.js";
 import { type ObservedArtifact } from "../../domain/install-plan/spi/observed-artifact.js";
+import { type MemberKeysLookup } from "../../domain/ledger/services/stored-ledger.js";
 import { hashContent } from "./content-hash.js";
+import { expandHookSourcePattern } from "./hook-source-pattern.js";
 import { ArtifactFiles, type ArtifactFailure, type ArtifactRead } from "../ports.js";
 import { resolvePath } from "./resolve-path.js";
 
@@ -33,6 +35,34 @@ export function registrationLookup(adapters: InstallAdapters, context: InstallCo
     }
     return undefined;
   };
+}
+
+/** The `memberKeys` of an `event-list` hook file's elements: each carries its own event beside its command. */
+export const EVENT_LIST_MEMBER_KEYS: readonly string[] = ["event", "command"];
+
+/**
+ * The `memberKeys` a stored element locator of an `event-list` hook file was built from, for a ledger an earlier
+ * version of the kit stored without them: every such file the adapters declare, by its resolved path and the pointer
+ * of its hook list, as a stored locator names them. A locator in any other file or at any other pointer gets none.
+ */
+export function memberKeysLookup(
+  adapters: InstallAdapters,
+  context: InstallContext
+): Effect.Effect<MemberKeysLookup, never, PlatformService> {
+  return Effect.gen(function* () {
+    const lists = new Set<string>();
+    for (const adapter of Object.values(adapters)) {
+      for (const source of adapter?.hookSources?.(context) ?? []) {
+        if (source.layout !== "event-list") {
+          continue;
+        }
+        for (const path of yield* expandHookSourcePattern(source.path)) {
+          lists.add(`${yield* Effect.orElseSucceed(resolvePath(path), () => path)}${source.pointer ?? "/hooks"}`);
+        }
+      }
+    }
+    return (locator) => (lists.has(`${locator.path}${locator.pointer ?? ""}`) ? EVENT_LIST_MEMBER_KEYS : undefined);
+  });
 }
 
 /** Resolve declared agent homes, never a link below them: the command line also writes those descendant paths. */

@@ -1,4 +1,4 @@
-import { err, ok, type Result } from "@rivus/agent-kit-catalog/public";
+import { definedFields, err, ok, type Result } from "@rivus/agent-kit-catalog/public";
 
 import type { UnexpectedShape } from "../../application/ports.js";
 import {
@@ -201,14 +201,16 @@ export function entryEdits(
 /**
  * The entries a document holds under `pointer`: each hook of an event's hook groups when `memberIn` is `hook-group`
  * (the pointer names the object of events, such as `/hooks`), or each element of the list at `pointer`. Only
- * elements with an identity are listed, since only those can be addressed.
+ * elements with an identity are listed, since only those can be addressed. With `memberKeys`, an element is
+ * identified by them, as a locator rendered with them is, so a listed locator matches the ledger's entry for it.
  */
 export function listEntries(
   data: Document | undefined,
   pointer: string,
-  memberIn: "element" | "hook-group"
+  memberIn: "element" | "hook-group",
+  memberKeys?: readonly string[]
 ): readonly {
-  readonly locator: Pick<ArtifactLocatorSnapshot, "pointer" | "member" | "memberIn">;
+  readonly locator: Pick<ArtifactLocatorSnapshot, "pointer" | "member" | "memberIn" | "memberKeys">;
   readonly value: JsonValue;
 }[] {
   const keys = pointerKeys(pointer);
@@ -217,8 +219,10 @@ export function listEntries(
   if (memberIn === "element") {
     return Array.isArray(container)
       ? container.flatMap((element) => {
-          const member = identity(element);
-          return member === undefined ? [] : [{ locator: { pointer, member }, value: element as JsonValue }];
+          const member = identity(element, memberKeys);
+          return member === undefined
+            ? []
+            : [{ locator: definedFields({ pointer, member, memberKeys }), value: element as JsonValue }];
         })
       : [];
   }

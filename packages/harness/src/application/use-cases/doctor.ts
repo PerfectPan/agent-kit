@@ -27,7 +27,7 @@ import { hookProgram, programCandidates } from "../services/hook-program.js";
 import { expandHookSourcePattern } from "../services/hook-source-pattern.js";
 import { ledgerScope, type ScopeOptions } from "../services/ledger-scope.js";
 import { type LedgerReadError, loadLedger } from "../services/ledger-session.js";
-import { observe, registrationLookup } from "../services/observe.js";
+import { EVENT_LIST_MEMBER_KEYS, memberKeysLookup, observe, registrationLookup } from "../services/observe.js";
 import { type HarnessServices, planSetup, type PlanSetup, requireUserScope } from "./plan-install.js";
 import { resolvePath } from "../services/resolve-path.js";
 import { ArtifactFiles, LedgerLock } from "../ports.js";
@@ -196,7 +196,7 @@ function hooksInFile(
             pointer,
             member: elementMember([event, command]),
             memberIn: "element",
-            memberKeys: ["event", "command"]
+            memberKeys: EVENT_LIST_MEMBER_KEYS
           }
         });
       }
@@ -330,7 +330,9 @@ export function doctor(options: DoctorOptions): Effect.Effect<readonly Check[], 
     const platform = yield* PlatformService;
     const checks: Check[] = [];
 
-    const loaded = yield* Effect.result(loadLedger(scope));
+    const loaded = yield* Effect.result(
+      loadLedger(scope, undefined, yield* memberKeysLookup(setup.adapters, setup.context))
+    );
     if (loaded._tag === "Failure") {
       checks.push({
         name: "ledger",

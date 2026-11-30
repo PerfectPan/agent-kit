@@ -52,10 +52,19 @@ export type ArtifactSource =
       readonly path: string;
       readonly pointer: string;
       readonly memberIn: "element" | "hook-group";
+      /**
+       * For `element`: the object keys whose string values identify an element, as the locators this adapter renders
+       * name them (`memberKeys`), so that a find is the locator of the entry the ledger holds for it. Absent, an
+       * element is identified by its `command`, else its `name`.
+       */
+      readonly memberKeys?: readonly string[];
       readonly markers?: readonly string[];
     };
 
-/** A file in which an agent loads command hooks, for `doctor`. */
+/**
+ * A file in which an agent loads command hooks, for `doctor`; and the `memberKeys` of a stored element locator in an
+ * `event-list` file are read back from its layout, since a locator stored by an earlier version of the kit lacks them.
+ */
 export interface HookSource {
   /** Absolute; a `*` segment stands for every entry of its directory, such as each plugin's directory. */
   readonly path: string;
@@ -63,7 +72,8 @@ export interface HookSource {
   /**
    * `grouped`: `{ "hooks": { "<Event>": [{ "hooks": [{ "command" … }] }] } }`, as Claude Code writes them. `flat`:
    * `{ "hooks": { "<event>": [{ "command" … }] } }`, as Cursor does. `event-list`: the array at `pointer` holds one
-   * element per hook, each carrying its event in an `event` field, as Kimi's `[[hooks]]` does. `event-map`: the
+   * element per hook, each carrying its event in an `event` field, as Kimi's `[[hooks]]` does; the locator of such
+   * an element names `memberKeys: ["event", "command"]`, since one command serves several events. `event-map`: the
    * object at `pointer` maps each event to its groups, without a wrapping key. `named-hooks`: the object at `pointer`
    * maps each named hook to an object of event arrays (grouped `{ matcher?, hooks: [...] }` or flat `[{ command }]`),
    * with optional `enabled: false`, as Antigravity CLI's `hooks.json` does.

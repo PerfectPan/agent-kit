@@ -186,6 +186,24 @@ describe("JSONC entries", () => {
       { pointer: "/hooks/Stop", member: "~/bin/notify.sh", memberIn: "hook-group" }
     ]);
   });
+
+  it("lists elements by the keys given, one per event for a command that serves several, as the ledger's locators do", () => {
+    const data = parseToml(
+      '[[hooks]]\nevent = "SessionStart"\ncommand = "/opt/demo/bin/demo-hook"\n\n[[hooks]]\nevent = "Stop"\ncommand = "/opt/demo/bin/demo-hook"\n'
+    );
+    const member = (event: string) => `${event}\u001f/opt/demo/bin/demo-hook`;
+    expect(
+      data.ok && listEntries(data.value, "/hooks", "element", ["event", "command"]).map((entry) => entry.locator)
+    ).toEqual([
+      { pointer: "/hooks", member: member("SessionStart"), memberKeys: ["event", "command"] },
+      { pointer: "/hooks", member: member("Stop"), memberKeys: ["event", "command"] }
+    ]);
+    // By command alone the two are one identity, which no entry of the ledger names.
+    expect(data.ok && listEntries(data.value, "/hooks", "element").map((entry) => entry.locator.member)).toEqual([
+      "/opt/demo/bin/demo-hook",
+      "/opt/demo/bin/demo-hook"
+    ]);
+  });
 });
 
 const CODEX = `# Codex configuration

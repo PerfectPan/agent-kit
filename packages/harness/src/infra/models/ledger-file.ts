@@ -12,7 +12,8 @@ const Locator = z.object({
   path: z.string(),
   pointer: z.optional(z.string()),
   member: z.optional(z.string()),
-  memberIn: z.optional(z.enum(["element", "hook-group"]))
+  memberIn: z.optional(z.enum(["element", "hook-group"])),
+  memberKeys: z.optional(z.array(z.string()))
 });
 
 const Hash = z.templateLiteral(["sha256:", z.string()]);
