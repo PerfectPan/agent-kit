@@ -1,4 +1,6 @@
 import { type ChildProcess, spawn as spawnChild } from "node:child_process";
+import { readFile } from "node:fs/promises";
+import { dirname, isAbsolute, resolve } from "node:path";
 import { Readable, Writable } from "node:stream";
 
 import type {
@@ -14,6 +16,7 @@ import type {
 } from "@rivus/agent-kit-platform/public";
 
 import { createIdentify } from "./process-identity.js";
+import { parseNpmNodeShim } from "./npm-shim.js";
 
 /** How long an aborted or timed-out child may take to exit after SIGTERM before it gets SIGKILL, without a setting. */
 const KILL_GRACE_MS = 2_000;
@@ -60,10 +63,34 @@ function collect(stream: Readable, onOverflow: () => void): () => string {
   return () => Buffer.concat(chunks).toString("utf8");
 }
 
-function run(command: string, args: readonly string[], options: RunOptions, defaultEnv: Env): Promise<RunResult> {
+async function run(
+  command: string,
+  args: readonly string[],
+  options: RunOptions,
+  defaultEnv: Env,
+  os: OperatingSystem
+): Promise<RunResult> {
   const { signal } = options;
-  if (signal?.aborted === true) {
-    return Promise.reject(signal.reason);
+  signal?.throwIfAborted();
+  if (os === "win32" && /\.(?:cmd|bat)$/i.test(command)) {
+    const target = isAbsolute(command)
+      ? parseNpmNodeShim(
+          await readFile(command, { encoding: "utf8", signal }).catch((error: unknown) => {
+            signal?.throwIfAborted();
+            throw error;
+          })
+        )
+      : undefined;
+    if (target === undefined) {
+      throw Object.assign(new Error(`Unsupported Windows shim: ${command}; expected an absolute npm Node shim`), {
+        code: "EINVAL"
+      });
+    }
+    // Why: a shell would expand percent variables and reinterpret metacharacters in arguments. Use this host's
+    // Node, not PATH or a shim-local node.exe; pass every caller argument separately, with Node's native quoting.
+    args = [resolve(dirname(command), target.replaceAll("\\", "/")), ...args];
+    command = process.execPath;
+    signal?.throwIfAborted();
   }
   return new Promise((resolve, reject) => {
     const child = spawnChild(command, args, {
@@ -166,7 +193,7 @@ export function createNodeProcess(env: Env, os: OperatingSystem): PlatformProces
   const identify = createIdentify(os);
   let self: ProcessIdentity | undefined;
   return {
-    run: (command, args, options) => run(command, args, options, env),
+    run: (command, args, options) => run(command, args, options, env, os),
     spawn,
     get self() {
       self ??= identify(process.pid);

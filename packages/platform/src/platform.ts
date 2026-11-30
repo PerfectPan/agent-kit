@@ -152,6 +152,8 @@ export interface PlatformProcess {
    * failing to start rejects with the spawn error (an errno `code`); writing more than 4 MiB to stdout or stderr rejects
    * with code `ERR_CHILD_PROCESS_STDIO_MAXBUFFER`. Output stops being collected shortly
    * after the command exits, even if a grandchild keeps stdout open.
+   * The Node adapter on Windows also accepts absolute paths to standard npm Node `.cmd` / `.bat` shims, executing
+   * their script with the host's Node runtime. Other batch files reject with `EINVAL`; `spawn` does not resolve shims.
    */
   run(command: string, args: readonly string[], options: RunOptions): Promise<RunResult>;
   spawn(command: string, args: readonly string[], options: SpawnOptions): ChildHandle;

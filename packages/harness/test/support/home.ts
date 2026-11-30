@@ -37,22 +37,8 @@ export interface TestHome {
   layer(platform?: Platform): Layer.Layer<HarnessServices>;
 }
 
-/**
- * Windows runs neither a shebang script nor a `.cmd` shim through `process.run`, and `findOnPath` takes `.exe` only:
- * each command gets an empty `.exe` for the lookup, and running that file starts Node on the script instead.
- */
-function withScriptCommands(platform: Platform, bin: string): Platform {
-  const base = platform.process.run.bind(platform.process);
-  const run: Platform["process"]["run"] = (command, args, options) => {
-    const script = command.startsWith(`${bin}/`) && command.endsWith(".exe") ? command.slice(0, -4) : undefined;
-    return script === undefined ? base(command, args, options) : base(process.execPath, [script, ...args], options);
-  };
-  return {
-    ...platform,
-    // The rest is inherited: copying it would read `self`, which throws on Windows.
-    process: Object.assign(Object.create(platform.process), { run })
-  };
-}
+// Generated with npm cmd-shim 8.0.0. Windows integration tests use the real resolver and process adapter.
+const npmShim = readFileSync(new URL("../fixtures/npm-shim/agent.cmd", import.meta.url), "utf8");
 
 export function testHome(extraEnv: Readonly<Record<string, string>> = {}): TestHome {
   // realpath: macOS's temporary directory is behind a symlink, and planned paths are resolved; the native call also
@@ -62,8 +48,7 @@ export function testHome(extraEnv: Readonly<Record<string, string>> = {}): TestH
   const bin = `${home}/bin`;
   mkdirSync(bin);
   const env = { HOME: home, PATH: bin, ...extraEnv };
-  const base = createNodePlatform({ env, home });
-  const platform = isWin ? withScriptCommands(base, bin) : base;
+  const platform = createNodePlatform({ env, home });
   const path = (relative: string): string => (isWin ? `${home}/${relative}` : join(home, relative));
   return {
     home,
@@ -85,13 +70,13 @@ export function testHome(extraEnv: Readonly<Record<string, string>> = {}): TestH
     command(name, script) {
       writeFileSync(join(bin, name), `#!${process.execPath}\n${script}`);
       if (isWin) {
-        writeFileSync(join(bin, `${name}.exe`), "");
+        writeFileSync(join(bin, `${name}.cmd`), npmShim.replace("cli.cjs", name));
         return;
       }
       chmodSync(join(bin, name), 0o755);
     },
     removeCommand(name) {
-      for (const file of isWin ? [name, `${name}.exe`] : [name]) {
+      for (const file of isWin ? [name, `${name}.cmd`] : [name]) {
         rmSync(join(bin, file), { force: true });
       }
     },
