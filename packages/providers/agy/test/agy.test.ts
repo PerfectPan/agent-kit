@@ -392,6 +392,91 @@ describe("agy sessions and usage edge cases", () => {
     expect(new Set(keys).size).toBe(2);
   });
 
+  it("inherits the last seen session model for CHECKPOINT steps that omit model, including across cursor resumes", async () => {
+    const path = "/agy/antigravity-cli/brain/conv-ckpt/.system_generated/logs/transcript.jsonl";
+    const lines = [
+      JSON.stringify({ step_index: 0, type: "CHECKPOINT", input_tokens: 10, output_tokens: 2, content: "Early" }),
+      JSON.stringify({
+        step_index: 1,
+        type: "PLANNER_RESPONSE",
+        model: "gemini-4-neon-xhigh",
+        input_tokens: 100,
+        output_tokens: 20
+      }),
+      JSON.stringify({
+        step_index: 2,
+        source: "SYSTEM",
+        type: "CHECKPOINT",
+        input_tokens: 30,
+        cache_read_tokens: 500,
+        output_tokens: 15,
+        content: "Compacted"
+      }),
+      JSON.stringify({
+        step_index: 3,
+        source: "SYSTEM",
+        type: "CHECKPOINT",
+        model: "gemini-4-hydrogen-high",
+        input_tokens: 40,
+        output_tokens: 10,
+        content: "Explicit"
+      }),
+      JSON.stringify({ step_index: 4, source: "SYSTEM", type: "CHECKPOINT", content: "No usage" })
+    ].join("\n");
+    const platform = createMemoryPlatform({ files: { [path]: lines } });
+
+    const all = [];
+    for await (const item of agyUsageDecoder.decode(platform, { path })) {
+      if ("usage" in item) {
+        all.push(item);
+      }
+    }
+    expect(all.map((record) => ({ requestId: record.requestId, model: record.model }))).toEqual([
+      { requestId: "0", model: undefined },
+      { requestId: "1", model: "gemini-4-neon-xhigh" },
+      { requestId: "2", model: "gemini-4-neon-xhigh" },
+      { requestId: "3", model: "gemini-4-hydrogen-high" }
+    ]);
+
+    // Resuming from a cursor saved right after step 1 still inherits its model on step 2's CHECKPOINT.
+    const stream = agyUsageDecoder.decode(platform, { path });
+    const head = [];
+    for await (const item of stream) {
+      if ("usage" in item) {
+        head.push(item);
+        if (head.length === 2) {
+          break;
+        }
+      }
+    }
+    const resumed = [];
+    for await (const item of agyUsageDecoder.decode(platform, { path }, { from: stream.cursor })) {
+      if ("usage" in item) {
+        resumed.push(item);
+      }
+    }
+    expect(resumed.map((record) => ({ requestId: record.requestId, model: record.model }))).toEqual([
+      { requestId: "2", model: "gemini-4-neon-xhigh" },
+      { requestId: "3", model: "gemini-4-hydrogen-high" }
+    ]);
+
+    // Session loading and summarizeSession carry the same inherited model on CHECKPOINT requests and skip
+    // emitting a request when CHECKPOINT carries neither usage nor model.
+    const loaded = await agySessionAdapter.load(platform, { agent: "agy", path, sessionId: "conv-ckpt" });
+    expect(loaded.ok).toBe(true);
+    if (loaded.ok) {
+      const requests = loaded.value.events
+        .filter((event) => event.kind === "request")
+        .map((event) => ({ requestId: event.requestId, model: event.payload.model }));
+      expect(requests).toEqual([
+        { requestId: "0", model: undefined },
+        { requestId: "1", model: "gemini-4-neon-xhigh" },
+        { requestId: "2", model: "gemini-4-neon-xhigh" },
+        { requestId: "3", model: "gemini-4-hydrogen-high" }
+      ]);
+    }
+  });
+
   it("ignores stray transcript.jsonl files outside .system_generated/logs in usage sources", async () => {
     const validPath = "/agy/antigravity-cli/brain/conv-1/.system_generated/logs/transcript.jsonl";
     const strayScratch = "/agy/antigravity-cli/brain/conv-1/scratch/transcript.jsonl";

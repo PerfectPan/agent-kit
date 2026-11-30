@@ -95,6 +95,17 @@ describe("litellmPrices", () => {
     expect(pricing.priceOf("xai/grok-4.20")).toBe(priceOf("grok-4.20"));
   });
 
+  it("prices Gemini models with reasoning-effort suffixes at their base model's rates", () => {
+    expect(pricing.priceOf("gemini-4-neon-medium")).toBe(priceOf("gemini-4-neon"));
+    expect(pricing.priceOf("gemini-4-neon-high")).toBe(priceOf("gemini-4-neon"));
+    expect(pricing.priceOf("gemini-4-neon-xhigh")).toBe(priceOf("gemini-4-neon"));
+    expect(pricing.priceOf("gemini-4-hydrogen-medium")).toBe(priceOf("gemini-4-hydrogen"));
+    expect(pricing.priceOf("gemini-4-hydrogen-high")).toBe(priceOf("gemini-4-hydrogen"));
+    expect(pricing.priceOf("gemini-4-hydrogen-tiered-high")).toBe(priceOf("gemini-4-hydrogen"));
+    expect(pricing.priceOf("gemini-4-carbon-medium")).toBe(priceOf("gemini-4-carbon"));
+    expect(pricing.priceOf("gemini-3.8-flash-high")).toBe(priceOf("gemini-3.8-flash"));
+  });
+
   it("gives Claude models their one-hour cache write price", () => {
     const lacking = CLAUDE.filter((model) => {
       const { cacheWrite, cacheWrite1h } = priceOf(model);

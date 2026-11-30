@@ -65,6 +65,7 @@ export function createAgyTranslation({
   const skipped: ParsedTranscript["skipped"] = [];
   const spawns = new Map<string, AgySpawn>();
   const pendingCalls: AgyPendingCall[] = [];
+  let lastModel: string | undefined;
   const idPrefix = laneId === undefined ? "" : `${laneId}:`;
 
   // A subagent lane's ids carry the lane: the lanes' transcripts share file names and step indexes, so their event
@@ -100,6 +101,10 @@ export function createAgyTranslation({
         }
         return { ok: true, parts: [] };
       }
+      const stepModel = step.model !== undefined && step.model.length > 0 ? step.model : undefined;
+      if (stepModel !== undefined) {
+        lastModel = stepModel;
+      }
       const ts = agyRecordTime(step) ?? 0;
       const parts: TranscriptEventBody[] = [];
       let partIndex = 0;
@@ -109,17 +114,15 @@ export function createAgyTranslation({
         return push(record, partIndex++, body, ts, requestId);
       };
 
-      const emitRequest = (): string | undefined => {
+      const emitRequest = (inheritModel = false): string | undefined => {
         const usage = agyUsageOf(step);
-        if (usage === undefined && step.model === undefined) {
+        const model = stepModel ?? (inheritModel && usage !== undefined ? lastModel : undefined);
+        if (usage === undefined && model === undefined) {
           return undefined;
         }
         const requestId =
           step.step_index !== undefined ? `${idPrefix}${step.step_index}` : `${idPrefix}${lineId(record, 0)}`;
-        emit(
-          { kind: "request", payload: definedFields({ granularity: "request" as const, model: step.model, usage }) },
-          requestId
-        );
+        emit({ kind: "request", payload: definedFields({ granularity: "request" as const, model, usage }) }, requestId);
         return requestId;
       };
 
@@ -198,7 +201,7 @@ export function createAgyTranslation({
           if (compaction !== undefined) {
             shadowBefore(events, compaction);
           }
-          emitRequest();
+          emitRequest(true);
           break;
         }
         case "SYSTEM_MESSAGE": {

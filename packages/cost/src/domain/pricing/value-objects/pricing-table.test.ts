@@ -78,21 +78,33 @@ describe("createPricing", () => {
     });
   });
 
-  it("prices a model by a table key only as its id, its id with a date, or either after a provider prefix", () => {
+  it("prices a model by a table key only as its id, its id with a date or effort suffix, or either after a provider prefix", () => {
     const pricing = createPricing(SNAPSHOT);
     const same = [
       "claude-opus-4-8-20260101",
       "claude-opus-4-8-2026-01-01",
       "claude-opus-4-8@20260101",
       "anthropic/claude-opus-4-8",
-      "Anthropic/Claude-Opus-4-8@20260101"
+      "Anthropic/Claude-Opus-4-8@20260101",
+      "claude-opus-4-8-minimal",
+      "claude-opus-4-8-low",
+      "claude-opus-4-8-medium",
+      "claude-opus-4-8-high",
+      "claude-opus-4-8-xhigh",
+      "claude-opus-4-8-tiered-high",
+      "claude-opus-4-8-20260101-high",
+      "claude-opus-4-8-high-20260101",
+      "anthropic/claude-opus-4-8-xhigh",
+      "Anthropic/Claude-Opus-4-8-Tiered-Medium"
     ];
     expect(same.filter((model) => pricing.priceOf(model) !== SNAPSHOT["claude-opus-4-8"])).toEqual([]);
-    // Endings that name other models, the key inside a longer name, and forms beyond one prefix and a date.
+    // Endings that name other models, the key inside a longer name, and forms beyond one prefix, date and effort.
     const others = [
       "claude-opus-4-8-latest",
       "claude-opus-4-8-preview",
       "claude-opus-4-8-mini",
+      "claude-opus-4-8-max",
+      "claude-opus-4-8-highspeed",
       "claude-opus-4-8.1",
       "claude-opus-4-8-0101",
       "claude-opus-4-8-v1:0",
@@ -100,22 +112,34 @@ describe("createPricing", () => {
       "gpt-5.6-sol-turbo",
       "x-claude-opus-4-8",
       "openrouter/anthropic/claude-opus-4-8",
-      "us.anthropic.claude-opus-4-8-20260101-v1:0"
+      "us.anthropic.claude-opus-4-8-20260101-v1:0",
+      "-high"
     ];
     expect(others.filter((model) => pricing.priceOf(model) !== undefined)).toEqual([]);
   });
 
-  it("takes the key of the id itself over the id without its date or prefix", () => {
+  it("takes the key of the id itself over the id without its date, effort suffix, or prefix", () => {
     const alias = { input: 2.5, output: 10, cacheWrite: 2.5, cacheRead: 1.25 };
     const dated = { input: 5, output: 15, cacheWrite: 5, cacheRead: 5 };
     const routed = { input: 3, output: 12, cacheWrite: 3, cacheRead: 1.5 };
-    const table = { "gpt-4o": alias, "gpt-4o-2024-05-13": dated, "azure/gpt-4o": routed };
+    const exactEffort = { input: 4, output: 16, cacheWrite: 4, cacheRead: 2 };
+    const table = {
+      "gpt-4o": alias,
+      "gpt-4o-2024-05-13": dated,
+      "gpt-4o-high": exactEffort,
+      "azure/gpt-4o": routed
+    };
     const pricing = createPricing(table);
     expect(pricing.priceOf("gpt-4o-2024-05-13")).toBe(dated);
     expect(pricing.priceOf("openai/gpt-4o-2024-05-13")).toBe(dated);
     expect(pricing.priceOf("gpt-4o-2024-08-06")).toBe(alias);
+    expect(pricing.priceOf("gpt-4o-high")).toBe(exactEffort);
+    expect(pricing.priceOf("gpt-4o-2024-05-13-high")).toBe(dated);
+    expect(pricing.priceOf("gpt-4o-xhigh")).toBe(alias);
+    expect(pricing.priceOf("openai/gpt-4o-xhigh")).toBe(alias);
     expect(pricing.priceOf("azure/gpt-4o")).toBe(routed);
     expect(pricing.priceOf("azure/gpt-4o-2024-08-06")).toBe(routed);
+    expect(pricing.priceOf("azure/gpt-4o-high")).toBe(routed);
   });
 
   it("applies an override to every id that contains its key, whether the table or an alias prices the id", () => {

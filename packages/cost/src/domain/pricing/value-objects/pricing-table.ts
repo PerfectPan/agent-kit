@@ -40,6 +40,19 @@ export interface Pricing {
  */
 const DATED = /(?:[-@]\d{8}|-\d{4}-\d{2}-\d{2})$/;
 
+/**
+ * A reasoning-effort tier appended to a model id by clients such as Antigravity CLI and DeepSeek Harness
+ * (`-minimal`, `-low`, `-medium`, `-high`, `-xhigh`, optionally prefixed by `-tiered-` as in `-tiered-high`).
+ * Reasoning effort adjusts the thinking budget without changing per-token pricing.
+ */
+const EFFORT = /-(?:tiered-)?(?:minimal|low|medium|high|xhigh)$/;
+
+function lookupCandidates(name: string): readonly string[] {
+  const undated = name.replace(DATED, "");
+  const withoutEffort = name.replace(EFFORT, "");
+  return [name, undated, withoutEffort, withoutEffort.replace(DATED, ""), undated.replace(EFFORT, "")];
+}
+
 function lowered<T>(table: Readonly<Record<string, T>>): Map<string, T> {
   return new Map(Object.entries(table).map(([key, value]) => [key.toLowerCase(), value]));
 }
@@ -75,11 +88,12 @@ function complete(price: Partial<Price>): Price | undefined {
  * The price lookup over `table`. Keys match regardless of case.
  *
  * Table keys name one model each. A key prices a model whose id is the key, the key followed by a date (`-20250929`,
- * `-2025-08-07` or `@20250929`), or either after one `<provider>/` prefix: `claude-sonnet-4-5` prices
- * `claude-sonnet-4-5-20250929`, `claude-sonnet-4-5@20250929` and `anthropic/claude-sonnet-4-5`. Any other ending
- * names another model, so `gpt-5` prices none of `gpt-5.7`, `gpt-5-codex` or `gpt-5-mini`, and `o1` does not price
- * `o1-mini`. Among the keys an id matches, the id itself wins, then the id without its date, then both without
- * the prefix.
+ * `-2025-08-07` or `@20250929`), a reasoning-effort suffix (`-minimal`, `-low`, `-medium`, `-high`, `-xhigh`, or
+ * `-tiered-<effort>`), both, or any of those after one `<provider>/` prefix: `claude-sonnet-4-5` prices
+ * `claude-sonnet-4-5-20250929`, `claude-sonnet-4-5@20250929` and `anthropic/claude-sonnet-4-5`, and `gemini-4-neon`
+ * prices `gemini-4-neon-xhigh` and `google/gemini-4-neon-medium`. Any other ending names another model, so `gpt-5`
+ * prices none of `gpt-5.7`, `gpt-5-codex` or `gpt-5-mini`, and `o1` does not price `o1-mini`. Among the keys an id
+ * matches, the id itself wins, then the id without its date or effort suffix, then the same without the prefix.
  *
  * `fallback` keys are family aliases, used only when no table key matches: a model takes the longest fallback key its
  * id contains, the first given among equally long keys, so `opus` prices `claude-opus-4-9` and `gpt-5` prices
@@ -105,7 +119,8 @@ export function createPricing(table: PricingTable, options: PricingOptions = {})
       }
       const id = model.toLowerCase();
       const bare = id.slice(id.indexOf("/") + 1);
-      const key = [id, id.replace(DATED, ""), bare, bare.replace(DATED, "")].find((name) => entries.has(name));
+      const candidates = bare === id ? lookupCandidates(id) : [...lookupCandidates(id), ...lookupCandidates(bare)];
+      const key = candidates.find((name) => name.length > 0 && entries.has(name));
       const own = key === undefined ? longest(id, aliases) : entries.get(key);
       const override = longest(id, overrides);
       const price = override === undefined ? own : complete({ ...own, ...override });

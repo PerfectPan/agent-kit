@@ -39,7 +39,7 @@ const { total, groups } = summarize(records, pricing, { window: week, groupBy: [
 
 键的匹配不区分大小写。
 
-- **价格表的键**各自只对应一个模型。一个键可以匹配这个 id 本身、id 加日期后缀（`-20250929`、`-2025-08-07`，或 Vertex AI 的 `@20250929`），以及它们加一个 `<provider>/` 前缀的形式。因此 `claude-sonnet-4-5` 可以给 `claude-sonnet-4-5-20250929` 和 `anthropic/claude-sonnet-4-5` 计价。其他后缀都视为另一个模型，所以 `gpt-5` 既不匹配 `gpt-5.7`，也不匹配 `gpt-5-codex`。
+- **价格表的键**各自只对应一个模型。一个键可以匹配这个 id 本身、id 加日期后缀（`-20250929`、`-2025-08-07`，或 Vertex AI 的 `@20250929`）、思考强度后缀（`-minimal`、`-low`、`-medium`、`-high`、`-xhigh` 或 `-tiered-<effort>`）、两者的组合，以及它们加一个 `<provider>/` 前缀的形式。因此 `claude-sonnet-4-5` 可以给 `claude-sonnet-4-5-20250929` 和 `anthropic/claude-sonnet-4-5` 计价，`gemini-4-neon` 可以给 `gemini-4-neon-xhigh` 和 `google/gemini-4-neon-medium` 计价。其他后缀都视为另一个模型，所以 `gpt-5` 既不匹配 `gpt-5.7`，也不匹配 `gpt-5-codex`。
 - **`fallback`** 存放系列别名，例如 `opus`：没有任何键匹配的 id，使用它所包含的最长别名。
 - **`overrides`** 是你自己的规则。与价格表的键不同，它按子串匹配：id 使用它所包含的最长 override 键，该 override 覆盖价格表和 fallback 的价格，可以只覆盖一部分。因此 `{ opus: … }` 会同时改动 `claude-opus-4-8` 和 `claude-3-opus` 的价格，`{ "gpt-4o": … }` 也会作用到 `gpt-4o-mini`。
 

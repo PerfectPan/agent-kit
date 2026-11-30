@@ -39,7 +39,7 @@ const { total, groups } = summarize(records, pricing, { window: week, groupBy: [
 
 Keys match regardless of case.
 
-- **Table keys** name one model each. A key prices that id, the id followed by a date (`-20250929`, `-2025-08-07` or Vertex AI's `@20250929`), and either after one `<provider>/` prefix. So `claude-sonnet-4-5` prices `claude-sonnet-4-5-20250929` and `anthropic/claude-sonnet-4-5`. Any other ending names another model, so `gpt-5` prices neither `gpt-5.7` nor `gpt-5-codex`.
+- **Table keys** name one model each. A key prices that id, the id followed by a date (`-20250929`, `-2025-08-07` or Vertex AI's `@20250929`), a reasoning-effort suffix (`-minimal`, `-low`, `-medium`, `-high`, `-xhigh`, or `-tiered-<effort>`), both, and any of those after one `<provider>/` prefix. So `claude-sonnet-4-5` prices `claude-sonnet-4-5-20250929` and `anthropic/claude-sonnet-4-5`, and `gemini-4-neon` prices `gemini-4-neon-xhigh` and `google/gemini-4-neon-medium`. Any other ending names another model, so `gpt-5` prices neither `gpt-5.7` nor `gpt-5-codex`.
 - **`fallback`** holds family aliases such as `opus`: an id that no table key matches takes the longest alias its id contains.
 - **`overrides`** are your own rules and, unlike table keys, match by substring: an id takes the longest override key it contains, and that override replaces its prices, also in part, over the table and the fallback. So `{ opus: … }` reprices both `claude-opus-4-8` and `claude-3-opus`, and `{ "gpt-4o": … }` also reaches `gpt-4o-mini`.
 
