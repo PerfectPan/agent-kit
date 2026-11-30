@@ -40,9 +40,9 @@ function piExtensionFile(context: InstallContext, bundle: BundleRef): string {
  * The extension that forwards Pi's events to the hook command, in the payload shape the Pi HookDialect reads: the
  * event with its name as `type`, plus `sessionId` and `cwd` from the handler's context. The payloads `finish` marks
  * (the dialect's finish-phase events, a switch only for its finish field values) wait for the command to exit, at
- * most 5 s, so Pi cannot forward the next event before them; the command runs through the shell with the payload on
- * stdin, and a failure never reaches Pi. Exported for the bridge tests, which render sources with selector records
- * the built-in dialect has none of.
+ * most 5 s, so Pi, which awaits each handler, cannot forward the next event before them; the command runs through
+ * the shell with the payload on stdin, and a failure never reaches Pi. Exported for the bridge tests, which render
+ * sources with selector records the built-in dialect has none of.
  */
 export function bridgeSource(
   owner: string,
@@ -53,13 +53,15 @@ export function bridgeSource(
   return `// Generated for ${owner} by @rivus/agent-kit: forwards Pi events to its hook command.
 // Reinstalling overwrites this file; uninstalling removes it.
 import { spawn, spawnSync } from "node:child_process"
+import type { ChildProcess } from "node:child_process"
 
 const COMMAND = ${JSON.stringify(command)}
 const EVENTS: string[] = ${JSON.stringify(events)}
 const FINISH = ${JSON.stringify(finish)}
+// A finish event waits for its command this long; the cutoff then ends the command's whole process tree.
+const TIMEOUT_MS = 5000
 
-// A finish event waits for the command (at most 5 s), so Pi cannot forward the next event before it. A switch
-// event is finish only for the field values its dialect maps to finish.
+// A switch event is finish only for the field values its dialect maps to finish.
 function isFinish(payload: any, type: string): boolean {
   const selector = Object.hasOwn(FINISH, type) ? FINISH[type] : undefined
   if (selector === undefined) return false
@@ -69,16 +71,50 @@ function isFinish(payload: any, type: string): boolean {
   return selector.values.includes(value) || (selector.otherwise === true && !selector.others.includes(value))
 }
 
-function forward(type: string, payload: string, finish: boolean): void {
+// A finish command leads its own process group (a session on POSIX), which the cutoff ends as a whole.
+function start(payload: string, finish: boolean): ChildProcess {
+  const child = spawn(COMMAND, { shell: true, detached: finish && process.platform !== "win32", stdio: ["pipe", "ignore", "ignore"] })
+  child.on("error", () => {})
+  child.stdin.on("error", () => {})
+  child.stdin.end(payload)
+  return child
+}
+
+// Ends the command's process tree, the shell and every process it started. Windows ends the tree with taskkill, which
+// gets the bridge's bound too, so a stuck one cannot hold the agent for good; POSIX signals the command's process group
+// through the negative pid. It runs from a timer, outside the handler's try/catch, so it must not throw.
+function cutOff(child: ChildProcess): void {
   try {
-    if (finish) {
-      spawnSync(COMMAND, { shell: true, input: payload, stdio: ["pipe", "ignore", "ignore"], timeout: 5000 })
-      return
+    if (process.platform === "win32") {
+      spawnSync("taskkill", ["/T", "/F", "/PID", String(child.pid)], { stdio: "ignore", windowsHide: true, timeout: TIMEOUT_MS })
+    } else {
+      process.kill(-child.pid, "SIGTERM")
     }
-    const child = spawn(COMMAND, { shell: true, stdio: ["pipe", "ignore", "ignore"] })
-    child.on("error", () => {})
-    child.stdin.on("error", () => {})
-    child.stdin.end(payload)
+  } catch {}
+}
+
+// Resolves when the command exits, or at the cutoff once its tree is being ended.
+function waitFor(child: ChildProcess): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      cutOff(child)
+      resolve()
+    }, TIMEOUT_MS)
+    child.on("exit", () => {
+      clearTimeout(timer)
+      resolve()
+    })
+    child.on("error", () => {
+      clearTimeout(timer)
+      resolve()
+    })
+  })
+}
+
+async function forward(type: string, payload: string, finish: boolean): Promise<void> {
+  try {
+    const child = start(payload, finish)
+    if (finish) await waitFor(child)
   } catch {}
 }
 
@@ -89,10 +125,10 @@ export default function (pi: any) {
       try {
         sessionId = ctx?.sessionManager?.getSessionId?.()
       } catch {}
-      // The payload read, its stringify and the finish check share forward's fail-open boundary.
+      // The payload read, its stringify, the finish check and the finish wait share forward's fail-open boundary.
       try {
         const payload = { ...event, type, sessionId, cwd: ctx?.cwd }
-        forward(type, JSON.stringify(payload), isFinish(payload, type))
+        await forward(type, JSON.stringify(payload), isFinish(payload, type))
       } catch {}
     })
   }

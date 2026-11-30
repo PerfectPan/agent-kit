@@ -1,6 +1,5 @@
 import { builtinInstallAdapters as testInstall } from "./support/providers.js";
 import { builtinHookDialects as testHooks } from "./support/providers.js";
-import type { SpawnSyncReturns } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
@@ -24,14 +23,23 @@ import { removeTestHomes, type TestHome, testHome } from "./support/home.js";
 
 afterEach(removeTestHomes);
 
-/**
- * A hook command that never exits. On Windows a `spawnSync` under a shell waits for the grandchildren that hold the
- * shell's stdin after the shell itself is killed, so the loop has to be the shell's own there.
- */
+/** A hook command that never exits: `cmd.exe`'s own loop on Windows, where `sleep` need not be on the shell's PATH. */
 const NEVER_EXITS = process.platform === "win32" ? "for /l %i in (1,1,1000000000) do @rem" : "sleep 9";
 
+/** The bridge timeout a cutoff case runs with when its hook needs no time to start, in place of the shipped 5 s. */
+const SHORT_TIMEOUT_MS = 300;
+
 /**
- * The budget of a cutoff case, whose command runs until the bridge's own timeout kills it. On Windows it is the
+ * The bridge timeout of a case whose hook has to start a child before the cutoff: starting Node twice under a shell
+ * takes a good part of a second on the CI runners, Windows especially.
+ */
+const TREE_TIMEOUT_MS = process.platform === "win32" ? 3000 : 1500;
+
+/** How much longer than its timeout a cutoff case's finish event may take: the cutoff's kill and the exit it waits for. */
+const CUTOFF_SLACK_MS = process.platform === "win32" ? 3000 : 1500;
+
+/**
+ * The budget of a cutoff case, whose command runs until the bridge's own timeout ends it. On Windows it is the
  * suite's default: starting the shell and the bridge alone takes seconds on the CI runner there.
  */
 const CUTOFF_MS = process.platform === "win32" ? 20_000 : 3000;
@@ -146,19 +154,33 @@ describe("S109: bridge plugins forward events in the payload shape their HookDia
 });
 
 const SPAWN_IMPORT = 'import { spawn, spawnSync } from "node:child_process"';
+/** How a generated bridge spells the cutoff of a finish command. */
+const SHIPPED_TIMEOUT = "TIMEOUT_MS = 5000";
 
-/** The child_process stand-in: it records which call delivered each payload, in order. */
-const FAKE_SPAWN = `export const payloads = []
-export const vias = []
+/**
+ * The child_process stand-in: it records each payload in order and whether the bridge waits for its command's exit.
+ * A waited-for command exits on the next tick, unless the test holds it back with `hold` and lets it exit with
+ * `exitAll`.
+ */
+const FAKE_SPAWN = `export const sends = []
+const exitListeners = []
+let holding = false
 export function spawn() {
+  const send = { payload: undefined, waited: false }
+  sends.push(send)
   return {
-    on() {},
-    stdin: { on() {}, end(data) { payloads.push(JSON.parse(String(data))); vias.push("spawn") } }
+    on(event, listener) {
+      if (event !== "exit") return
+      send.waited = true
+      if (holding) exitListeners.push(listener)
+      else setImmediate(() => listener(0, null))
+    },
+    stdin: { on() {}, end(data) { send.payload = JSON.parse(String(data)) } }
   }
 }
-export function spawnSync(_command, options) {
-  payloads.push(JSON.parse(String(options.input))); vias.push("spawnSync")
-}
+export function spawnSync() {}
+export function hold() { holding = true }
+export function exitAll() { for (const listener of exitListeners.splice(0)) listener(0, null) }
 `;
 
 interface OpencodePlugin {
@@ -171,10 +193,28 @@ interface OpencodeHooks {
   "tool.execute.after"(input: object): Promise<void>;
 }
 
+type PiHandler = (event: object, ctx: object) => Promise<void>;
+
+interface PiExtension {
+  default(pi: { on(type: string, handler: PiHandler): void }): void;
+}
+
+/** The handlers a generated Pi extension registers, by event. */
+function piHandlers(module: PiExtension): Map<string, PiHandler> {
+  const handlers = new Map<string, PiHandler>();
+  module.default({ on: (type, handler) => handlers.set(type, handler) });
+  return handlers;
+}
+
 interface PayloadLog {
+  /** Each forwarded payload, in the order the bridge started its command. */
   readonly payloads: unknown[];
-  /** Which child_process call delivered each payload, parallel to `payloads`. */
-  readonly vias: readonly string[];
+  /** Whether the bridge waits for each payload's command to exit, parallel to `payloads`. */
+  readonly waited: boolean[];
+  /** From now on a waited-for command exits only through `exitAll`. */
+  hold(): void;
+  /** Lets every held command exit. */
+  exitAll(): void;
 }
 
 interface ForwardedBridge {
@@ -196,7 +236,7 @@ function throwingSession(): object {
 
 /**
  * A generated bridge source written with the child_process import replaced by the fake, so each forwarded payload is
- * kept in order with the call that delivered it.
+ * kept in order with whether the bridge waited for it.
  */
 async function bridgeModule<T>(home: TestHome, source: string, name: string): Promise<{ log: PayloadLog; module: T }> {
   expect(source).toContain(SPAWN_IMPORT);
@@ -206,8 +246,22 @@ async function bridgeModule<T>(home: TestHome, source: string, name: string): Pr
     name,
     source.replace(SPAWN_IMPORT, `import { spawn, spawnSync } from ${JSON.stringify(pathToFileURL(fake).href)}`)
   );
-  const log = (await import(pathToFileURL(fake).href)) as PayloadLog;
+  const fakeModule = (await import(pathToFileURL(fake).href)) as {
+    readonly sends: { payload: unknown; waited: boolean }[];
+    hold(): void;
+    exitAll(): void;
+  };
   const module = (await import(pathToFileURL(home.path(name)).href)) as T;
+  const log: PayloadLog = {
+    get payloads() {
+      return fakeModule.sends.map((send) => send.payload);
+    },
+    get waited() {
+      return fakeModule.sends.map((send) => send.waited);
+    },
+    hold: () => fakeModule.hold(),
+    exitAll: () => fakeModule.exitAll()
+  };
   return { log, module };
 }
 
@@ -481,22 +535,37 @@ process.stdin.on("end", () => {
     return `${home.shellCommand("order")} --agent {agent}`;
   }
 
-  /** Records native spawn results: a PID and ETIMEDOUT prove a child was killed without racing its first instruction. */
-  async function timeoutBridgeModule<T>(
+  /** A child the bridge started, as the recorder saw it end. */
+  interface Spawned {
+    readonly pid: number | undefined;
+    exit: number | null | undefined;
+    signal: string | null | undefined;
+  }
+
+  /**
+   * A generated bridge source with its cutoff shortened to `timeoutMs` and its child_process import replaced by a
+   * recorder of every child it starts, which still spawns for real: the pid and how the child ended prove what the
+   * cutoff did.
+   */
+  async function cutoffBridgeModule<T>(
     home: TestHome,
     source: string,
-    name: string
-  ): Promise<{ module: T; results: SpawnSyncReturns<Buffer>[] }> {
+    name: string,
+    timeoutMs: number
+  ): Promise<{ module: T; children: Spawned[] }> {
+    expect(source).toContain(SHIPPED_TIMEOUT);
     expect(source).toContain(SPAWN_IMPORT);
     home.write(
       "record-spawn.mjs",
-      `import { spawnSync as nativeSpawnSync } from "node:child_process"
-export { spawn } from "node:child_process"
-export const results = []
-export function spawnSync(command, options) {
-  const result = nativeSpawnSync(command, options)
-  results.push(result)
-  return result
+      `import { spawn as nativeSpawn, spawnSync } from "node:child_process"
+export { spawnSync }
+export const children = []
+export function spawn(command, options) {
+  const child = nativeSpawn(command, options)
+  const record = { pid: child.pid, exit: undefined, signal: undefined }
+  child.on("exit", (exit, signal) => { record.exit = exit; record.signal = signal })
+  children.push(record)
+  return child
 }
 `
     );
@@ -504,12 +573,127 @@ export function spawnSync(command, options) {
     home.write(
       name,
       source
-        .replace("timeout: 5000", "timeout: 300")
+        .replace(SHIPPED_TIMEOUT, `TIMEOUT_MS = ${timeoutMs}`)
         .replace(SPAWN_IMPORT, `import { spawn, spawnSync } from ${JSON.stringify(recorder)}`)
     );
-    const { results } = (await import(recorder)) as { results: SpawnSyncReturns<Buffer>[] };
+    const { children } = (await import(recorder)) as { children: Spawned[] };
     const module = (await import(pathToFileURL(home.path(name)).href)) as T;
-    return { module, results };
+    return { module, children };
+  }
+
+  /** The plugin file a bridge was installed to, with its extension swapped for `-short.<extension>`. */
+  const shortFile = (file: string): string => file.replace(/(\.[jt]s)$/, "-short.$1");
+
+  /**
+   * Installs `command` as the only hook of `agent`, loads its bridge with a `timeoutMs` cutoff and runs its finish
+   * event `event` once. Reports the children the bridge started and how long it held the event.
+   */
+  async function runFinish(
+    home: TestHome,
+    agent: "opencode" | "pi",
+    command: string,
+    event: string,
+    timeoutMs: number
+  ): Promise<{ children: Spawned[]; heldMs: number }> {
+    await install(
+      home,
+      {
+        owner: "demo-app",
+        version: "1",
+        digest: "d",
+        artifacts: [{ type: "hooks", command, events: { [agent]: [event] } }]
+      },
+      agent
+    );
+    const file = agent === "opencode" ? ".config/opencode/plugins/demo-app.js" : ".pi/agent/extensions/demo-app.ts";
+    const source = home.read(file);
+    if (source === undefined) {
+      throw new Error(`the ${agent} bridge was not installed`);
+    }
+    const { module, children } = await cutoffBridgeModule<OpencodePlugin | PiExtension>(
+      home,
+      source,
+      shortFile(file),
+      timeoutMs
+    );
+    const started = Date.now();
+    const outcome =
+      agent === "opencode"
+        ? (module as OpencodePlugin)
+            .AgentKitHooks({ directory: "/u/me/work" })
+            .then((hooks) => hooks.event({ event: { type: event, properties: {} } }))
+        : piHandlers(module as PiExtension).get(event)!({ type: event }, { cwd: "/u/me/work" });
+    expect(
+      await outcome.then(
+        () => "resolved",
+        (error: unknown) => `rejected: ${String(error)}`
+      )
+    ).toBe("resolved");
+    return { children, heldMs: Date.now() - started };
+  }
+
+  /**
+   * A hook command that starts a child outliving the cutoff and records both pids in `tree.json`. The child inherits
+   * the command's stdio, as a shell's child does, and the command leaves the payload unread on stdin: on Windows
+   * either keeps the stdin pipe open after the command itself is ended, which is what the cutoff has to outlive.
+   */
+  function spawnsChildCommand(home: TestHome): string {
+    home.command(
+      "spawns-child",
+      `const child = require("node:child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 9000)"], { stdio: "inherit" });
+require("node:fs").writeFileSync(${JSON.stringify(home.path("tree.json"))}, JSON.stringify({ hook: process.pid, child: child.pid }));
+setTimeout(() => {}, 9000);`
+    );
+    return `${home.shellCommand("spawns-child")} --agent {agent}`;
+  }
+
+  /** The pids `spawnsChildCommand` recorded: the command's and its child's. */
+  function treeOf(home: TestHome): { hook: number; child: number } {
+    const tree = home.read("tree.json");
+    if (tree === undefined) {
+      throw new Error("the hook did not record its process tree before the cutoff");
+    }
+    return JSON.parse(tree) as { hook: number; child: number };
+  }
+
+  /**
+   * The cutoff's kill lands once the bridge has let go, so a killed process is awaited, not assumed. 2 s at most, so
+   * an orphan that outlives the cutoff is reported within a case's budget.
+   */
+  async function expectGone(pid: number): Promise<void> {
+    for (let tries = 0; tries < 40; tries += 1) {
+      try {
+        process.kill(pid, 0);
+      } catch {
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    throw new Error(`process ${pid} outlived the cutoff`);
+  }
+
+  /**
+   * The one shell a cutoff case started: ended by the cutoff, which never lets it exit on its own, and gone. POSIX
+   * ends it with the bridge's signal; Windows has no signals, and taskkill ends it with a non-zero exit code.
+   */
+  async function expectCutOff(children: readonly Spawned[]): Promise<void> {
+    expect(children).toHaveLength(1);
+    const shell = children[0]!;
+    const pid = shell.pid;
+    if (pid === undefined) {
+      throw new Error(`the bridge's spawn failed: exit ${String(shell.exit)}, signal ${String(shell.signal)}`);
+    }
+    for (let tries = 0; tries < 100 && shell.exit === undefined && shell.signal === undefined; tries += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    if (process.platform === "win32") {
+      expect(shell.signal).toBeNull();
+      expect(shell.exit).toEqual(expect.any(Number));
+      expect(shell.exit).not.toBe(0);
+    } else {
+      expect([shell.exit, shell.signal]).toEqual([null, "SIGTERM"]);
+    }
+    await expectGone(pid);
   }
 
   it("opencode: a finish event reaches the command before a start event that follows it", async () => {
@@ -651,11 +835,11 @@ export function spawnSync(command, options) {
     }
     expect(finishOf(opencode.content)).toEqual(finishSelectorsOf(opencodeHookDialect.events));
     expect(finishOf(pi.content)).toEqual(finishSelectorsOf(piHookDialect.events));
-    expect(opencode.content).toContain("timeout: 5000");
-    expect(pi.content).toContain("timeout: 5000");
+    expect(opencode.content).toContain(SHIPPED_TIMEOUT);
+    expect(pi.content).toContain(SHIPPED_TIMEOUT);
   });
 
-  it("opencode: a switch event forwards busy and retry asynchronously and idle synchronously", async () => {
+  it("opencode: a switch event forwards busy and retry without waiting and waits for idle", async () => {
     const home = testHome();
     const { hooksFor, log } = await forwardedBridge(home, ["session.status", "file.edited"]);
     const work = await hooksFor("/u/me/work");
@@ -665,7 +849,7 @@ export function spawnSync(command, options) {
     await work.event({ event: { type: "session.status", properties: { status: { type: "retry" } } } });
     // A payload without the switch field reads as the `otherwise` mapping, which is not finish here.
     await work.event({ event: { type: "session.status", properties: {} } });
-    expect(log.vias).toEqual(["spawn", "spawnSync", "spawn", "spawn", "spawn"]);
+    expect(log.waited).toEqual([false, true, false, false, false]);
     expect(
       log.payloads.map(
         (payload) => readHookEvent("opencode", payload, {}, { providers: { hooks: testHooks } }).nativeEvent
@@ -673,13 +857,60 @@ export function spawnSync(command, options) {
     ).toEqual(["file.edited", "session.status", "session.status", "session.status", "session.status"]);
   });
 
-  it("Pi: forwards a non-finish event asynchronously and a finish one synchronously", async () => {
+  it("Pi: forwards a non-finish event without waiting and waits for a finish one", async () => {
     const home = testHome();
     const { handlers, log } = await forwardedPi(home, ["agent_end", "session_start"]);
     const ctx = { cwd: "/u/me/work", sessionManager: { getSessionId: () => "pi-1" } };
     await handlers.get("session_start")!({ type: "session_start" }, ctx);
     await handlers.get("agent_end")!({ type: "agent_end" }, ctx);
-    expect(log.vias).toEqual(["spawn", "spawnSync"]);
+    expect(log.waited).toEqual([false, true]);
+  });
+
+  it("Pi: a finish handler resolves once its command has exited, a non-finish one before that", async () => {
+    const home = testHome();
+    const { handlers, log } = await forwardedPi(home, ["agent_end", "session_start"]);
+    log.hold();
+    const ctx = { cwd: "/u/me/work" };
+    let finished = false;
+    const finish = handlers.get("agent_end")!({ type: "agent_end" }, ctx).then(() => (finished = true));
+    await new Promise((resolve) => setImmediate(resolve));
+    // The finish command has not exited, so its handler is still pending.
+    expect(finished).toBe(false);
+    await handlers.get("session_start")!({ type: "session_start" }, ctx);
+    expect(finished).toBe(false);
+    expect(log.payloads).toHaveLength(2);
+    log.exitAll();
+    expect(await finish).toBe(true);
+  });
+
+  it("opencode: a finish command holds back the sends after it, a tool hook's included, without holding the tool hook up", async () => {
+    const home = testHome();
+    const { hooksFor, log } = await forwardedBridge(home, ["session.idle", "tool.execute.before", "file.edited"]);
+    log.hold();
+    const work = await hooksFor("/u/me/work");
+    const idle = work.event({ event: { type: "session.idle", properties: {} } });
+    await new Promise((resolve) => setImmediate(resolve));
+    // opencode does not await an event hook, so the bridge itself keeps the later sends back, and it awaits a tool
+    // hook on the tool's own path, so that hook resolves at once while only its send waits.
+    const before = await Promise.race([
+      work["tool.execute.before"]({ tool: "bash" }).then(
+        () => "resolved",
+        (error: unknown) => `rejected: ${String(error)}`
+      ),
+      new Promise((resolve) => setTimeout(() => resolve("held by the finish command"), 500))
+    ]);
+    expect(before).toBe("resolved");
+    const edited = work.event({ event: { type: "file.edited", properties: {} } });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(log.payloads.map((payload) => (payload as { type: string }).type)).toEqual(["session.idle"]);
+    log.exitAll();
+    await Promise.all([idle, edited]);
+    expect(log.payloads.map((payload) => (payload as { type: string }).type)).toEqual([
+      "session.idle",
+      "tool.execute.before",
+      "file.edited"
+    ]);
+    expect(log.waited).toEqual([true, false, false]);
   });
 
   it("Pi: a payload that throws while the handler builds it still resolves the handler", async () => {
@@ -705,22 +936,22 @@ export function spawnSync(command, options) {
     expect(log.payloads).toEqual([]);
   });
 
-  it("opencode: an otherwise-finish switch is synchronous off its listed values, async on them", async () => {
+  it("opencode: an otherwise-finish switch waits off its listed values and not on them", async () => {
     const home = testHome();
     const source = opencodeBridgeSource("demo-app", "hook", ["poll_end"], {
       poll_end: { path: ["properties", "result"], values: ["done"], others: ["ok"], otherwise: true }
     });
     const { log, module } = await bridgeModule<OpencodePlugin>(home, source, "bridge.mjs");
     const work = await module.AgentKitHooks({ directory: "/u/me/work" });
-    // A listed non-finish case value keeps the asynchronous spawn; anything else reads as the finish `otherwise`.
+    // A listed non-finish case value keeps the unwaited send; anything else reads as the finish `otherwise`.
     await work.event({ event: { type: "poll_end", properties: { result: "ok" } } });
     await work.event({ event: { type: "poll_end", properties: { result: "done" } } });
     await work.event({ event: { type: "poll_end", properties: { result: "weird" } } });
     await work.event({ event: { type: "poll_end", properties: {} } });
-    expect(log.vias).toEqual(["spawn", "spawnSync", "spawnSync", "spawnSync"]);
+    expect(log.waited).toEqual([false, true, true, true]);
   });
 
-  it("Pi: an otherwise-finish switch is synchronous off its listed values, async on them", async () => {
+  it("Pi: an otherwise-finish switch waits off its listed values and not on them", async () => {
     const home = testHome();
     const source = piBridgeSource("demo-app", "hook", ["poll_end"], {
       poll_end: { path: ["result"], values: ["done"], others: ["ok"], otherwise: true }
@@ -735,10 +966,10 @@ export function spawnSync(command, options) {
     await handlers.get("poll_end")!({ type: "poll_end", result: "done" }, ctx);
     await handlers.get("poll_end")!({ type: "poll_end", result: "weird" }, ctx);
     await handlers.get("poll_end")!({ type: "poll_end" }, ctx);
-    expect(log.vias).toEqual(["spawn", "spawnSync", "spawnSync", "spawnSync"]);
+    expect(log.waited).toEqual([false, true, true, true]);
   });
 
-  it("opencode: a synchronous send whose command exits non-zero still resolves the callback", async () => {
+  it("opencode: a waited-for send whose command exits non-zero still resolves the callback", async () => {
     const home = testHome();
     // A command that cannot start takes the same path: under `shell: true` the shell exits 127.
     home.command("exit3", 'process.stdin.resume(); process.stdin.on("end", () => process.exit(3));');
@@ -771,47 +1002,41 @@ export function spawnSync(command, options) {
   });
 
   it(
-    "opencode: the send's timeout cuts off a finish command that never exits",
+    "opencode: the cutoff ends a finish command that never exits",
     async () => {
       const home = testHome();
-      await install(
-        home,
-        {
-          owner: "demo-app",
-          version: "1",
-          digest: "d",
-          artifacts: [{ type: "hooks", command: NEVER_EXITS, events: { opencode: ["session.idle"] } }]
-        },
-        "opencode"
-      );
-      const source = home.read(".config/opencode/plugins/demo-app.js");
-      if (source === undefined) {
-        throw new Error("the opencode bridge was not installed");
-      }
-      const { module, results } = await timeoutBridgeModule<OpencodePlugin>(
-        home,
-        source,
-        ".config/opencode/plugins/demo-app-short.js"
-      );
-      const hooks = await module.AgentKitHooks!({ directory: "/u/me/work" });
-      const outcome = await hooks.event!({ event: { type: "session.idle", properties: {} } }).then(
-        () => "resolved",
-        (error: unknown) => `rejected: ${String(error)}`
-      );
-      expect(outcome).toBe("resolved");
-      expect(results).toEqual([
-        expect.objectContaining({
-          error: expect.objectContaining({ code: "ETIMEDOUT" }),
-          status: null,
-          signal: "SIGTERM"
-        })
-      ]);
-      expect(results[0]!.pid).toBeGreaterThan(0);
+      const { children, heldMs } = await runFinish(home, "opencode", NEVER_EXITS, "session.idle", SHORT_TIMEOUT_MS);
+      // Held for the whole timeout, so no later event overtakes it, and no longer than the cutoff's kill takes.
+      expect(heldMs).toBeGreaterThanOrEqual(SHORT_TIMEOUT_MS - 50);
+      expect(heldMs).toBeLessThan(SHORT_TIMEOUT_MS + CUTOFF_SLACK_MS);
+      await expectCutOff(children);
     },
     CUTOFF_MS
   );
 
-  it("Pi: a synchronous send whose command exits non-zero still resolves the callback", async () => {
+  it(
+    "opencode: the cutoff ends a finish command's whole process tree",
+    async () => {
+      const home = testHome();
+      const { children, heldMs } = await runFinish(
+        home,
+        "opencode",
+        spawnsChildCommand(home),
+        "session.idle",
+        TREE_TIMEOUT_MS
+      );
+      expect(heldMs).toBeGreaterThanOrEqual(TREE_TIMEOUT_MS - 50);
+      expect(heldMs).toBeLessThan(TREE_TIMEOUT_MS + CUTOFF_SLACK_MS);
+      // Neither the command nor the child it started outlives the cutoff.
+      const tree = treeOf(home);
+      await expectGone(tree.hook);
+      await expectGone(tree.child);
+      await expectCutOff(children);
+    },
+    TREE_TIMEOUT_MS + CUTOFF_MS
+  );
+
+  it("Pi: a waited-for send whose command exits non-zero still resolves the handler", async () => {
     const home = testHome();
     // A command that cannot start takes the same path: under `shell: true` the shell exits 127.
     home.command("exit3", 'process.stdin.resume(); process.stdin.on("end", () => process.exit(3));');
@@ -842,44 +1067,30 @@ export function spawnSync(command, options) {
   });
 
   it(
-    "Pi: the send's timeout cuts off a finish command that never exits",
+    "Pi: the cutoff ends a finish command that never exits",
     async () => {
       const home = testHome();
-      await install(
-        home,
-        {
-          owner: "demo-app",
-          version: "1",
-          digest: "d",
-          artifacts: [{ type: "hooks", command: NEVER_EXITS, events: { pi: ["agent_end"] } }]
-        },
-        "pi"
-      );
-      const source = home.read(".pi/agent/extensions/demo-app.ts");
-      if (source === undefined) {
-        throw new Error("the Pi bridge was not installed");
-      }
-      const { module, results } = await timeoutBridgeModule<{
-        default: (pi: object) => void;
-      }>(home, source, ".pi/agent/extensions/demo-app-short.ts");
-      const handlers = new Map<string, (event: object, ctx: object) => Promise<void>>();
-      module.default({
-        on: (type: string, handler: (event: object, ctx: object) => Promise<void>) => handlers.set(type, handler)
-      });
-      const outcome = await handlers.get("agent_end")!({ type: "agent_end" }, { cwd: "/u/me/work" }).then(
-        () => "resolved",
-        (error: unknown) => `rejected: ${String(error)}`
-      );
-      expect(outcome).toBe("resolved");
-      expect(results).toEqual([
-        expect.objectContaining({
-          error: expect.objectContaining({ code: "ETIMEDOUT" }),
-          status: null,
-          signal: "SIGTERM"
-        })
-      ]);
-      expect(results[0]!.pid).toBeGreaterThan(0);
+      const { children, heldMs } = await runFinish(home, "pi", NEVER_EXITS, "agent_end", SHORT_TIMEOUT_MS);
+      expect(heldMs).toBeGreaterThanOrEqual(SHORT_TIMEOUT_MS - 50);
+      expect(heldMs).toBeLessThan(SHORT_TIMEOUT_MS + CUTOFF_SLACK_MS);
+      await expectCutOff(children);
     },
     CUTOFF_MS
+  );
+
+  it(
+    "Pi: the cutoff ends a finish command's whole process tree",
+    async () => {
+      const home = testHome();
+      const { children, heldMs } = await runFinish(home, "pi", spawnsChildCommand(home), "agent_end", TREE_TIMEOUT_MS);
+      expect(heldMs).toBeGreaterThanOrEqual(TREE_TIMEOUT_MS - 50);
+      expect(heldMs).toBeLessThan(TREE_TIMEOUT_MS + CUTOFF_SLACK_MS);
+      // Neither the command nor the child it started outlives the cutoff.
+      const tree = treeOf(home);
+      await expectGone(tree.hook);
+      await expectGone(tree.child);
+      await expectCutOff(children);
+    },
+    TREE_TIMEOUT_MS + CUTOFF_MS
   );
 });

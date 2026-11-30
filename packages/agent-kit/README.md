@@ -189,11 +189,15 @@ plugin or hook switches. This plugin can also activate existing user hook events
 
 Events the dialect reads as ending something (phase
 `finish`: opencode `session.idle`, `session.error`, `session.deleted` and `session.status` at idle; Pi `agent_end`,
-`agent_settled` and `session_shutdown`) are delivered synchronously: the bridge hands them to the command and waits
-for it to exit, at most 5 s, so a finish reaches the command before the next event is forwarded. A send that fails or
-times out still does not throw into the agent, and the other events are forwarded without waiting. The timeout kills
-the shell the bridge started, so a longer finish hook is cut off, and an activity event forwarded in the same tick
-just before a finish can still reach the command after it. The opencode
+`agent_settled` and `session_shutdown`) reach the command before the next event does: the bridge hands them to the
+command and waits for it to exit, at most 5 s. A send that fails or
+times out still does not throw into the agent, and the other events are forwarded without waiting for their own
+command. At the timeout the bridge ends the finish command's whole process tree, the shell and every process it
+started, on every platform, so a longer finish hook is cut off even when it leaves a child behind. opencode does not
+await a plugin's event hooks, so there the bridge itself holds back the events that follow a finish until its command
+has exited or been cut off, and an activity event forwarded in the same tick just before a finish can still reach the
+command after it; a tool hook, which opencode awaits on the tool's own path, only queues its send, so a running finish
+command does not hold a tool call up. The opencode
 bridge forwards each bus event as opencode
 sent it, plus the plugin's `directory`, and a tool hook as `{ type, properties, directory }`. When an event such as
 `file.edited` names no session, it adds `currentSessionId`: the session of the latest event that plugin instance saw

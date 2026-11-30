@@ -64,9 +64,9 @@ Windows 上，CLI 步骤在 `PATH` 的每个绝对目录中依次查找 `.exe`�
 会报告 CLI 执行失败，不会交给 `cmd.exe`。这适用于 harness 的 CLI 步骤，不包括 ACP 启动或 discovery 探测。
 POSIX 的执行方式保持不变。
 
-方言读作结束某事的事件（阶段 `finish`）同步送达。这些事件是 opencode 的 `session.idle`、`session.error`、`session.deleted`，以及空闲时的 `session.status`，还有 Pi 的 `agent_end`、`agent_settled` 和 `session_shutdown`。桥把它们交给命令，并等待它退出，最多 5 秒。因此结束事件会在下一个事件转发之前到达命令。
+方言读作结束某事的事件（阶段 `finish`）会在下一个事件之前到达命令。这些事件是 opencode 的 `session.idle`、`session.error`、`session.deleted`，以及空闲时的 `session.status`，还有 Pi 的 `agent_end`、`agent_settled` 和 `session_shutdown`。桥把它们交给命令，并等待它退出，最多 5 秒。
 
-发送失败或超时仍然不会向 Agent 抛出。其他事件转发时不等待。超时会杀掉桥启动的 shell，因此更长的结束 hook 会被截断。同一拍里刚好在结束之前转发的活动事件，仍可能在结束之后到达命令。
+发送失败或超时仍然不会向 Agent 抛出。其他事件转发时不等待自己的命令。超时后，桥会结束该命令的整棵进程树——shell 和它启动的所有进程——各平台一致，因此更长的结束 hook 即使留下子进程也会被截断。opencode 不等待插件的事件 hook，所以在 opencode 上由桥自己扣住结束事件之后的事件，直到结束事件的命令退出或被截断；同一拍里刚好在结束之前转发的活动事件，仍可能在结束之后到达命令；opencode 在工具自己的执行路径上等待 tool hook，这类 hook 只把发送排进队列，因此运行中的结束命令不会拖住一次工具调用。
 
 ## ZCode 插件
 

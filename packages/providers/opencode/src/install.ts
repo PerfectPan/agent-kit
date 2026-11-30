@@ -82,9 +82,11 @@ function sessionEndEvents(): readonly string[] {
 /**
  * The plugin that forwards opencode's events to the hook command, in the payload shape, `currentSessionId`
  * included, that the opencode HookDialect describes. Each callback runs inside one try/catch, so a payload that throws
- * while it is read, waited on or forwarded never rejects the callback into opencode. The plugin cannot import the
- * kit, so the path walk is inlined. Exported for the bridge tests, which render sources with selector records the
- * built-in dialect has none of.
+ * while it is read, waited on or forwarded never rejects the callback into opencode. opencode calls an event hook
+ * without awaiting it, so the sends of one plugin instance are chained: a finish command, which the bridge waits for,
+ * holds back the sends that follow it. A tool hook, which opencode awaits on the tool's own path, only queues its
+ * send. The plugin cannot import the kit, so the path walk is inlined. Exported for the bridge tests, which render
+ * sources with selector records the built-in dialect has none of.
  */
 export function bridgeSource(
   owner: string,
@@ -103,6 +105,8 @@ const SESSION_PATHS = ${JSON.stringify(namedSessionPaths(undefined))}
 const EVENT_SESSION_PATHS = ${JSON.stringify(eventSessionPaths())}
 const SESSION_ENDS = new Set(${JSON.stringify(sessionEndEvents())})
 const CURRENT_SESSION = ${JSON.stringify(opencodeCurrentSessionField)}
+// A finish event waits for its command this long; the cutoff then ends the command's whole process tree.
+const TIMEOUT_MS = 5000
 
 function namedSessionId(payload, type) {
   const paths = Object.hasOwn(EVENT_SESSION_PATHS, type) ? EVENT_SESSION_PATHS[type] : SESSION_PATHS
@@ -114,8 +118,7 @@ function namedSessionId(payload, type) {
   return undefined
 }
 
-// A finish event waits for the command (at most 5 s), so opencode cannot forward the next event before it. A
-// switch event is finish only for the field values its dialect maps to finish.
+// A switch event is finish only for the field values its dialect maps to finish.
 function isFinish(payload, type) {
   const selector = Object.hasOwn(FINISH, type) ? FINISH[type] : undefined
   if (selector === undefined) return false
@@ -125,19 +128,56 @@ function isFinish(payload, type) {
   return selector.values.includes(value) || (selector.otherwise === true && !selector.others.includes(value))
 }
 
-function send(payload, finish) {
-  if (finish) {
-    spawnSync(COMMAND, { shell: true, input: JSON.stringify(payload), stdio: ["pipe", "ignore", "ignore"], timeout: 5000 })
-    return
-  }
-  const child = spawn(COMMAND, { shell: true, stdio: ["pipe", "ignore", "ignore"] })
+// A finish command leads its own process group (a session on POSIX), which the cutoff ends as a whole.
+function start(payload, finish) {
+  const child = spawn(COMMAND, { shell: true, detached: finish && process.platform !== "win32", stdio: ["pipe", "ignore", "ignore"] })
   child.on("error", () => {})
   child.stdin.on("error", () => {})
-  child.stdin.end(JSON.stringify(payload))
+  child.stdin.end(payload)
+  return child
+}
+
+// Ends the command's process tree, the shell and every process it started. Windows ends the tree with taskkill, which
+// gets the bridge's bound too, so a stuck one cannot hold the agent for good; POSIX signals the command's process group
+// through the negative pid. It runs from a timer, outside every callback's try/catch, so it must not throw.
+function cutOff(child) {
+  try {
+    if (process.platform === "win32") {
+      spawnSync("taskkill", ["/T", "/F", "/PID", String(child.pid)], { stdio: "ignore", windowsHide: true, timeout: TIMEOUT_MS })
+    } else {
+      process.kill(-child.pid, "SIGTERM")
+    }
+  } catch {}
+}
+
+// Resolves when the command exits, or at the cutoff once its tree is being ended.
+function waitFor(child) {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      cutOff(child)
+      resolve()
+    }, TIMEOUT_MS)
+    child.on("exit", () => {
+      clearTimeout(timer)
+      resolve()
+    })
+    child.on("error", () => {
+      clearTimeout(timer)
+      resolve()
+    })
+  })
+}
+
+async function send(payload, finish) {
+  const child = start(JSON.stringify(payload), finish)
+  if (finish) await waitFor(child)
 }
 
 export const AgentKitHooks = async ({ directory }) => {
   let currentSessionId
+  // The sends of this plugin instance, one after another: a finish command's wait holds back the sends that follow
+  // it, and a send that fails does not break the chain.
+  let sends = Promise.resolve()
   function accept(payload, type) {
     const named = namedSessionId(payload, type)
     if (SESSION_ENDS.has(type)) {
@@ -146,18 +186,21 @@ export const AgentKitHooks = async ({ directory }) => {
       currentSessionId = named
     }
     if (!EVENTS.has(type)) return
-    send(
-      named === undefined && currentSessionId !== undefined ? { ...payload, [CURRENT_SESSION]: currentSessionId } : payload,
-      isFinish(payload, type)
-    )
+    const body = named === undefined && currentSessionId !== undefined ? { ...payload, [CURRENT_SESSION]: currentSessionId } : payload
+    sends = sends
+      .then(() => send(body, isFinish(body, type)))
+      .catch(() => {})
+    return sends
   }
   return {
     event: async (input) => {
       try {
         const event = input?.event
-        accept({ ...event, directory }, event?.type)
+        await accept({ ...event, directory }, event?.type)
       } catch {}
     },
+    // opencode awaits a tool hook on the tool's own path, so the hook only queues its send: the chain forwards it
+    // after a finish command, without holding the tool up for that command.
     "tool.execute.before": async (input) => {
       try {
         accept({ type: "tool.execute.before", properties: input, directory }, "tool.execute.before")
