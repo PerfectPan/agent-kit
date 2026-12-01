@@ -21,6 +21,8 @@ import { cursorHostSamples } from "./fixtures/hooks/cursor-host.js";
 import { grokHostSamples } from "./fixtures/hooks/grok-host.js";
 import { zcodeHostSamples } from "./fixtures/hooks/zcode-host.js";
 
+import { qwenCodeSamples } from "../../providers/qwen-code/test/fixtures/hooks.js";
+
 const samples: Record<keyof typeof testHooks, readonly HookDialectSample[]> = {
   "claude-code": claudeCodeSamples,
   codex: codexSamples,
@@ -35,7 +37,8 @@ const samples: Record<keyof typeof testHooks, readonly HookDialectSample[]> = {
   dim: dimSamples,
   agy: agySamples,
   amp: ampSamples,
-  copilot: copilotSamples
+  copilot: copilotSamples,
+  "qwen-code": qwenCodeSamples
 };
 
 for (const [agent, dialect] of Object.entries(testHooks)) {

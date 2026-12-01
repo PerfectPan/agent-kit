@@ -118,6 +118,7 @@ const QODER = "@rivus/agent-kit-provider-qoder";
 const KIMI = "@rivus/agent-kit-provider-kimi";
 const AGY = "@rivus/agent-kit-provider-agy";
 const AMP = "@rivus/agent-kit-provider-amp";
+const QWEN_CODE = "@rivus/agent-kit-provider-qwen-code";
 const COPILOT = "@rivus/agent-kit-provider-copilot";
 const DIM = "@rivus/agent-kit-provider-dim";
 const DSH = "@rivus/agent-kit-provider-dsh";
@@ -176,6 +177,7 @@ export const boundaries: BoundaryRules = {
       providerServices: ["identity", "discovery", "hooks", "install"],
       spiImports: [CATALOG, DISCOVERY, HARNESS]
     }),
+    [QWEN_CODE]: providerRule("qwen-code"),
     [DSH]: providerRule("dsh", {
       providerServices: ["identity", "discovery", "install", "sessions", "usage", "acp"],
       spiImports: [CATALOG, DISCOVERY, HARNESS, SESSIONS, ACP],
@@ -251,6 +253,7 @@ export const boundaries: BoundaryRules = {
         AGY,
         COPILOT,
         AMP,
+        QWEN_CODE,
         ACP,
         PLATFORM_NODE
       ],

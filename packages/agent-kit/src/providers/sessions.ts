@@ -1,3 +1,4 @@
+import { qwenCodeSessionAdapter } from "@rivus/agent-kit-provider-qwen-code/sessions";
 import { codexSessionAdapter } from "@rivus/agent-kit-provider-codex/sessions";
 import { dshSessionAdapter } from "@rivus/agent-kit-provider-dsh/sessions";
 import { opencodeSessionAdapter } from "@rivus/agent-kit-provider-opencode/sessions";
@@ -15,6 +16,7 @@ import { mergeService } from "./merge.js";
 import type { Provider } from "./types.js";
 
 const builtinSessionAdapters: {
+  readonly "qwen-code": typeof qwenCodeSessionAdapter;
   readonly codex: typeof codexSessionAdapter;
   readonly dsh: typeof dshSessionAdapter;
   readonly opencode: typeof opencodeSessionAdapter;
@@ -29,6 +31,7 @@ const builtinSessionAdapters: {
   readonly copilot: typeof copilotSessionAdapter;
   readonly qoder: typeof qoderSessionAdapter;
 } = {
+  "qwen-code": qwenCodeSessionAdapter,
   "claude-code": claudeCodeSessionAdapter,
   codex: codexSessionAdapter,
   dsh: dshSessionAdapter,

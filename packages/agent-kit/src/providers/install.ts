@@ -1,4 +1,5 @@
 import { ampInstallAdapter } from "@rivus/agent-kit-provider-amp/install";
+import { qwenCodeInstallAdapter } from "@rivus/agent-kit-provider-qwen-code/install";
 import { codexInstallAdapter } from "@rivus/agent-kit-provider-codex/install";
 import { claudeCodeInstallAdapter } from "@rivus/agent-kit-provider-claude-code/install";
 import { grokInstallAdapter } from "@rivus/agent-kit-provider-grok/install";
@@ -17,6 +18,7 @@ import { mergeService } from "./merge.js";
 import type { Provider } from "./types.js";
 
 const builtinInstallAdapters: {
+  readonly "qwen-code": typeof qwenCodeInstallAdapter;
   readonly codex: typeof codexInstallAdapter;
   readonly "claude-code": typeof claudeCodeInstallAdapter;
   readonly grok: typeof grokInstallAdapter;
@@ -33,6 +35,7 @@ const builtinInstallAdapters: {
   readonly copilot: typeof copilotInstallAdapter;
   readonly dsh: typeof dshInstallAdapter;
 } = {
+  "qwen-code": qwenCodeInstallAdapter,
   "claude-code": claudeCodeInstallAdapter,
   codex: codexInstallAdapter,
   cursor: cursorInstallAdapter,

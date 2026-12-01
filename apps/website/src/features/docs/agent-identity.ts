@@ -20,6 +20,15 @@ export const AGENT_IDENTITY: readonly AgentIdentity[] = [
     }
   },
   {
+    id: "qwen-code",
+    name: "Qwen Code",
+    aliases: ["qwen"],
+    home: {
+      en: "QWEN_HOME (expands ~), ~/.qwen; custom runtime roots need explicit homes",
+      zh: "QWEN_HOME（展开 ~），~/.qwen；自定义运行目录需显式传入 homes"
+    }
+  },
+  {
     id: "claude-code",
     name: "Claude Code",
     aliases: ["claude"],

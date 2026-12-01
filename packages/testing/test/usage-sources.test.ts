@@ -63,7 +63,8 @@ const ALL = [
   "pi /u/me/.pi/agent/sessions/--u-me-work--/2026-01-01T00-00-00-000Z_pi-1.jsonl",
   "pi /u/me/.pi/agent/sessions/--u-me-work--/2026-01-02T00-00-00-000Z_pi-fork.jsonl",
   "qoder /u/me/.qoder/projects/-u-me-work/s-1.jsonl",
-  "qoder /u/me/.qoder/projects/-u-me-work/s-hooks.jsonl"
+  "qoder /u/me/.qoder/projects/-u-me-work/s-hooks.jsonl",
+  "qwen-code /u/me/.qwen/usage/token-usage-2026-11.jsonl"
 ];
 
 describe("listUsageSources", () => {
@@ -83,7 +84,8 @@ describe("listUsageSources", () => {
       [".dimcode", "/alt/dim"],
       [".kimi-code", "/alt/kimi"],
       [".qoder", "/alt/qoder"],
-      [".copilot", "/alt/copilot"]
+      [".copilot", "/alt/copilot"],
+      [".qwen", "/alt/qwen"]
     );
     const { sources, failures } = await list(
       files,
@@ -92,6 +94,7 @@ describe("listUsageSources", () => {
         CLAUDE_CONFIG_DIR: "/alt/claude",
         CODEX_HOME: "/alt/codex",
         COPILOT_HOME: "/alt/copilot",
+        QWEN_HOME: "/alt/qwen",
         GEMINI_CLI_HOME: "/alt/gemini-home",
         ANTIGRAVITY_GEMINI_DIR: "/alt/gemini-home/.gemini",
         GROK_HOME: "/alt/grok",

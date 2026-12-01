@@ -135,6 +135,7 @@
     "@rivus/agent-kit-provider-opencode": "workspace:*",
     "@rivus/agent-kit-provider-pi": "workspace:*",
     "@rivus/agent-kit-provider-qoder": "workspace:*",
+    "@rivus/agent-kit-provider-qwen-code": "workspace:*",
     "@rivus/agent-kit-provider-zcode": "workspace:*",
     "@rivus/agent-kit-redact": "workspace:*",
     "@rivus/agent-kit-sessions": "workspace:*",

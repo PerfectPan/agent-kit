@@ -2,6 +2,12 @@ import { amp } from "@rivus/agent-kit-provider-amp/identity";
 import { ampProbe } from "@rivus/agent-kit-provider-amp/discovery";
 import { ampHookDialect } from "@rivus/agent-kit-provider-amp/hooks";
 import { ampInstallAdapter } from "@rivus/agent-kit-provider-amp/install";
+import { qwenCodeUsageDecoder } from "@rivus/agent-kit-provider-qwen-code/usage";
+import { qwenCodeSessionAdapter } from "@rivus/agent-kit-provider-qwen-code/sessions";
+import { qwenCodeInstallAdapter } from "@rivus/agent-kit-provider-qwen-code/install";
+import { qwenCodeHookDialect } from "@rivus/agent-kit-provider-qwen-code/hooks";
+import { qwenCodeProbe } from "@rivus/agent-kit-provider-qwen-code/discovery";
+import { qwenCode } from "@rivus/agent-kit-provider-qwen-code/identity";
 import { codexUsageDecoder } from "@rivus/agent-kit-provider-codex/usage";
 import { codexSessionAdapter } from "@rivus/agent-kit-provider-codex/sessions";
 import { codexInstallAdapter } from "@rivus/agent-kit-provider-codex/install";
@@ -84,7 +90,8 @@ export const builtinCodingAgents = {
   qoder,
   dim,
   kimi,
-  agy
+  agy,
+  "qwen-code": qwenCode
 };
 export const builtinProbeRecipes = {
   opencode: opencodeProbe,
@@ -99,7 +106,8 @@ export const builtinProbeRecipes = {
   dim: dimProbe,
   agy: agyProbe,
   amp: ampProbe,
-  copilot: copilotProbe
+  copilot: copilotProbe,
+  "qwen-code": qwenCodeProbe
 };
 // ZCode and Antigravity CLI first, as in the shell: both carry Grok's payload marker (`hookEventName`).
 export const builtinHookDialects = {
@@ -116,7 +124,8 @@ export const builtinHookDialects = {
   kimi: kimiHookDialect,
   pi: piHookDialect,
   qoder: qoderHookDialect,
-  dim: dimHookDialect
+  dim: dimHookDialect,
+  "qwen-code": qwenCodeHookDialect
 };
 export const builtinInstallAdapters = {
   amp: ampInstallAdapter,
@@ -131,7 +140,8 @@ export const builtinInstallAdapters = {
   qoder: qoderInstallAdapter,
   dim: dimInstallAdapter,
   kimi: kimiInstallAdapter,
-  agy: agyInstallAdapter
+  agy: agyInstallAdapter,
+  "qwen-code": qwenCodeInstallAdapter
 };
 export const builtinUsageDecoders = {
   "claude-code": claudeCodeUsageDecoder,
@@ -144,7 +154,8 @@ export const builtinUsageDecoders = {
   dim: dimUsageDecoder,
   kimi: kimiUsageDecoder,
   agy: agyUsageDecoder,
-  qoder: qoderUsageDecoder
+  qoder: qoderUsageDecoder,
+  "qwen-code": qwenCodeUsageDecoder
 };
 
 export const builtinSessionAdapters = {
@@ -155,5 +166,6 @@ export const builtinSessionAdapters = {
   dim: dimSessionAdapter,
   kimi: kimiSessionAdapter,
   agy: agySessionAdapter,
-  qoder: qoderSessionAdapter
+  qoder: qoderSessionAdapter,
+  "qwen-code": qwenCodeSessionAdapter
 };

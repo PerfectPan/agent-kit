@@ -1,4 +1,5 @@
 import { ampProbe } from "@rivus/agent-kit-provider-amp/discovery";
+import { qwenCodeProbe } from "@rivus/agent-kit-provider-qwen-code/discovery";
 import { codexProbe } from "@rivus/agent-kit-provider-codex/discovery";
 import { claudeCodeProbe } from "@rivus/agent-kit-provider-claude-code/discovery";
 import { grokProbe } from "@rivus/agent-kit-provider-grok/discovery";
@@ -17,6 +18,7 @@ import { mergeService } from "./merge.js";
 import type { Provider } from "./types.js";
 
 const builtinProbeRecipes: {
+  readonly "qwen-code": typeof qwenCodeProbe;
   readonly codex: typeof codexProbe;
   readonly "claude-code": typeof claudeCodeProbe;
   readonly grok: typeof grokProbe;
@@ -33,6 +35,7 @@ const builtinProbeRecipes: {
   readonly amp: typeof ampProbe;
   readonly copilot: typeof copilotProbe;
 } = {
+  "qwen-code": qwenCodeProbe,
   opencode: opencodeProbe,
   "claude-code": claudeCodeProbe,
   codex: codexProbe,

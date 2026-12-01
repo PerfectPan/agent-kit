@@ -13,6 +13,7 @@ Contribution workflow and Change Design Gate: [`CONTRIBUTING.md`](../CONTRIBUTIN
 - [`../apps/website/README.md`](../apps/website/README.md) — website architecture, styling, static checks, translations, and Pages deployment.
 - [`../tests/smoke/README.md`](../tests/smoke/README.md) — manual live-agent ACP smoke tests.
 - [`plans/`](plans/) — active implementation plans; each is retired in its final delivery PR/MR.
+- [`plans/qwen-code-provider.md`](plans/qwen-code-provider.md) — verified Qwen Code provider integration and delivery gates.
 
 ## Repository-Specific Surfaces
 

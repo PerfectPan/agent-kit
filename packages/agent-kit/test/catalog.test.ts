@@ -25,6 +25,7 @@ const HOMED = [
   "opencode",
   "pi",
   "qoder",
+  "qwen-code",
   "zcode"
 ];
 
@@ -34,6 +35,7 @@ describe("built-in home rules", () => {
     ["codex", "/u/me/.codex"],
     ["copilot", "/u/me/.copilot"],
     ["amp", "/u/me/.config/amp"],
+    ["qwen-code", "/u/me/.qwen"],
     ["gemini-cli", "/u/me/.gemini"],
     ["grok", "/u/me/.grok"],
     ["opencode", "/u/me/.local/share/opencode"],
@@ -57,6 +59,7 @@ describe("built-in home rules", () => {
     ["codex", "CODEX_HOME", "/cfg/codex", "/cfg/codex"],
     ["amp", "XDG_CONFIG_HOME", "/config", "/config/amp"],
     ["copilot", "COPILOT_HOME", "/cfg/copilot", "/cfg/copilot"],
+    ["qwen-code", "QWEN_HOME", "/cfg/qwen", "/cfg/qwen"],
     ["gemini-cli", "GEMINI_CLI_HOME", "/alt", "/alt/.gemini"],
     ["grok", "GROK_HOME", "/cfg/grok", "/cfg/grok"],
     ["opencode", "XDG_DATA_HOME", "/data", "/data/opencode"],
@@ -127,7 +130,7 @@ describe("built-in home rules", () => {
   it("has a home rule exactly for the verified agents", () => {
     const withHome = Object.values(builtinCodingAgents).filter((agent) => agent.home !== undefined);
     expect(withHome.map((agent) => agent.id).toSorted()).toEqual(HOMED);
-    expect(Object.keys(builtinCodingAgents)).toHaveLength(15);
+    expect(Object.keys(builtinCodingAgents)).toHaveLength(16);
   });
 });
 
@@ -143,6 +146,7 @@ describe("homeRuleOf", () => {
 
 describe("parseCodingAgentId", () => {
   it("maps aliases and spelling variants to the canonical id", () => {
+    expect(parseCodingAgentId("qwen", builtinCodingAgents)).toEqual({ ok: true, value: "qwen-code" });
     expect(parseCodingAgentId("claude", builtinCodingAgents)).toEqual({ ok: true, value: "claude-code" });
     expect(parseCodingAgentId(" Gemini ", builtinCodingAgents)).toEqual({ ok: true, value: "gemini-cli" });
     expect(parseCodingAgentId("codex", builtinCodingAgents)).toEqual({ ok: true, value: "codex" });

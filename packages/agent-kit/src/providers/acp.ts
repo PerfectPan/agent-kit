@@ -1,3 +1,4 @@
+import { qwenCodeAcpProfile } from "@rivus/agent-kit-provider-qwen-code/acp";
 import type { AcpProfiles } from "@rivus/agent-kit-acp/public";
 import { codexAcpProfile } from "@rivus/agent-kit-provider-codex/acp";
 import { claudeCodeAcpProfile } from "@rivus/agent-kit-provider-claude-code/acp";
@@ -17,6 +18,7 @@ import { mergeService } from "./merge.js";
 import type { Provider } from "./types.js";
 
 const builtinAcpProfiles: AcpProfiles = {
+  "qwen-code": qwenCodeAcpProfile,
   "claude-code": claudeCodeAcpProfile,
   codex: codexAcpProfile,
   cursor: cursorAcpProfile,

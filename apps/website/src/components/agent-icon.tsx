@@ -14,6 +14,7 @@ import kimiIcon from "../assets/agents/kimi.svg?no-inline";
 import opencodeIcon from "../assets/agents/opencode.svg?no-inline";
 import piIcon from "../assets/agents/pi.svg?no-inline";
 import qoderIcon from "../assets/agents/qoder.svg?no-inline";
+import qwenCodeIcon from "../assets/agents/qwen-code.svg?no-inline";
 import zcodeIcon from "../assets/agents/zcode.svg?no-inline";
 import { cn } from "../lib/utils.ts";
 
@@ -40,6 +41,7 @@ const ICONS: Readonly<Record<string, IconEntry>> = {
   opencode: { src: opencodeIcon, monochrome: true },
   pi: { src: piIcon },
   qoder: { src: qoderIcon },
+  "qwen-code": { src: qwenCodeIcon },
   zcode: { src: zcodeIcon, monochrome: true }
 };
 
