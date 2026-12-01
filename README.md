@@ -102,6 +102,7 @@ Hook events, harness installation, usage records, cost, Effect and ACP each have
 | DeepSeek Harness (`dsh`) | ✓ | — | ◐ | ✓ | ✓ | ✓ |
 | Gemini CLI (`gemini-cli`) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Grok Build (`grok`) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Kilo CLI (`kilo`) | ✓ | ✓ | ✓ | — | — | ✓ |
 | Kimi Code (`kimi`) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | opencode (`opencode`) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Pi (`pi`) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -111,6 +112,7 @@ Hook events, harness installation, usage records, cost, Effect and ACP each have
 
 Every built-in provider also ships `identity`. `✓` supported · `◐` partial · `—` not supported:
 - **Cline CLI**: native file hooks, shared skills and ACP are supported. Local sessions and usage are omitted pending storage compatibility and accounting validation; see the [provider README](packages/providers/cline/README.md).
+- **Kilo CLI**: native plugin hooks, shared skills and `kilo acp` are supported. Local session and usage readers are intentionally omitted while legacy and event-sourced storage semantics remain unverified.
 - **Amp**: hooks require the native plugin API (current CLI); sessions and usage have no verified local storage readers. No native ACP server is verified; the official `@ampcode/sdk` execution stream is not ACP.
 - **Factory Droid (`droid`)**: persisted transcript schemas and per-request usage/cache/deduplication semantics are unverified; sessions and usage remain unavailable.
 - **Cursor**: the Grok Build desktop app (Cursor's IDE, Agents Window) with its `~/.cursor` home and plugin hooks; session storage has no supported reader and usage storage no supported decoder. Its CLI (`cursor-agent`) is legacy and converges into the Grok Build CLI that `grok` models.

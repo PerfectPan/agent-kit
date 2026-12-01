@@ -1,4 +1,5 @@
 import { clineAcpProfile } from "@rivus/agent-kit-provider-cline/acp";
+import { kiloAcpProfile } from "@rivus/agent-kit-provider-kilo/acp";
 import { qwenCodeAcpProfile } from "@rivus/agent-kit-provider-qwen-code/acp";
 import { droidAcpProfile } from "@rivus/agent-kit-provider-droid/acp";
 import type { AcpProfiles } from "@rivus/agent-kit-acp/public";
@@ -28,6 +29,7 @@ const builtinAcpProfiles: AcpProfiles = {
   dsh: dshAcpProfile,
   "gemini-cli": geminiCliAcpProfile,
   grok: grokAcpProfile,
+  kilo: kiloAcpProfile,
   opencode: opencodeAcpProfile,
   pi: piAcpProfile,
   qoder: qoderAcpProfile,

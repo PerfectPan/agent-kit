@@ -12,6 +12,7 @@ import droidIcon from "../assets/agents/droid.svg?no-inline";
 import dshIcon from "../assets/agents/dsh.svg?no-inline";
 import geminiCliIcon from "../assets/agents/gemini-cli.svg?no-inline";
 import grokIcon from "../assets/agents/grok.svg?no-inline";
+import kiloIcon from "../assets/agents/kilo.svg?no-inline";
 import kimiIcon from "../assets/agents/kimi.svg?no-inline";
 import opencodeIcon from "../assets/agents/opencode.svg?no-inline";
 import piIcon from "../assets/agents/pi.svg?no-inline";
@@ -41,6 +42,7 @@ const ICONS: Readonly<Record<string, IconEntry>> = {
   dsh: { src: dshIcon },
   "gemini-cli": { src: geminiCliIcon },
   grok: { src: grokIcon, monochrome: true },
+  kilo: { src: kiloIcon },
   kimi: { src: kimiIcon, lightSurfaceInDark: true },
   opencode: { src: opencodeIcon, monochrome: true },
   pi: { src: piIcon },

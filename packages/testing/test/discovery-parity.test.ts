@@ -259,6 +259,7 @@ describe("parity with agent-finder", () => {
       "agy",
       "amp",
       "droid",
+      "kilo",
       "copilot",
       "qwen-code",
       "cline"

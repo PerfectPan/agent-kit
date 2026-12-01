@@ -119,6 +119,15 @@ export const AGENT_IDENTITY: readonly AgentIdentity[] = [
     }
   },
   {
+    id: "kilo",
+    name: "Kilo CLI",
+    aliases: ["kilocode"],
+    home: {
+      en: "$XDG_DATA_HOME/kilo, ~/.local/share/kilo (data); plugins use $XDG_CONFIG_HOME/kilo",
+      zh: "$XDG_DATA_HOME/kilo，~/.local/share/kilo（数据）；插件使用 $XDG_CONFIG_HOME/kilo"
+    }
+  },
+  {
     id: "kimi",
     name: "Kimi Code",
     aliases: [],

@@ -42,6 +42,7 @@
     "@rivus/agent-kit-provider-droid": "workspace:*",
     "@rivus/agent-kit-provider-gemini-cli": "workspace:*",
     "@rivus/agent-kit-provider-grok": "workspace:*",
+    "@rivus/agent-kit-provider-kilo": "workspace:*",
     "@rivus/agent-kit-provider-kimi": "workspace:*",
     "@rivus/agent-kit-provider-opencode": "workspace:*",
     "@rivus/agent-kit-provider-pi": "workspace:*",

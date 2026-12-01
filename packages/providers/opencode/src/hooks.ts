@@ -1,4 +1,9 @@
-import type { FieldPath, HookDialect, PayloadFields } from "@rivus/agent-kit-harness/spi";
+import {
+  type FieldPath,
+  type HookDialect,
+  type PayloadFields,
+  eventPluginStatusLifecycle
+} from "@rivus/agent-kit-harness/spi";
 import { OPENCODE_ID, OPENCODE_CURRENT_SESSION_FIELD as opencodeCurrentSessionField } from "./facts.js";
 
 // https://opencode.ai/docs/plugins (plugin directories, hooks, event names). Payload shapes and which events the
@@ -47,18 +52,7 @@ export const opencodeHookDialect: HookDialect = {
   },
   events: {
     "session.created": { lifecycle: { phase: "start", scope: "session" }, fields: SESSION_INFO },
-    // No event marks a turn start; the session turning busy is the closest.
-    "session.status": {
-      lifecycle: {
-        field: ["properties", "status", "type"],
-        cases: {
-          busy: { phase: "start", scope: "turn" },
-          retry: { phase: "activity" },
-          idle: { phase: "finish", scope: "turn" }
-        },
-        otherwise: { phase: "unknown" }
-      }
-    },
+    "session.status": { lifecycle: eventPluginStatusLifecycle },
     "message.updated": { lifecycle: { phase: "activity" } },
     "message.part.updated": { lifecycle: { phase: "activity" } },
     "tool.execute.before": { lifecycle: { phase: "activity" } },

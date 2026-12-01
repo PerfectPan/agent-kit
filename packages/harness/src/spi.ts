@@ -92,3 +92,6 @@ export { type ObservedArtifact } from "./domain/install-plan/spi/observed-artifa
 export { type PreImage } from "./domain/ledger/value-objects/pre-image.js";
 export { threeWayVerify } from "./domain/ledger/services/three-way-verify.js";
 export { type VerifyStatus } from "./domain/ledger/value-objects/drift.js";
+
+export { bridgedEvents, eventPluginBridgeSource } from "./domain/bundle/services/event-plugin.js";
+export { eventPluginStatusLifecycle } from "./domain/lifecycle/spi/event-plugin.js";

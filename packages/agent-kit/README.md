@@ -65,6 +65,7 @@ The ordinary entries share these service objects. Hook commands keep using `buil
 | DeepSeek Harness (`dsh`)       |     ✓     |   —   |    ◐    |    ✓     |   ✓   |  ✓  |
 | Gemini CLI (`gemini-cli`)      |     ✓     |   ✓   |    ✓    |    ✓     |   ✓   |  ✓  |
 | Grok Build (`grok`)            |     ✓     |   ✓   |    ✓    |    ✓     |   ✓   |  ✓  |
+| Kilo CLI (`kilo`)              |     ✓     |   ✓   |    ✓    |    —     |   —   |  ✓  |
 | Kimi Code (`kimi`)             |     ✓     |   ✓   |    ✓    |    ✓     |   ✓   |  ✓  |
 | opencode (`opencode`)          |     ✓     |   ✓   |    ✓    |    ✓     |   ✓   |  ✓  |
 | Pi (`pi`)                      |     ✓     |   ✓   |    ✓    |    ✓     |   ✓   |  ✓  |
@@ -75,6 +76,7 @@ The ordinary entries share these service objects. Hook commands keep using `buil
 Every built-in provider also ships `identity`. `✓` supported · `◐` partial · `—` not supported:
 
 - **Cline CLI**: native file hooks, shared skills and ACP are supported. Local sessions and usage are omitted pending storage compatibility and accounting validation; see the [provider README](../providers/cline/README.md).
+- **Kilo CLI**: native plugin hooks, shared skills and `kilo acp` are supported. Local session and usage readers are intentionally omitted while legacy and event-sourced storage semantics remain unverified.
 - **Amp**: hooks require the native plugin API (current CLI); sessions and usage have no verified local storage readers. No native ACP server is verified; the official `@ampcode/sdk` execution stream is not ACP.
 - **Factory Droid (`droid`)**: persisted transcript schemas and per-request usage/cache/deduplication semantics are unverified; sessions and usage remain unavailable.
 - **Cursor**: the Grok Build desktop app (Cursor's IDE, Agents Window) with its `~/.cursor` home and plugin hooks; session storage has no supported reader and usage storage no supported decoder. Its CLI (`cursor-agent`) is legacy and converges into the Grok Build CLI that `grok` models.
@@ -521,6 +523,7 @@ inside the session's directory after links are resolved. `probeAgent` opens one 
 | GitHub Copilot CLI | `copilot`                       | `COPILOT_HOME`, `~/.copilot`                                              |
 | Qwen Code          | `qwen-code`, `qwen`             | `QWEN_HOME` (expands `~`), `~/.qwen`                                      |
 | Grok Build         | `grok`                          | `GROK_HOME`, `~/.grok`                                                    |
+| Kilo CLI           | `kilo` (alias `kilocode`)       | `$XDG_DATA_HOME/kilo`, `~/.local/share/kilo` (data)                       |
 | Kimi Code          | `kimi`                          | `KIMI_CODE_HOME`, `~/.kimi-code`                                          |
 | opencode           | `opencode`                      | `$XDG_DATA_HOME/opencode`, `~/.local/share/opencode`                      |
 | Pi                 | `pi`                            | `PI_CODING_AGENT_DIR` (expands `~`), `~/.pi/agent`                        |
@@ -530,9 +533,9 @@ inside the session's directory after links are resolved. `probeAgent` opens one 
 Every agent in the table except DeepSeek Harness has a hook dialect in `/harness/events`. Every agent in the table except Amp has
 an `/acp` launch profile (`agy acp`, `claude-agent-acp`, `codex-acp`, `cline --acp`, `copilot --acp`, `qwen --acp`, `cursor-agent acp` through the
 legacy Cursor CLI, `dim acp`, `droid exec --output-format acp`, `dsh --profile acp`, `gemini --experimental-acp`, `grok agent stdio`,
-`kimi acp`, `opencode acp`, `pi-acp`, `qodercli --acp`, `zcode-acp-server`); a profile's `warnings` name facts not yet verified
+`kilo acp`, `kimi acp`, `opencode acp`, `pi-acp`, `qodercli --acp`, `zcode-acp-server`); a profile's `warnings` name facts not yet verified
 against the upstream program, including whether the ACP forms survive Grok Build 2.0, which documents `grok acp`.
-`/transcript/usage` reads the usage of every agent in the table except Amp, Cline CLI, Cursor, and Factory Droid.
+`/transcript/usage` reads the usage of every agent in the table except Amp, Cline CLI, Cursor, Factory Droid, and Kilo CLI.
 
 `cursor` is the Grok Build desktop app (Cursor's IDE, Agents Window): its hook dialect, `~/.cursor` home and plugin
 install target are the desktop app's, and its CLI (`cursor-agent`) is legacy, converging into the Grok Build CLI that
