@@ -100,6 +100,11 @@ const SEEDS: readonly { agent: string; fixture: string; target: string }[] = [
     target: ".qoder/projects/-u-me-work/s-1.jsonl"
   },
   {
+    agent: "qwen-code",
+    fixture: "packages/providers/qwen-code/test/fixtures",
+    target: ".qwen"
+  },
+  {
     agent: "copilot",
     fixture: "packages/providers/copilot/test/fixtures/session-state/sess-1",
     target: ".copilot/session-state/sess-1"

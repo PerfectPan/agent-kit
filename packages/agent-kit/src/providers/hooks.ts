@@ -1,4 +1,5 @@
 import { ampHookDialect } from "@rivus/agent-kit-provider-amp/hooks";
+import { qwenCodeHookDialect } from "@rivus/agent-kit-provider-qwen-code/hooks";
 import { codexHookDialect } from "@rivus/agent-kit-provider-codex/hooks";
 import { claudeCodeHookDialect } from "@rivus/agent-kit-provider-claude-code/hooks";
 import { grokHookDialect } from "@rivus/agent-kit-provider-grok/hooks";
@@ -16,6 +17,7 @@ import { mergeService } from "./merge.js";
 import type { Provider } from "./types.js";
 
 export const builtinHookDialects: {
+  readonly "qwen-code": typeof qwenCodeHookDialect;
   readonly codex: typeof codexHookDialect;
   readonly "claude-code": typeof claudeCodeHookDialect;
   readonly grok: typeof grokHookDialect;
@@ -31,6 +33,7 @@ export const builtinHookDialects: {
   readonly amp: typeof ampHookDialect;
   readonly copilot: typeof copilotHookDialect;
 } = {
+  "qwen-code": qwenCodeHookDialect,
   "claude-code": claudeCodeHookDialect,
   codex: codexHookDialect,
   cursor: cursorHookDialect,

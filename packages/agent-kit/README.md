@@ -67,6 +67,7 @@ The ordinary entries share these service objects. Hook commands keep using `buil
 | opencode (`opencode`)          |     ✓     |   ✓   |    ✓    |    ✓     |   ✓   |  ✓  |
 | Pi (`pi`)                      |     ✓     |   ✓   |    ✓    |    ✓     |   ✓   |  ✓  |
 | Qoder CLI (`qoder`)            |     ✓     |   ✓   |    ✓    |    ✓     |   ✓   |  ✓  |
+| Qwen Code (`qwen-code`)        |     ✓     |   ✓   |    ✓    |    ✓     |   ✓   |  ✓  |
 | ZCode (`zcode`)                |     ✓     |   ✓   |    ✓    |    ✓     |   ✓   |  ✓  |
 
 Every built-in provider also ships `identity`. `✓` supported · `◐` partial · `—` not supported:
@@ -74,6 +75,7 @@ Every built-in provider also ships `identity`. `✓` supported · `◐` partial 
 - **Amp**: hooks require the native plugin API (current CLI); sessions and usage have no verified local storage readers. No native ACP server is verified; the official `@ampcode/sdk` execution stream is not ACP.
 - **Cursor**: session storage has no supported reader; usage storage has no supported decoder.
 - **DeepSeek Harness (`dsh`)**: no supported hook dialect; `install` supports skills only (no command-hook strategies).
+- **Qwen Code (`qwen-code`)**: stable 0.29.1 ChatRecord transcripts and version-1 token ledger; private Managed session storage and 1.0 Preview are unsupported. Runtime directory overrides require explicit `homes`. Cache-write and raw usage provenance are unavailable; stored counters can include upstream defaults or estimates.
 
 ## Usage
 
@@ -509,6 +511,7 @@ inside the session's directory after links are resolved. `probeAgent` opens one 
 | DimCode            | `dim`                           | `DIMCODE_HOME` (appends `v2`), `~/.dimcode/v2`                    |
 | Gemini CLI         | `gemini-cli` (alias `gemini`)   | `GEMINI_CLI_HOME` replaces the user's home, `~/.gemini`           |
 | GitHub Copilot CLI | `copilot`                       | `COPILOT_HOME`, `~/.copilot`                                      |
+| Qwen Code          | `qwen-code`, `qwen`             | `QWEN_HOME` (expands `~`), `~/.qwen`                              |
 | Grok               | `grok`                          | `GROK_HOME`, `~/.grok`                                            |
 | Kimi Code          | `kimi`                          | `KIMI_CODE_HOME`, `~/.kimi-code`                                  |
 | opencode           | `opencode`                      | `$XDG_DATA_HOME/opencode`, `~/.local/share/opencode`              |
@@ -517,7 +520,7 @@ inside the session's directory after links are resolved. `probeAgent` opens one 
 | ZCode              | `zcode`                         | `ZCODE_STORAGE_DIR`, `~/.zcode`                                   |
 
 Every agent in the table except DeepSeek Harness has a hook dialect in `/harness/events`. Every agent in the table except Amp has
-an `/acp` launch profile (`agy acp`, `claude-agent-acp`, `codex-acp`, `copilot --acp`, `cursor-agent acp`, `dim acp`,
+an `/acp` launch profile (`agy acp`, `claude-agent-acp`, `codex-acp`, `copilot --acp`, `qwen --acp`, `cursor-agent acp`, `dim acp`,
 `dsh --profile acp`, `gemini --experimental-acp`, `grok agent stdio`, `kimi acp`, `opencode acp`, `pi-acp`,
 `qodercli --acp`, `zcode-acp-server`); a profile's `warnings` name facts not yet verified against the upstream program.
 `/transcript/usage` reads the usage of every agent in the table except Amp and Cursor.

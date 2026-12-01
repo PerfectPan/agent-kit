@@ -40,6 +40,7 @@ const USAGE_FIXTURES = {
   kimi: { home: ".kimi-code/sessions", source: "../../providers/kimi/test/fixtures/sessions" },
   agy: { home: ".gemini/antigravity-cli", source: "../../providers/agy/test/fixtures/antigravity-cli" },
   qoder: { home: ".qoder/projects", source: "../../providers/qoder/test/fixtures/projects" },
+  "qwen-code": { home: ".qwen/usage", source: "../../providers/qwen-code/test/fixtures/usage" },
   copilot: { home: ".copilot/session-state", source: "../../providers/copilot/test/fixtures/session-state" }
 } as const;
 

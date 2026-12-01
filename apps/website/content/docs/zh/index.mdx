@@ -5,7 +5,7 @@ description: 一次连接一个 Agent，协调多个 Agent，以及所有公开�
 
 ## 两个包
 
-`@rivus/agent-kit` 一次连接一个 Agent。作为通用 Agent 工具库，它统一封装了各家 Agent 的 `id` 与主目录规则、会话列表读取，以及标准化的对话记录（transcript）与 Token 用量约定。目前内置 Claude Code、Codex、Grok 等 14 个主流 Agent，完整列表见 [支持的 Agent](/docs/agents)。
+`@rivus/agent-kit` 一次连接一个 Agent。作为通用 Agent 工具库，它统一封装了各家 Agent 的 `id` 与主目录规则、会话列表读取，以及标准化的对话记录（transcript）与 Token 用量约定。目前内置 Claude Code、Codex、Grok 等 15 个主流 Agent，完整列表见 [支持的 Agent](/docs/agents)。
 
 `@rivus/agent-kit-collab` 负责多 Agent 协同调度，提供带 Fencing Token 的任务租约（`/lease`）、单机进程锁（`/process-lock`）以及按 Key 串行的调度队列（`/lanes`）。它不绑定任何具体 Agent，直接复用 `agent-kit` 的 `Platform` 抽象，并与 `@rivus/agent-kit` 锁定同一版本号同步发布。
 

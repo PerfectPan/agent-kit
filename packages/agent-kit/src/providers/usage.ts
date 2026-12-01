@@ -1,3 +1,4 @@
+import { qwenCodeUsageDecoder } from "@rivus/agent-kit-provider-qwen-code/usage";
 import { codexUsageDecoder } from "@rivus/agent-kit-provider-codex/usage";
 import { claudeCodeUsageDecoder } from "@rivus/agent-kit-provider-claude-code/usage";
 import { dshUsageDecoder } from "@rivus/agent-kit-provider-dsh/usage";
@@ -15,6 +16,7 @@ import { mergeService } from "./merge.js";
 import type { Provider } from "./types.js";
 
 const builtinUsageDecoders: {
+  readonly "qwen-code": typeof qwenCodeUsageDecoder;
   readonly codex: typeof codexUsageDecoder;
   readonly "claude-code": typeof claudeCodeUsageDecoder;
   readonly dsh: typeof dshUsageDecoder;
@@ -29,6 +31,7 @@ const builtinUsageDecoders: {
   readonly copilot: typeof copilotUsageDecoder;
   readonly qoder: typeof qoderUsageDecoder;
 } = {
+  "qwen-code": qwenCodeUsageDecoder,
   "claude-code": claudeCodeUsageDecoder,
   codex: codexUsageDecoder,
   dsh: dshUsageDecoder,

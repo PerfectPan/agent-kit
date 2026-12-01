@@ -39,6 +39,9 @@ const unsupported: Readonly<Record<BuiltinCodingAgentId, Partial<Record<Exclude<
   },
   agy: {},
   copilot: {},
+  // Stable ChatRecords and token-ledger v1 only; private Managed storage and 1.0 Preview are unsupported.
+  // System-prompt/tool-schema snapshots are not verified; missing token/cache-write details stay absent.
+  "qwen-code": {},
   zcode: {}
 };
 
@@ -110,6 +113,7 @@ it("keeps exactly the fifteen built-in ids and accepts third-party ids in the pu
     | "claude-code"
     | "codex"
     | "copilot"
+    | "qwen-code"
     | "cursor"
     | "dsh"
     | "dim"

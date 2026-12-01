@@ -245,7 +245,8 @@ describe("parity with agent-finder", () => {
       "dim",
       "agy",
       "amp",
-      "copilot"
+      "copilot",
+      "qwen-code"
     ]);
     expect(cases.map((parityCase) => parityCase.name).toSorted()).toEqual([
       "doctor-config-only",

@@ -86,7 +86,8 @@ const TURN_START: Record<string, string> = {
   dim: "UserPromptSubmit",
   agy: "PreInvocation",
   amp: "agent.start",
-  copilot: "UserPromptSubmit"
+  copilot: "UserPromptSubmit",
+  "qwen-code": "UserPromptSubmit"
 };
 
 const PROVIDER_FIELD: Record<Exclude<TaskKey, "coordinate">, string> = {
