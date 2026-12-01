@@ -1,3 +1,4 @@
+import { auggie } from "@rivus/agent-kit-provider-auggie/identity";
 import { cline } from "@rivus/agent-kit-provider-cline/identity";
 import { kilo } from "@rivus/agent-kit-provider-kilo/identity";
 import { amp } from "@rivus/agent-kit-provider-amp/identity";
@@ -22,6 +23,7 @@ import { mergeService } from "./merge.js";
 import type { Provider } from "./types.js";
 
 const builtinCodingAgents: {
+  readonly auggie: typeof auggie;
   readonly codex: typeof codex;
   readonly dsh: typeof dsh;
   readonly "claude-code": typeof claudeCode;
@@ -42,6 +44,7 @@ const builtinCodingAgents: {
   readonly copilot: typeof copilot;
   readonly "qwen-code": typeof qwenCode;
 } = {
+  auggie: auggie,
   "claude-code": claudeCode,
   codex: codex,
   dsh: dsh,

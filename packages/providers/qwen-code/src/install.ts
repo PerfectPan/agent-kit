@@ -1,5 +1,11 @@
 import { homeFromRule } from "@rivus/agent-kit-catalog/spi";
-import { renderGroupedJsonHooks, type InstallAdapter, type InstallContext } from "@rivus/agent-kit-harness/spi";
+import {
+  groupedJsonHookSources,
+  renderGroupedJsonHooks,
+  renderSkillDirectory,
+  type InstallAdapter,
+  type InstallContext
+} from "@rivus/agent-kit-harness/spi";
 import {
   QWEN_CODE_HOME,
   QWEN_CODE_ID,
@@ -34,21 +40,7 @@ export const qwenCodeInstallAdapter: InstallAdapter = {
     }));
     return renderGroupedJsonHooks(strategy, encoded, settingsFile(context), QWEN_CODE_HOOKS_POINTER);
   },
-  renderSkill: (strategy, skill, context) => [
-    {
-      locator: { kind: "dir", path: `${qwenHome(context)}/${QWEN_CODE_SKILLS_DIR}/${skill.name}` },
-      content: skill.files,
-      strategy
-    }
-  ],
-  hookSources: (context) => [{ path: settingsFile(context), format: "json", layout: "grouped" }],
-  legacySources: (context) => [
-    {
-      kind: "entries",
-      format: "json",
-      path: settingsFile(context),
-      pointer: QWEN_CODE_HOOKS_POINTER,
-      memberIn: "hook-group"
-    }
-  ]
+  renderSkill: (strategy, skill, context) =>
+    renderSkillDirectory(strategy, skill, `${qwenHome(context)}/${QWEN_CODE_SKILLS_DIR}`),
+  ...groupedJsonHookSources(settingsFile, QWEN_CODE_HOOKS_POINTER)
 };

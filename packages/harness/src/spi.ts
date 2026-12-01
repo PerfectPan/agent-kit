@@ -4,9 +4,11 @@ export {
   commandHook,
   configHome,
   groupedHooksFile,
+  groupedJsonHookSources,
   renderBridgeHook,
   renderGroupedJsonHooks,
   renderSharedSkill,
+  renderSkillDirectory,
   sharedAgentsDir,
   sharedSkillsDir
 } from "./domain/bundle/services/install-files.js";

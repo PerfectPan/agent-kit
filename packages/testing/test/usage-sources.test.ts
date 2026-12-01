@@ -43,6 +43,7 @@ function moved(...moves: readonly (readonly [from: string, to: string])[]): Reco
 const ALL = [
   "agy /u/me/.gemini/antigravity-cli/brain/conv-1/.system_generated/logs/transcript.jsonl",
   "agy /u/me/.gemini/antigravity-cli/brain/sub-1/.system_generated/logs/transcript.jsonl",
+  "auggie /u/me/.augment/sessions-v2/--work-project--/session-1.jsonl",
   "claude-code /u/me/.claude/projects/-u-me-work/s-usage.jsonl",
   "claude-code /u/me/.claude/projects/-u-me-work/s-usage/subagents/agent-helper.jsonl",
   "codex /u/me/.codex/archived_sessions/rollout-2025-12-31T00-00-00-cx-archived.jsonl",
@@ -75,6 +76,7 @@ describe("listUsageSources", () => {
 
   it("follows each agent's home variable", async () => {
     const files = moved(
+      [".augment", "/alt/augment"],
       [".claude", "/alt/claude"],
       [".codex", "/alt/codex"],
       [".gemini", "/alt/gemini-home/.gemini"],
@@ -91,6 +93,7 @@ describe("listUsageSources", () => {
       files,
       {},
       {
+        AUGMENT_CACHE_DIR: "/alt/augment",
         CLAUDE_CONFIG_DIR: "/alt/claude",
         CODEX_HOME: "/alt/codex",
         COPILOT_HOME: "/alt/copilot",

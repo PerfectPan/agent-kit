@@ -30,6 +30,7 @@ export function usageHomeReader(
  * repository check rejects tracked paths with a `.codex` or `tmp` segment, and Codex and Gemini CLI homes have them.
  */
 const USAGE_FIXTURES = {
+  auggie: { home: ".augment/sessions-v2", source: "../../providers/auggie/test/fixtures/sessions-v2" },
   "claude-code": { home: ".claude", source: "../../providers/claude-code/test/fixtures/usage" },
   codex: { home: ".codex", source: "../../providers/codex/test/fixtures/usage" },
   "gemini-cli": { home: ".gemini/tmp", source: "../../providers/gemini-cli/test/fixtures/usage" },

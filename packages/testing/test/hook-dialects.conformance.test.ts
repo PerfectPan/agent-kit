@@ -1,3 +1,4 @@
+import { auggieSamples } from "../../providers/auggie/test/fixtures/hooks.js";
 import { droidSamples } from "../../providers/droid/test/fixtures/hooks.js";
 import { kiloSamples } from "../../providers/kilo/test/fixtures/hooks.js";
 import { builtinHookDialects as testHooks } from "./providers.js";
@@ -27,6 +28,7 @@ import { zcodeHostSamples } from "./fixtures/hooks/zcode-host.js";
 import { qwenCodeSamples } from "../../providers/qwen-code/test/fixtures/hooks.js";
 
 const samples: Record<keyof typeof testHooks, readonly HookDialectSample[]> = {
+  auggie: auggieSamples,
   "claude-code": claudeCodeSamples,
   codex: codexSamples,
   cursor: cursorSamples,

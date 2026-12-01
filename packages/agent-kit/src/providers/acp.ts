@@ -1,3 +1,4 @@
+import { auggieAcpProfile } from "@rivus/agent-kit-provider-auggie/acp";
 import { clineAcpProfile } from "@rivus/agent-kit-provider-cline/acp";
 import { kiloAcpProfile } from "@rivus/agent-kit-provider-kilo/acp";
 import { qwenCodeAcpProfile } from "@rivus/agent-kit-provider-qwen-code/acp";
@@ -21,6 +22,7 @@ import { mergeService } from "./merge.js";
 import type { Provider } from "./types.js";
 
 const builtinAcpProfiles: AcpProfiles = {
+  auggie: auggieAcpProfile,
   cline: clineAcpProfile,
   "qwen-code": qwenCodeAcpProfile,
   "claude-code": claudeCodeAcpProfile,

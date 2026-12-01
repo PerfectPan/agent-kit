@@ -40,6 +40,11 @@ const nodeTypes = join(packageRoot, "node_modules/@types");
  */
 const SEEDS: readonly { agent: string; fixture: string; target: string }[] = [
   {
+    agent: "auggie",
+    fixture: "packages/providers/auggie/test/fixtures/sessions-v2",
+    target: ".augment/sessions-v2"
+  },
+  {
     agent: "claude-code",
     fixture: "packages/providers/claude-code/test/fixtures/sessions/conformance/subagent",
     target: ".claude/projects/smoke"
@@ -321,6 +326,12 @@ function eventOf<K extends TranscriptEventKind>(
 }
 const built = eventOf("tool_call", { callId: "c1", name: "Read" }, { file: "s.jsonl", offset: 0, length: 2, line: 1 });
 assert.equal(built.payload.name, "Read");
+
+
+const auggie = builtinProviders.find((provider) => provider.id === "auggie");
+assert.equal(auggie?.identity?.displayName, "Auggie CLI");
+assert.deepEqual(auggie?.acp?.args, ["--acp"]);
+assert.ok(auggie?.discovery && auggie.hooks && auggie.install && auggie.sessions && auggie.usage);
 
 const droid = builtinProviders.find((provider) => provider.id === "droid");
 assert.equal(droid?.identity?.displayName, "Factory Droid");

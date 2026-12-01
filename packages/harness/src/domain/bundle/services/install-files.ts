@@ -1,7 +1,7 @@
 import type { CodingAgentId } from "@rivus/agent-kit-catalog/public";
 
 import type { HookRegistration } from "./hook-registrations.js";
-import type { InstallContext, RenderedArtifact } from "../spi/install-adapter.js";
+import type { InstallAdapter, InstallContext, RenderedArtifact } from "../spi/install-adapter.js";
 import type { Strategy } from "../spi/strategy.js";
 import type { SkillSpec } from "../value-objects/artifact-spec.js";
 import type { PlacedRegistration } from "./hook-placement.js";
@@ -68,15 +68,41 @@ export function renderGroupedJsonHooks(
   }));
 }
 
+/** Shares the document location between grouped hook discovery and legacy entry migration. */
+export function groupedJsonHookSources(
+  pathFor: (context: InstallContext) => string,
+  pointer: string
+): Pick<InstallAdapter, "hookSources" | "legacySources"> {
+  return {
+    hookSources: (context) => [{ path: pathFor(context), format: "json", layout: "grouped" }],
+    legacySources: (context) => [
+      {
+        kind: "entries",
+        format: "json",
+        path: pathFor(context),
+        pointer,
+        memberIn: "hook-group"
+      }
+    ]
+  };
+}
+
+/** Renders a skill below the directory an agent scans. */
+export function renderSkillDirectory(
+  strategy: Strategy,
+  skill: SkillSpec,
+  directory: string
+): readonly RenderedArtifact[] {
+  return [{ locator: { kind: "dir", path: `${directory}/${skill.name}` }, content: skill.files, strategy }];
+}
+
 /** Renders a skill directory into the shared `~/.agents/skills/<name>` location. */
 export function renderSharedSkill(
   strategy: Strategy,
   skill: SkillSpec,
   context: InstallContext
 ): readonly RenderedArtifact[] {
-  return [
-    { locator: { kind: "dir", path: `${sharedSkillsDir(context)}/${skill.name}` }, content: skill.files, strategy }
-  ];
+  return renderSkillDirectory(strategy, skill, sharedSkillsDir(context));
 }
 
 /** Renders a single bridge plugin/extension file when at least one hook registration is present. */

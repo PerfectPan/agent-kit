@@ -1,3 +1,9 @@
+import { auggieUsageDecoder } from "@rivus/agent-kit-provider-auggie/usage";
+import { auggieSessionAdapter } from "@rivus/agent-kit-provider-auggie/sessions";
+import { auggieInstallAdapter } from "@rivus/agent-kit-provider-auggie/install";
+import { auggieHookDialect } from "@rivus/agent-kit-provider-auggie/hooks";
+import { auggieProbe } from "@rivus/agent-kit-provider-auggie/discovery";
+import { auggie } from "@rivus/agent-kit-provider-auggie/identity";
 import { clineInstallAdapter } from "@rivus/agent-kit-provider-cline/install";
 import { clineHookDialect } from "@rivus/agent-kit-provider-cline/hooks";
 import { clineProbe } from "@rivus/agent-kit-provider-cline/discovery";
@@ -90,6 +96,7 @@ import { copilotInstallAdapter } from "@rivus/agent-kit-provider-copilot/install
 import { copilotSessionAdapter } from "@rivus/agent-kit-provider-copilot/sessions";
 import { copilotUsageDecoder } from "@rivus/agent-kit-provider-copilot/usage";
 export const builtinCodingAgents = {
+  auggie: auggie,
   cline,
   kilo,
   amp,
@@ -109,6 +116,7 @@ export const builtinCodingAgents = {
   "qwen-code": qwenCode
 };
 export const builtinProbeRecipes = {
+  auggie: auggieProbe,
   opencode: opencodeProbe,
   "claude-code": claudeCodeProbe,
   codex: codexProbe,
@@ -129,6 +137,7 @@ export const builtinProbeRecipes = {
 };
 // ZCode and Antigravity CLI first, as in the shell: both carry Grok's payload marker (`hookEventName`).
 export const builtinHookDialects = {
+  auggie: auggieHookDialect,
   cline: clineHookDialect,
   amp: ampHookDialect,
   kilo: kiloHookDialect,
@@ -149,6 +158,7 @@ export const builtinHookDialects = {
   "qwen-code": qwenCodeHookDialect
 };
 export const builtinInstallAdapters = {
+  auggie: auggieInstallAdapter,
   cline: clineInstallAdapter,
   amp: ampInstallAdapter,
   kilo: kiloInstallAdapter,
@@ -168,6 +178,7 @@ export const builtinInstallAdapters = {
   "qwen-code": qwenCodeInstallAdapter
 };
 export const builtinUsageDecoders = {
+  auggie: auggieUsageDecoder,
   "claude-code": claudeCodeUsageDecoder,
   codex: codexUsageDecoder,
   copilot: copilotUsageDecoder,
@@ -183,6 +194,7 @@ export const builtinUsageDecoders = {
 };
 
 export const builtinSessionAdapters = {
+  auggie: auggieSessionAdapter,
   "claude-code": claudeCodeSessionAdapter,
   codex: codexSessionAdapter,
   copilot: copilotSessionAdapter,

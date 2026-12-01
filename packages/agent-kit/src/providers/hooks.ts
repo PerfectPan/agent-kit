@@ -1,3 +1,4 @@
+import { auggieHookDialect } from "@rivus/agent-kit-provider-auggie/hooks";
 import { clineHookDialect } from "@rivus/agent-kit-provider-cline/hooks";
 import { kiloHookDialect } from "@rivus/agent-kit-provider-kilo/hooks";
 import { ampHookDialect } from "@rivus/agent-kit-provider-amp/hooks";
@@ -20,6 +21,7 @@ import { mergeService } from "./merge.js";
 import type { Provider } from "./types.js";
 
 export const builtinHookDialects: {
+  readonly auggie: typeof auggieHookDialect;
   readonly "qwen-code": typeof qwenCodeHookDialect;
   readonly codex: typeof codexHookDialect;
   readonly "claude-code": typeof claudeCodeHookDialect;
@@ -39,6 +41,7 @@ export const builtinHookDialects: {
   readonly droid: typeof droidHookDialect;
   readonly copilot: typeof copilotHookDialect;
 } = {
+  auggie: auggieHookDialect,
   "qwen-code": qwenCodeHookDialect,
   "claude-code": claudeCodeHookDialect,
   codex: codexHookDialect,
