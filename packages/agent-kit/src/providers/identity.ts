@@ -1,4 +1,5 @@
 import { auggie } from "@rivus/agent-kit-provider-auggie/identity";
+import { goose } from "@rivus/agent-kit-provider-goose/identity";
 import { cline } from "@rivus/agent-kit-provider-cline/identity";
 import { kilo } from "@rivus/agent-kit-provider-kilo/identity";
 import { amp } from "@rivus/agent-kit-provider-amp/identity";
@@ -24,6 +25,7 @@ import type { Provider } from "./types.js";
 
 const builtinCodingAgents: {
   readonly auggie: typeof auggie;
+  readonly goose: typeof goose;
   readonly codex: typeof codex;
   readonly dsh: typeof dsh;
   readonly "claude-code": typeof claudeCode;
@@ -45,6 +47,7 @@ const builtinCodingAgents: {
   readonly "qwen-code": typeof qwenCode;
 } = {
   auggie: auggie,
+  goose: goose,
   "claude-code": claudeCode,
   codex: codex,
   dsh: dsh,

@@ -279,7 +279,8 @@ describe("parity with agent-finder", () => {
       "kilo",
       "copilot",
       "qwen-code",
-      "cline"
+      "cline",
+      "goose"
     ]);
     expect(cases.map((parityCase) => parityCase.name).toSorted()).toEqual([
       "doctor-config-only",

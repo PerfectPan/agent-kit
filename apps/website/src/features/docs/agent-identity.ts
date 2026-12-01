@@ -20,6 +20,15 @@ export const AGENT_IDENTITY: readonly AgentIdentity[] = [
     }
   },
   {
+    id: "goose",
+    name: "Goose",
+    aliases: [],
+    home: {
+      en: "GOOSE_PATH_ROOT/data; XDG data/goose on macOS/Linux; APPDATA/Block/goose/data on Windows",
+      zh: "GOOSE_PATH_ROOT/data；macOS/Linux 使用 XDG data/goose；Windows 使用 APPDATA/Block/goose/data"
+    }
+  },
+  {
     id: "cline",
     name: "Cline CLI",
     aliases: [],

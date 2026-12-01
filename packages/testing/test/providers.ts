@@ -4,6 +4,12 @@ import { auggieInstallAdapter } from "@rivus/agent-kit-provider-auggie/install";
 import { auggieHookDialect } from "@rivus/agent-kit-provider-auggie/hooks";
 import { auggieProbe } from "@rivus/agent-kit-provider-auggie/discovery";
 import { auggie } from "@rivus/agent-kit-provider-auggie/identity";
+import { gooseUsageDecoder } from "@rivus/agent-kit-provider-goose/usage";
+import { gooseSessionAdapter } from "@rivus/agent-kit-provider-goose/sessions";
+import { gooseInstallAdapter } from "@rivus/agent-kit-provider-goose/install";
+import { gooseHookDialect } from "@rivus/agent-kit-provider-goose/hooks";
+import { gooseProbe } from "@rivus/agent-kit-provider-goose/discovery";
+import { goose } from "@rivus/agent-kit-provider-goose/identity";
 import { clineInstallAdapter } from "@rivus/agent-kit-provider-cline/install";
 import { clineHookDialect } from "@rivus/agent-kit-provider-cline/hooks";
 import { clineProbe } from "@rivus/agent-kit-provider-cline/discovery";
@@ -97,6 +103,7 @@ import { copilotSessionAdapter } from "@rivus/agent-kit-provider-copilot/session
 import { copilotUsageDecoder } from "@rivus/agent-kit-provider-copilot/usage";
 export const builtinCodingAgents = {
   auggie: auggie,
+  goose: goose,
   cline,
   kilo,
   amp,
@@ -133,11 +140,13 @@ export const builtinProbeRecipes = {
   kilo: kiloProbe,
   copilot: copilotProbe,
   "qwen-code": qwenCodeProbe,
-  cline: clineProbe
+  cline: clineProbe,
+  goose: gooseProbe
 };
 // ZCode and Antigravity CLI first, as in the shell: both carry Grok's payload marker (`hookEventName`).
 export const builtinHookDialects = {
   auggie: auggieHookDialect,
+  goose: gooseHookDialect,
   cline: clineHookDialect,
   amp: ampHookDialect,
   kilo: kiloHookDialect,
@@ -159,6 +168,7 @@ export const builtinHookDialects = {
 };
 export const builtinInstallAdapters = {
   auggie: auggieInstallAdapter,
+  goose: gooseInstallAdapter,
   cline: clineInstallAdapter,
   amp: ampInstallAdapter,
   kilo: kiloInstallAdapter,
@@ -179,6 +189,7 @@ export const builtinInstallAdapters = {
 };
 export const builtinUsageDecoders = {
   auggie: auggieUsageDecoder,
+  goose: gooseUsageDecoder,
   "claude-code": claudeCodeUsageDecoder,
   codex: codexUsageDecoder,
   copilot: copilotUsageDecoder,
@@ -195,6 +206,7 @@ export const builtinUsageDecoders = {
 
 export const builtinSessionAdapters = {
   auggie: auggieSessionAdapter,
+  goose: gooseSessionAdapter,
   "claude-code": claudeCodeSessionAdapter,
   codex: codexSessionAdapter,
   copilot: copilotSessionAdapter,

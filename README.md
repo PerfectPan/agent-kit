@@ -102,6 +102,7 @@ Hook events, harness installation, usage records, cost, Effect and ACP each have
 | Factory Droid (`droid`) | ✓ | ✓ | ✓ | — | — | ✓ |
 | DeepSeek Harness (`dsh`) | ✓ | — | ◐ | ✓ | ✓ | ✓ |
 | Gemini CLI (`gemini-cli`) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Goose (`goose`) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Grok Build (`grok`) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Kilo CLI (`kilo`) | ✓ | ✓ | ✓ | — | — | ✓ |
 | Kimi Code (`kimi`) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -119,6 +120,7 @@ Every built-in provider also ships `identity`. `✓` supported · `◐` partial 
 - **Factory Droid (`droid`)**: persisted transcript schemas and per-request usage/cache/deduplication semantics are unverified; sessions and usage remain unavailable.
 - **Cursor**: the Grok Build desktop app (Cursor's IDE, Agents Window) with its `~/.cursor` home and plugin hooks; session storage has no supported reader and usage storage no supported decoder. Its CLI (`cursor-agent`) is legacy and converges into the Grok Build CLI that `grok` models.
 - **DeepSeek Harness (`dsh`)**: no supported hook dialect; `install` supports skills only (no command-hook strategies).
+- **Goose (`goose`)**: native Open Plugins hooks, shared skills, SQLite sessions and usage ledger, and `goose acp`. The readers target the verified v1.61.1 schema; historical counters without ledger entries are not billed. See the [provider README](packages/providers/goose/README.md).
 - **Qwen Code (`qwen-code`)**: stable 0.29.1 ChatRecord transcripts and version-1 token ledger; private Managed session storage and 1.0 Preview are unsupported. Runtime directory overrides require explicit `homes`. Cache-write and raw usage provenance are unavailable; stored counters can include upstream defaults or estimates.
 
 ## Entries

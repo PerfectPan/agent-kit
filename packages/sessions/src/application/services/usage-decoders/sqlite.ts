@@ -626,7 +626,8 @@ export interface SqliteAppendColumns {
   readonly sessionId?: string;
   /** A creation timestamp column; epoch ms or an ISO text, filtered in JavaScript to accept both. */
   readonly created?: string;
-  readonly data: string;
+  /** A JSON payload column. Without one, the decoder receives the selected columns as its value. */
+  readonly data?: string;
   /** The row's other columns the decode reads beside the JSON, carried on the row's `raw` as named. */
   readonly extras?: readonly string[];
 }
@@ -657,7 +658,9 @@ function sqliteAppendPage(columns: SqliteAppendColumns, count: number): string {
       list.push(quote(extra));
     }
   }
-  list.push(`${quote(columns.data)} AS data`);
+  if (columns.data !== undefined) {
+    list.push(`${quote(columns.data)} AS data`);
+  }
   return `SELECT ${list.join(", ")} FROM ${quote(columns.table)} WHERE rowid > ? ORDER BY rowid LIMIT ${count}`;
 }
 
@@ -716,12 +719,12 @@ export function decodeSqliteAppendLog(decode: SqliteAppendDecode, request: Sqlit
         }
         let value: unknown;
         try {
-          value = JSON.parse(row.data) as unknown;
+          value = columns.data === undefined ? raw : (JSON.parse(row.data) as unknown);
         } catch {
           continue;
         }
         const record = decode(value, row);
-        if (record) {
+        if (record && (since === undefined || record.timestamp >= since)) {
           queue.push(record);
         }
       }

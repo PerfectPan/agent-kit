@@ -1,4 +1,5 @@
 import { auggieSessionAdapter } from "@rivus/agent-kit-provider-auggie/sessions";
+import { gooseSessionAdapter } from "@rivus/agent-kit-provider-goose/sessions";
 import { qwenCodeSessionAdapter } from "@rivus/agent-kit-provider-qwen-code/sessions";
 import { codexSessionAdapter } from "@rivus/agent-kit-provider-codex/sessions";
 import { dshSessionAdapter } from "@rivus/agent-kit-provider-dsh/sessions";
@@ -18,6 +19,7 @@ import type { Provider } from "./types.js";
 
 const builtinSessionAdapters: {
   readonly auggie: typeof auggieSessionAdapter;
+  readonly goose: typeof gooseSessionAdapter;
   readonly "qwen-code": typeof qwenCodeSessionAdapter;
   readonly codex: typeof codexSessionAdapter;
   readonly dsh: typeof dshSessionAdapter;
@@ -34,6 +36,7 @@ const builtinSessionAdapters: {
   readonly qoder: typeof qoderSessionAdapter;
 } = {
   auggie: auggieSessionAdapter,
+  goose: gooseSessionAdapter,
   "qwen-code": qwenCodeSessionAdapter,
   "claude-code": claudeCodeSessionAdapter,
   codex: codexSessionAdapter,

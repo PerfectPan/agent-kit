@@ -1,4 +1,5 @@
 import { auggieInstallAdapter } from "@rivus/agent-kit-provider-auggie/install";
+import { gooseInstallAdapter } from "@rivus/agent-kit-provider-goose/install";
 import { clineInstallAdapter } from "@rivus/agent-kit-provider-cline/install";
 import { kiloInstallAdapter } from "@rivus/agent-kit-provider-kilo/install";
 import { ampInstallAdapter } from "@rivus/agent-kit-provider-amp/install";
@@ -23,6 +24,7 @@ import type { Provider } from "./types.js";
 
 const builtinInstallAdapters: {
   readonly auggie: typeof auggieInstallAdapter;
+  readonly goose: typeof gooseInstallAdapter;
   readonly "qwen-code": typeof qwenCodeInstallAdapter;
   readonly codex: typeof codexInstallAdapter;
   readonly "claude-code": typeof claudeCodeInstallAdapter;
@@ -44,6 +46,7 @@ const builtinInstallAdapters: {
   readonly dsh: typeof dshInstallAdapter;
 } = {
   auggie: auggieInstallAdapter,
+  goose: gooseInstallAdapter,
   "qwen-code": qwenCodeInstallAdapter,
   "claude-code": claudeCodeInstallAdapter,
   codex: codexInstallAdapter,

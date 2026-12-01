@@ -4,6 +4,8 @@ import type { CodingAgentId } from "./coding-agent-id.js";
 export interface HomeContext {
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly home: string;
+  /** Hosts that know their operating system supply it for platform-specific directories. */
+  readonly os?: string;
 }
 
 /**
@@ -12,6 +14,8 @@ export interface HomeContext {
  * `opencode`); `envSubpath` holds that appended path.
  */
 export interface HomeRule {
+  /** Provider-owned precedence or platform rules that cannot be expressed by one environment override. */
+  readonly resolve?: (context: HomeContext) => Omit<AgentHome, "agent">;
   readonly envVar?: string;
   /** Checked in order when `envVar` is unset or blank, before using `defaultPath`. */
   readonly fallbackEnvVars?: readonly string[];

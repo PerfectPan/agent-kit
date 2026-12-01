@@ -136,9 +136,10 @@ describe("scanUsage", () => {
       return list(dir);
     };
     const failed = await scan(denied, { since, state: first.state });
-    // The memory platform has no SQLite, so the DimCode decode reports its database as unavailable every scan.
+    // The memory platform has no SQLite, so both database decoders report unavailability on every scan.
     expect(failed.failures).toEqual([
       "/u/me/.codex/sessions/2026 ReadFailed",
+      "/u/me/.local/share/goose/sessions/sessions.db SqliteUnavailable",
       "/u/me/.dimcode/v2/dimcode.sqlite SqliteUnavailable"
     ]);
     expect(Object.keys(failed.state.sources)).toEqual(Object.keys(first.state.sources));

@@ -31,6 +31,7 @@ export function usageHomeReader(
  */
 const USAGE_FIXTURES = {
   auggie: { home: ".augment/sessions-v2", source: "../../providers/auggie/test/fixtures/sessions-v2" },
+  goose: { home: ".local/share/goose", source: "../../providers/goose/test/fixtures/usage" },
   "claude-code": { home: ".claude", source: "../../providers/claude-code/test/fixtures/usage" },
   codex: { home: ".codex", source: "../../providers/codex/test/fixtures/usage" },
   "gemini-cli": { home: ".gemini/tmp", source: "../../providers/gemini-cli/test/fixtures/usage" },

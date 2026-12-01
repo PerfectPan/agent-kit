@@ -152,7 +152,10 @@ entries count. `service-table.test.ts` covers these cases. A supplied service's 
 Identity queries take the table explicitly. `parseCodingAgentId(input, identities)` resolves aliases;
 `homeRuleOf(agent, identities, own?)` prefers the service's own rule to the identity fallback, and `homeFromRule`
 resolves it with supplied home and environment values. `identity.test.ts` covers canonical ids before aliases,
-key/id mismatches and name conflicts; the shell validates merged identities. Providers carry their home rules
+key/id mismatches and name conflicts; the shell validates merged identities. A provider with multiple override
+variables or platform-dependent paths supplies `HomeRule.resolve`, which takes precedence over the static rule
+and receives the home, environment and optional OS. Keep that precedence in the provider; catalog does not own
+agent-specific path rules. Providers carry their home rules
 from `facts.ts`, while third-party adapters may use the identity fallback. Catalog's id type is a string; the
 shell's `BuiltinCodingAgentId` and membership guard derive from its identity table, and its public `CodingAgentId`
 retains completion for built-ins while accepting third-party ids.
