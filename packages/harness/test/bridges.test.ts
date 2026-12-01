@@ -13,15 +13,28 @@ import { finishSelectorsOf } from "../src/domain/lifecycle/spi/hook-dialect.js";
 import type { HookEventSpec } from "../src/domain/lifecycle/spi/hook-dialect.js";
 import { applyInstall } from "../src/application/use-cases/apply-install.js";
 import { planInstall } from "../src/application/use-cases/plan-install.js";
-import {
-  bridgeSource as opencodeBridgeSource,
-  opencodeInstallAdapter
-} from "@rivus/agent-kit-provider-opencode/install";
+import { opencodeInstallAdapter } from "@rivus/agent-kit-provider-opencode/install";
+import { eventPluginBridgeSource } from "../src/domain/bundle/services/event-plugin.js";
 import { bridgeSource as piBridgeSource, piInstallAdapter } from "@rivus/agent-kit-provider-pi/install";
 import type { BundleSnapshot } from "../src/domain/bundle/value-objects/bundle.js";
 import { removeTestHomes, type TestHome, testHome } from "./support/home.js";
 
 afterEach(removeTestHomes);
+
+const opencodeBridgeSource = (
+  owner: string,
+  command: string,
+  events: readonly string[],
+  finish: Parameters<typeof eventPluginBridgeSource>[0]["finish"]
+) =>
+  eventPluginBridgeSource({
+    dialect: opencodeHookDialect,
+    currentSessionField: "currentSessionId",
+    owner,
+    command,
+    events,
+    finish
+  });
 
 /** A hook command that never exits: `cmd.exe`'s own loop on Windows, where `sleep` need not be on the shell's PATH. */
 const NEVER_EXITS = process.platform === "win32" ? "for /l %i in (1,1,1000000000) do @rem" : "sleep 9";

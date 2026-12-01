@@ -171,6 +171,10 @@ export const copy = {
     en: "Persisted sessions and usage formats unverified",
     zh: "持久化会话与用量格式尚未核实"
   },
+  noteKilo: {
+    en: "No local session reader or usage decoder yet",
+    zh: "暂不支持本地会话读取与用量解码"
+  },
   noteCursor: {
     en: "Desktop app, now Grok Build; CLI legacy · no session reader or usage decoder yet",
     zh: "桌面应用，现为 Grok Build；CLI 已为旧版 · 暂不支持会话读取与用量解码"

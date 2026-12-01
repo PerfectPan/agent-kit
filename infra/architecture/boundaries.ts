@@ -115,6 +115,7 @@ const GEMINI_CLI = "@rivus/agent-kit-provider-gemini-cli";
 const CURSOR = "@rivus/agent-kit-provider-cursor";
 const PI = "@rivus/agent-kit-provider-pi";
 const QODER = "@rivus/agent-kit-provider-qoder";
+const KILO = "@rivus/agent-kit-provider-kilo";
 const KIMI = "@rivus/agent-kit-provider-kimi";
 const AGY = "@rivus/agent-kit-provider-agy";
 const CLINE = "@rivus/agent-kit-provider-cline";
@@ -176,6 +177,10 @@ export const boundaries: BoundaryRules = {
     [AGY]: providerRule("agy"),
     [COPILOT]: providerRule("copilot"),
     [CLINE]: providerRule("cline", {
+      providerServices: ["identity", "discovery", "hooks", "install", "acp"],
+      spiImports: [CATALOG, DISCOVERY, HARNESS, ACP]
+    }),
+    [KILO]: providerRule("kilo", {
       providerServices: ["identity", "discovery", "hooks", "install", "acp"],
       spiImports: [CATALOG, DISCOVERY, HARNESS, ACP]
     }),
@@ -264,6 +269,7 @@ export const boundaries: BoundaryRules = {
         COPILOT,
         AMP,
         CLINE,
+        KILO,
         QWEN_CODE,
         DROID,
         ACP,

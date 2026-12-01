@@ -78,6 +78,7 @@ const TURN_START: Record<string, string> = {
   grok: "UserPromptSubmit",
   "gemini-cli": "BeforeAgent",
   opencode: "session.status",
+  kilo: "session.status",
   pi: "before_agent_start",
   cursor: "beforeSubmitPrompt",
   zcode: "UserPromptSubmit",

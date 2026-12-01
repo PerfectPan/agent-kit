@@ -38,6 +38,10 @@ const unsupported: Readonly<Record<BuiltinCodingAgentId, Partial<Record<Exclude<
   opencode: {},
   pi: {},
   dim: {},
+  kilo: {
+    sessions: "Local legacy and event-sourced session storage needs a verified complete reader.",
+    usage: "Token semantics and deduplication across storage generations are not verified."
+  },
   kimi: {},
   qoder: {},
   amp: {
@@ -129,6 +133,7 @@ it("keeps exactly the seventeen built-in ids and accepts third-party ids in the 
     | "dim"
     | "gemini-cli"
     | "grok"
+    | "kilo"
     | "kimi"
     | "opencode"
     | "pi"

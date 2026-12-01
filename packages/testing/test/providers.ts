@@ -2,6 +2,10 @@ import { clineInstallAdapter } from "@rivus/agent-kit-provider-cline/install";
 import { clineHookDialect } from "@rivus/agent-kit-provider-cline/hooks";
 import { clineProbe } from "@rivus/agent-kit-provider-cline/discovery";
 import { cline } from "@rivus/agent-kit-provider-cline/identity";
+import { kilo } from "@rivus/agent-kit-provider-kilo/identity";
+import { kiloProbe } from "@rivus/agent-kit-provider-kilo/discovery";
+import { kiloHookDialect } from "@rivus/agent-kit-provider-kilo/hooks";
+import { kiloInstallAdapter } from "@rivus/agent-kit-provider-kilo/install";
 import { amp } from "@rivus/agent-kit-provider-amp/identity";
 import { ampProbe } from "@rivus/agent-kit-provider-amp/discovery";
 import { ampHookDialect } from "@rivus/agent-kit-provider-amp/hooks";
@@ -86,7 +90,8 @@ import { copilotInstallAdapter } from "@rivus/agent-kit-provider-copilot/install
 import { copilotSessionAdapter } from "@rivus/agent-kit-provider-copilot/sessions";
 import { copilotUsageDecoder } from "@rivus/agent-kit-provider-copilot/usage";
 export const builtinCodingAgents = {
-  cline: cline,
+  cline,
+  kilo,
   amp,
   "claude-code": claudeCode,
   codex: codex,
@@ -117,6 +122,7 @@ export const builtinProbeRecipes = {
   agy: agyProbe,
   amp: ampProbe,
   droid: droidProbe,
+  kilo: kiloProbe,
   copilot: copilotProbe,
   "qwen-code": qwenCodeProbe,
   cline: clineProbe
@@ -125,6 +131,7 @@ export const builtinProbeRecipes = {
 export const builtinHookDialects = {
   cline: clineHookDialect,
   amp: ampHookDialect,
+  kilo: kiloHookDialect,
   zcode: zcodeHookDialect,
   agy: agyHookDialect,
   "claude-code": claudeCodeHookDialect,
@@ -144,6 +151,7 @@ export const builtinHookDialects = {
 export const builtinInstallAdapters = {
   cline: clineInstallAdapter,
   amp: ampInstallAdapter,
+  kilo: kiloInstallAdapter,
   "claude-code": claudeCodeInstallAdapter,
   codex: codexInstallAdapter,
   copilot: copilotInstallAdapter,

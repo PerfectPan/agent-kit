@@ -1,4 +1,5 @@
 import { cline } from "@rivus/agent-kit-provider-cline/identity";
+import { kilo } from "@rivus/agent-kit-provider-kilo/identity";
 import { amp } from "@rivus/agent-kit-provider-amp/identity";
 import { qwenCode } from "@rivus/agent-kit-provider-qwen-code/identity";
 import { droid } from "@rivus/agent-kit-provider-droid/identity";
@@ -35,6 +36,7 @@ const builtinCodingAgents: {
   readonly kimi: typeof kimi;
   readonly agy: typeof agy;
   readonly cline: typeof cline;
+  readonly kilo: typeof kilo;
   readonly amp: typeof amp;
   readonly droid: typeof droid;
   readonly copilot: typeof copilot;
@@ -53,7 +55,8 @@ const builtinCodingAgents: {
   dim,
   kimi,
   agy,
-  cline: cline,
+  cline,
+  kilo,
   amp,
   copilot,
   "qwen-code": qwenCode,
