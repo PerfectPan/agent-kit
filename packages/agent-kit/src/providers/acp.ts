@@ -1,3 +1,4 @@
+import { clineAcpProfile } from "@rivus/agent-kit-provider-cline/acp";
 import { qwenCodeAcpProfile } from "@rivus/agent-kit-provider-qwen-code/acp";
 import { droidAcpProfile } from "@rivus/agent-kit-provider-droid/acp";
 import type { AcpProfiles } from "@rivus/agent-kit-acp/public";
@@ -19,6 +20,7 @@ import { mergeService } from "./merge.js";
 import type { Provider } from "./types.js";
 
 const builtinAcpProfiles: AcpProfiles = {
+  cline: clineAcpProfile,
   "qwen-code": qwenCodeAcpProfile,
   "claude-code": claudeCodeAcpProfile,
   codex: codexAcpProfile,

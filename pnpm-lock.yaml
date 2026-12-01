@@ -600,6 +600,9 @@ importers:
       '@rivus/agent-kit-provider-claude-code':
         specifier: workspace:*
         version: link:../providers/claude-code
+      '@rivus/agent-kit-provider-cline':
+        specifier: workspace:*
+        version: link:../providers/cline
       '@rivus/agent-kit-provider-codex':
         specifier: workspace:*
         version: link:../providers/codex
@@ -997,6 +1000,37 @@ importers:
       zod:
         specifier: 'catalog:'
         version: 4.6.7
+    devDependencies:
+      '@perfectpan/lint-config':
+        specifier: 'catalog:'
+        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/b007df94b7436e9d2c2f6cd0a7059d036a141ce8(b21c9c68063c7a33f19f71f452fa7c14)
+      '@rivus/agent-kit-testing':
+        specifier: workspace:*
+        version: link:../../testing
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.2
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.7.0(@arethetypeswrong/core@0.18.5)(@types/node@24.19.2)(@vitest/browser-preview@5.1.0)(@vitest/ui@5.1.0)(@voidzero-dev/vite-plus-core@8.3.8000(@arethetypeswrong/core@0.18.5)(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(yaml@2.9.1))(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(vitest@5.1.0)(yaml@2.9.1)
+
+  packages/providers/cline:
+    dependencies:
+      '@rivus/agent-kit-acp':
+        specifier: workspace:*
+        version: link:../../acp
+      '@rivus/agent-kit-catalog':
+        specifier: workspace:*
+        version: link:../../catalog
+      '@rivus/agent-kit-discovery':
+        specifier: workspace:*
+        version: link:../../discovery
+      '@rivus/agent-kit-harness':
+        specifier: workspace:*
+        version: link:../../harness
     devDependencies:
       '@perfectpan/lint-config':
         specifier: 'catalog:'
@@ -1618,6 +1652,9 @@ importers:
       '@rivus/agent-kit-provider-claude-code':
         specifier: workspace:*
         version: link:../providers/claude-code
+      '@rivus/agent-kit-provider-cline':
+        specifier: workspace:*
+        version: link:../providers/cline
       '@rivus/agent-kit-provider-codex':
         specifier: workspace:*
         version: link:../providers/codex

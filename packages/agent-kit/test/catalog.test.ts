@@ -15,6 +15,7 @@ const HOMED = [
   "agy",
   "amp",
   "claude-code",
+  "cline",
   "codex",
   "copilot",
   "dim",
@@ -34,6 +35,7 @@ describe("built-in home rules", () => {
   it.each([
     ["claude-code", "/u/me/.claude"],
     ["codex", "/u/me/.codex"],
+    ["cline", "/u/me/.cline"],
     ["copilot", "/u/me/.copilot"],
     ["amp", "/u/me/.config/amp"],
     ["qwen-code", "/u/me/.qwen"],
@@ -58,6 +60,7 @@ describe("built-in home rules", () => {
 
   it.each([
     ["claude-code", "CLAUDE_CONFIG_DIR", "/cfg/claude", "/cfg/claude"],
+    ["cline", "CLINE_DIR", "/cfg/cline", "/cfg/cline"],
     ["codex", "CODEX_HOME", "/cfg/codex", "/cfg/codex"],
     ["amp", "XDG_CONFIG_HOME", "/config", "/config/amp"],
     ["droid", "FACTORY_HOME_OVERRIDE", "/cfg/droid", "/cfg/droid/.factory"],
@@ -133,7 +136,7 @@ describe("built-in home rules", () => {
   it("has a home rule exactly for the verified agents", () => {
     const withHome = Object.values(builtinCodingAgents).filter((agent) => agent.home !== undefined);
     expect(withHome.map((agent) => agent.id).toSorted()).toEqual(HOMED);
-    expect(Object.keys(builtinCodingAgents)).toHaveLength(17);
+    expect(Object.keys(builtinCodingAgents)).toHaveLength(18);
   });
 });
 

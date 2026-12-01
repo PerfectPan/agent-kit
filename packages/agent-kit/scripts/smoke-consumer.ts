@@ -407,6 +407,14 @@ for (const agent of seeded) {
 
 // Only the fake codex is on PATH; detection runs it for its version and, when asked to, its login status.
 const detection = createNodePlatform({ home: ${JSON.stringify(home)}, env: { PATH: ${JSON.stringify(bin)} } });
+const cline = builtinProviders.find((provider) => provider.id === "cline");
+assert.equal(cline?.identity?.displayName, "Cline CLI");
+assert.deepEqual(cline?.discovery?.commands, ["cline"]);
+assert.deepEqual(cline?.hooks?.events.agent_start?.lifecycle, { phase: "start", scope: "turn" });
+assert.deepEqual(cline?.install?.hookStrategies, ["scan-directory"]);
+assert.deepEqual(cline?.acp?.args, ["--acp"]);
+assert.equal(cline?.sessions, undefined);
+assert.equal(cline?.usage, undefined);
 const amp = builtinProviders.find((provider) => provider.id === "amp");
 assert.equal(amp?.identity?.displayName, "Amp");
 assert.equal(amp?.discovery?.commands[0], "amp");

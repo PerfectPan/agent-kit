@@ -1,3 +1,7 @@
+import { clineInstallAdapter } from "@rivus/agent-kit-provider-cline/install";
+import { clineHookDialect } from "@rivus/agent-kit-provider-cline/hooks";
+import { clineProbe } from "@rivus/agent-kit-provider-cline/discovery";
+import { cline } from "@rivus/agent-kit-provider-cline/identity";
 import { amp } from "@rivus/agent-kit-provider-amp/identity";
 import { ampProbe } from "@rivus/agent-kit-provider-amp/discovery";
 import { ampHookDialect } from "@rivus/agent-kit-provider-amp/hooks";
@@ -82,6 +86,7 @@ import { copilotInstallAdapter } from "@rivus/agent-kit-provider-copilot/install
 import { copilotSessionAdapter } from "@rivus/agent-kit-provider-copilot/sessions";
 import { copilotUsageDecoder } from "@rivus/agent-kit-provider-copilot/usage";
 export const builtinCodingAgents = {
+  cline: cline,
   amp,
   "claude-code": claudeCode,
   codex: codex,
@@ -113,10 +118,12 @@ export const builtinProbeRecipes = {
   amp: ampProbe,
   droid: droidProbe,
   copilot: copilotProbe,
-  "qwen-code": qwenCodeProbe
+  "qwen-code": qwenCodeProbe,
+  cline: clineProbe
 };
 // ZCode and Antigravity CLI first, as in the shell: both carry Grok's payload marker (`hookEventName`).
 export const builtinHookDialects = {
+  cline: clineHookDialect,
   amp: ampHookDialect,
   zcode: zcodeHookDialect,
   agy: agyHookDialect,
@@ -135,6 +142,7 @@ export const builtinHookDialects = {
   "qwen-code": qwenCodeHookDialect
 };
 export const builtinInstallAdapters = {
+  cline: clineInstallAdapter,
   amp: ampInstallAdapter,
   "claude-code": claudeCodeInstallAdapter,
   codex: codexInstallAdapter,

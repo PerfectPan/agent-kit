@@ -11,6 +11,15 @@ export interface AgentIdentity {
 
 export const AGENT_IDENTITY: readonly AgentIdentity[] = [
   {
+    id: "cline",
+    name: "Cline CLI",
+    aliases: [],
+    home: {
+      en: "CLINE_DIR, ~/.cline (configuration); CLINE_DATA_DIR overrides data only",
+      zh: "CLINE_DIR，~/.cline（配置）；CLINE_DATA_DIR 仅替换数据目录"
+    }
+  },
+  {
     id: "amp",
     name: "Amp",
     aliases: [],

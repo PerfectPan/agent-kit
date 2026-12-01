@@ -202,6 +202,11 @@ const EXPECTED_DIFFERENCES: readonly { agent: string; fact: Fact; source: string
     fact,
     source: "packages/providers/amp/README.md"
   })),
+  ...(["name", "kind", "commands", "configPaths", "version", "warnings"] as const).map((fact) => ({
+    agent: "cline",
+    fact,
+    source: "packages/providers/cline/README.md"
+  })),
   // Catalog owns display names.
   { agent: "opencode", fact: "name", source: "packages/providers/opencode/src/identity.ts" },
   // Agent-owned session and credential paths replace installer-writable homes and shared MCP configuration.
@@ -238,7 +243,7 @@ describe("parity with agent-finder", () => {
     // Qoder moves behind it: agent-finder tracks the IDE, the kit probes the CLI.
     const builtin: Readonly<Record<string, ProbeRecipe>> = builtinProbeRecipes;
     expect(Object.keys(builtinProbeRecipes)).toEqual([
-      ...finderOrder.filter((id) => builtin[id] !== undefined && id !== "qoder" && id !== "amp"),
+      ...finderOrder.filter((id) => builtin[id] !== undefined && id !== "qoder" && id !== "amp" && id !== "cline"),
       "grok",
       "kimi",
       "qoder",
@@ -247,7 +252,8 @@ describe("parity with agent-finder", () => {
       "amp",
       "droid",
       "copilot",
-      "qwen-code"
+      "qwen-code",
+      "cline"
     ]);
     expect(cases.map((parityCase) => parityCase.name).toSorted()).toEqual([
       "doctor-config-only",
