@@ -1,7 +1,8 @@
 import type { HomeRule } from "@rivus/agent-kit-catalog/spi";
 
 export const GROK_ID = "grok";
-export const GROK_DISPLAY_NAME = "Grok";
+/** Upstream names the product Grok Build and its CLI the "Grok Build TUI (`grok`)", documented at docs.grok.com/build. */
+export const GROK_DISPLAY_NAME = "Grok Build";
 /** @public */
 export const HOME_DIR = ".grok";
 /** @public */

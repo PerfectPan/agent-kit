@@ -7,8 +7,9 @@ import {
   CURSOR_FOREIGN_HOOK_FILES
 } from "./facts.js";
 
-// https://cursor.com/docs/hooks (events, input and output schemas, exit codes, environment) and
-// https://cursor.com/docs/reference/third-party-hooks (loading Claude Code hooks, event mapping).
+// https://docs.grok.com/build/agents-window/hooks (events, input and output schemas, exit codes, environment) and
+// https://docs.grok.com/build/agents-window/reference/third-party-hooks (loading Claude Code hooks, event mapping):
+// the Grok Build desktop app's Agents Window, which keeps Cursor's hook system and `~/.cursor` home.
 
 /** Exit 0 uses the JSON output, exit 2 denies, other exit codes fail open unless the hook sets `failClosed`. */
 const OUTPUT: HookOutput = {
@@ -149,11 +150,11 @@ export const cursorHookDialect: HookDialect = {
       },
       unverified:
         'The docs\' input schema reads "All hooks receive a base set of fields", `cursor_version` included ' +
-        "(cursor.com/docs/hooks, Reference \u2192 Common schema \u2192 Input (all hooks)); that the Claude Code " +
+        "(docs.grok.com/build/agents-window/hooks, Reference \u2192 Common schema \u2192 Input (all hooks)); that the Claude Code " +
         "hooks it loads and runs as mapped Cursor events receive the same base input is an inference from that " +
         "statement, and forum reports show `cursor_version` in Cursor hook payloads. The third-party page " +
         "covers loading, name mapping and response compatibility, and warns of behavior differences between " +
-        "execution environments (cursor.com/docs/reference/third-party-hooks)."
+        "execution environments (docs.grok.com/build/agents-window/reference/third-party-hooks)."
     }
   ]
 };

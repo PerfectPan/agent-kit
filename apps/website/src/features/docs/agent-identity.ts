@@ -87,7 +87,7 @@ export const AGENT_IDENTITY: readonly AgentIdentity[] = [
   },
   {
     id: "grok",
-    name: "Grok",
+    name: "Grok Build",
     aliases: [],
     home: { en: "GROK_HOME, ~/.grok", zh: "GROK_HOME，~/.grok" }
   },

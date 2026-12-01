@@ -14,8 +14,11 @@ import {
 const Status = z.object({ status: z.string() });
 
 /**
- * Reads `cursor-agent status --format json`. It exits with 0 whether or not anyone is logged in, so only the
- * output's `status` counts: `authenticated`, `partially-authenticated` (no refresh token yet) or `unauthenticated`.
+ * Reads `cursor-agent status --format json` of the legacy Cursor CLI. It exits with 0 whether or not anyone is logged
+ * in, so only the output's `status` counts: `authenticated`, `partially-authenticated` (no refresh token yet) or
+ * `unauthenticated`. The Grok Build CLI that `cursor-agent update --channel grok` switches it to documents `whoami`
+ * and no `status`; whether the switched CLI still answers this command is unchecked, and any output without a
+ * `status` field reads as unknown.
  */
 function parseCursorAgentStatus(output: CommandOutput): AuthReading | undefined {
   let json: unknown;
@@ -60,6 +63,7 @@ export const cursorProbe: ProbeRecipe = {
   },
   warnings: [
     "The CLI's other command name, agent, is not probed, because other agents install a command with that name.",
-    "CURSOR_CONFIG_DIR and XDG_CONFIG_HOME overrides of the CLI's directories are not followed."
+    "CURSOR_CONFIG_DIR and XDG_CONFIG_HOME overrides of the CLI's directories are not followed.",
+    "cursor-agent is the legacy Cursor CLI: cursor-agent update --channel grok switches it to the Grok Build CLI, whose status output this probe has not checked, and the Grok installer links that CLI as agent as well."
   ]
 };

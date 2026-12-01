@@ -28,6 +28,8 @@ README 的支持矩阵中，单元格不为 `✓` 的具体原因如下：
 
 `builtinProviders` 为表中的每个 Agent 提供 `identity`，且除 Cursor 外均定义了默认主目录规则。Cursor 没有统一的 catalog 主目录规则（依次检查 `CURSOR_CONFIG_DIR`、`$XDG_CONFIG_HOME/cursor`、`~/.cursor`，且当前检测暂不支持 `CURSOR_CONFIG_DIR` 与 `XDG_CONFIG_HOME`），详见 [Agent 检测](/docs/connection/discovery)。
 
+`cursor` 对应 Grok Build 桌面应用（即 Cursor IDE 的 Agents Window）：其 Hook 规则、`~/.cursor` 主目录与插件安装目标都属于桌面应用；其 CLI（`cursor-agent`）已是旧版，正在并入 `grok`（Grok Build）所建模的 Grok Build CLI。两者的 Hook 事件命名、安装目标与会话布局均不同，因此保持为两个独立的 Agent。
+
 补充说明：Codex 的默认主目录包含已归档会话；`GEMINI_CLI_HOME` 替换的是用户主目录本身；`PI_CODING_AGENT_DIR` 会自动展开开头的 `~`；opencode 表中列出的是数据目录（`$XDG_DATA_HOME/opencode`，默认为 `~/.local/share/opencode`），而非插件或配置目录；Antigravity CLI 与 Gemini CLI 共用 `.gemini` 目录（`ANTIGRAVITY_GEMINI_DIR` 直接指向 `.gemini` 目录本身，CLI 自身状态位于 `~/.gemini/antigravity-cli`）。
 
 如需获取 Agent 的展示名称，可查找 `builtinProviders.find((provider) => provider.id === id)?.identity?.displayName`。接入自定义 Provider 见 [Provider](/docs/concepts/providers)。

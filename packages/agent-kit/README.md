@@ -64,7 +64,7 @@ The ordinary entries share these service objects. Hook commands keep using `buil
 | Factory Droid (`droid`)        |     ✓     |   ✓   |    ✓    |    —     |   —   |  ✓  |
 | DeepSeek Harness (`dsh`)       |     ✓     |   —   |    ◐    |    ✓     |   ✓   |  ✓  |
 | Gemini CLI (`gemini-cli`)      |     ✓     |   ✓   |    ✓    |    ✓     |   ✓   |  ✓  |
-| Grok (`grok`)                  |     ✓     |   ✓   |    ✓    |    ✓     |   ✓   |  ✓  |
+| Grok Build (`grok`)            |     ✓     |   ✓   |    ✓    |    ✓     |   ✓   |  ✓  |
 | Kimi Code (`kimi`)             |     ✓     |   ✓   |    ✓    |    ✓     |   ✓   |  ✓  |
 | opencode (`opencode`)          |     ✓     |   ✓   |    ✓    |    ✓     |   ✓   |  ✓  |
 | Pi (`pi`)                      |     ✓     |   ✓   |    ✓    |    ✓     |   ✓   |  ✓  |
@@ -77,7 +77,7 @@ Every built-in provider also ships `identity`. `✓` supported · `◐` partial 
 - **Cline CLI**: native file hooks, shared skills and ACP are supported. Local sessions and usage are omitted pending storage compatibility and accounting validation; see the [provider README](../providers/cline/README.md).
 - **Amp**: hooks require the native plugin API (current CLI); sessions and usage have no verified local storage readers. No native ACP server is verified; the official `@ampcode/sdk` execution stream is not ACP.
 - **Factory Droid (`droid`)**: persisted transcript schemas and per-request usage/cache/deduplication semantics are unverified; sessions and usage remain unavailable.
-- **Cursor**: session storage has no supported reader; usage storage has no supported decoder.
+- **Cursor**: the Grok Build desktop app (Cursor's IDE, Agents Window) with its `~/.cursor` home and plugin hooks; session storage has no supported reader and usage storage no supported decoder. Its CLI (`cursor-agent`) is legacy and converges into the Grok Build CLI that `grok` models.
 - **DeepSeek Harness (`dsh`)**: no supported hook dialect; `install` supports skills only (no command-hook strategies).
 - **Qwen Code (`qwen-code`)**: stable 0.29.1 ChatRecord transcripts and version-1 token ledger; private Managed session storage and 1.0 Preview are unsupported. Runtime directory overrides require explicit `homes`. Cache-write and raw usage provenance are unavailable; stored counters can include upstream defaults or estimates.
 
@@ -142,7 +142,8 @@ const event = readHookEvent("claude-code", JSON.parse(readFileSync(0, "utf8")), 
 // { agent: "claude-code", phase: "start", scope: "turn", nativeEvent: "UserPromptSubmit", sessionId, cwd, turnId }
 ```
 
-`agent` is the agent that really ran the hook: Grok and Cursor also run the hooks in Claude Code's settings. `phase`
+`agent` is the agent that really ran the hook: Grok and Cursor also run the hooks in Claude Code's settings, and Grok
+also loads Cursor's `hooks.json`, running only its matcher-group entries on 1.0.92. `phase`
 is `start`, `activity`, `blocked`, `finish` or `unknown`, with `scope`, `outcome` and `blocker` where the agent says
 more; a payload or event the dialect does not know reads as `unknown` instead of throwing. Tool arguments are never
 copied, only the tool's name and call id. `terminal` names the herdr, cmux, Superset or tmux pane the hook ran in.
@@ -195,8 +196,9 @@ await Effect.runPromiseExit(program.pipe(Effect.provide(HarnessLive.pipe(Layer.p
 ```
 
 Claude Code gets a skills-dir plugin, Codex a plugin (through `codex plugin`, or `config.toml` hook groups when
-`codex` is not on `PATH`), Gemini CLI an extension, Grok a file in `~/.grok/hooks`, Cursor a local plugin, and opencode
-and Pi a bridge that forwards their events to the command. ZCode gets an owner-specific plugin under
+`codex` is not on `PATH`), Gemini CLI an extension, Grok a file in `~/.grok/hooks`, Cursor (the Grok Build desktop
+app) a local plugin that the Grok Build TUI does not read, and opencode and Pi a bridge that forwards their events
+to the command. ZCode gets an owner-specific plugin under
 `~/.agents/agent-kit/zcode`, registered in the fixed `~/.zcode/cli/config.json` `plugins.dirs`; it does not change
 plugin or hook switches. This plugin can also activate existing user hook events that are not explicitly disabled.
 
@@ -518,7 +520,7 @@ inside the session's directory after links are resolved. `probeAgent` opens one 
 | Gemini CLI         | `gemini-cli` (alias `gemini`)   | `GEMINI_CLI_HOME` replaces the user's home, `~/.gemini`                   |
 | GitHub Copilot CLI | `copilot`                       | `COPILOT_HOME`, `~/.copilot`                                              |
 | Qwen Code          | `qwen-code`, `qwen`             | `QWEN_HOME` (expands `~`), `~/.qwen`                                      |
-| Grok               | `grok`                          | `GROK_HOME`, `~/.grok`                                                    |
+| Grok Build         | `grok`                          | `GROK_HOME`, `~/.grok`                                                    |
 | Kimi Code          | `kimi`                          | `KIMI_CODE_HOME`, `~/.kimi-code`                                          |
 | opencode           | `opencode`                      | `$XDG_DATA_HOME/opencode`, `~/.local/share/opencode`                      |
 | Pi                 | `pi`                            | `PI_CODING_AGENT_DIR` (expands `~`), `~/.pi/agent`                        |
@@ -526,10 +528,15 @@ inside the session's directory after links are resolved. `probeAgent` opens one 
 | ZCode              | `zcode`                         | `ZCODE_STORAGE_DIR`, `~/.zcode`                                           |
 
 Every agent in the table except DeepSeek Harness has a hook dialect in `/harness/events`. Every agent in the table except Amp has
-an `/acp` launch profile (`agy acp`, `claude-agent-acp`, `codex-acp`, `cline --acp`, `copilot --acp`, `qwen --acp`, `cursor-agent acp`, `dim acp`,
-`droid exec --output-format acp`, `dsh --profile acp`, `gemini --experimental-acp`, `grok agent stdio`, `kimi acp`, `opencode acp`, `pi-acp`,
-`qodercli --acp`, `zcode-acp-server`); a profile's `warnings` name facts not yet verified against the upstream program.
+an `/acp` launch profile (`agy acp`, `claude-agent-acp`, `codex-acp`, `cline --acp`, `copilot --acp`, `qwen --acp`, `cursor-agent acp` through the
+legacy Cursor CLI, `dim acp`, `droid exec --output-format acp`, `dsh --profile acp`, `gemini --experimental-acp`, `grok agent stdio`,
+`kimi acp`, `opencode acp`, `pi-acp`, `qodercli --acp`, `zcode-acp-server`); a profile's `warnings` name facts not yet verified
+against the upstream program, including whether the ACP forms survive Grok Build 2.0, which documents `grok acp`.
 `/transcript/usage` reads the usage of every agent in the table except Amp, Cline CLI, Cursor, and Factory Droid.
+
+`cursor` is the Grok Build desktop app (Cursor's IDE, Agents Window): its hook dialect, `~/.cursor` home and plugin
+install target are the desktop app's, and its CLI (`cursor-agent`) is legacy, converging into the Grok Build CLI that
+`grok` models. The two stay separate agents because their hook vocabularies, install targets and session layouts differ.
 
 Routed functions accept `providers?: readonly Provider[]` (the type and `builtinProviders` come from
 `@rivus/agent-kit/providers`). Descriptors merge over built-ins by id and service: `{ id: "codex", hooks: dialect }`

@@ -23,7 +23,7 @@ const event = readHookEvent("claude-code", JSON.parse(readFileSync(0, "utf8")), 
 
 ## Phases and payloads
 
-`agent` is the Agent that really ran the hook. Grok and Cursor also run the hooks in Claude Code's settings.
+`agent` is the Agent that really ran the hook. Grok and Cursor also run the hooks in Claude Code's settings; Grok also loads Cursor's `hooks.json`, but on 1.0.92 runs only its matcher-group entries, so a flat `{ command }` Cursor hook does not fire there.
 
 `phase` is `start`, `activity`, `blocked`, `finish` or `unknown`, with `scope`, `outcome` and `blocker` where the Agent says more. A payload or event the dialect does not know reads as `unknown` instead of throwing. `readHookEvent` never throws because of a payload.
 

@@ -1,6 +1,6 @@
 import { hookSampleFactory, type HookDialectSample } from "@rivus/agent-kit-testing/public";
 
-// Scrubbed Cursor hook payloads (https://cursor.com/docs/hooks), one or more per event.
+// Scrubbed Cursor hook payloads (https://docs.grok.com/build/agents-window/hooks), one or more per event.
 
 const common = {
   conversation_id: "c0nv-cursor-1",

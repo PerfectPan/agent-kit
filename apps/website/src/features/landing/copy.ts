@@ -172,8 +172,8 @@ export const copy = {
     zh: "持久化会话与用量格式尚未核实"
   },
   noteCursor: {
-    en: "No session reader or usage decoder yet",
-    zh: "暂不支持会话读取与用量解码"
+    en: "Desktop app, now Grok Build; CLI legacy · no session reader or usage decoder yet",
+    zh: "桌面应用，现为 Grok Build；CLI 已为旧版 · 暂不支持会话读取与用量解码"
   },
   noteDsh: {
     en: "No hook dialect · skills-only install",

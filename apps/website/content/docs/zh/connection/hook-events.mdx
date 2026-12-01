@@ -21,7 +21,7 @@ const event = readHookEvent("claude-code", JSON.parse(readFileSync(0, "utf8")), 
 
 ## 阶段与载荷
 
-`agent` 字段标识实际触发该 Hook 的 Agent（例如 Grok 和 Cursor 也会触发写在 Claude Code 配置中的 Hook）。
+`agent` 字段标识实际触发该 Hook 的 Agent（例如 Grok 和 Cursor 也会触发写在 Claude Code 配置中的 Hook）。Grok 还会加载 Cursor 的 `hooks.json`，但在 1.0.92 上只运行其中的 matcher group 条目，因此扁平的 `{ command }` Cursor Hook 不会在 Grok 中触发。
 
 `phase` 取值为 `start`、`activity`、`blocked`、`finish` 或 `unknown`；当 Agent 提供了更多上下文时，还会附带 `scope`、`outcome` 和 `blocker`。无法识别的载荷或事件会安全降级为 `unknown`，`readHookEvent` 绝不会因为输入载荷异常而抛错。
 
