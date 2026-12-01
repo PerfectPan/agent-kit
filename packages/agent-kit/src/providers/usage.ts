@@ -1,4 +1,5 @@
 import { clineUsageDecoder } from "@rivus/agent-kit-provider-cline/usage";
+import { kiloUsageDecoder } from "@rivus/agent-kit-provider-kilo/usage";
 import { auggieUsageDecoder } from "@rivus/agent-kit-provider-auggie/usage";
 import { gooseUsageDecoder } from "@rivus/agent-kit-provider-goose/usage";
 import { qwenCodeUsageDecoder } from "@rivus/agent-kit-provider-qwen-code/usage";
@@ -20,6 +21,7 @@ import type { Provider } from "./types.js";
 
 const builtinUsageDecoders: {
   readonly cline: typeof clineUsageDecoder;
+  readonly kilo: typeof kiloUsageDecoder;
   readonly auggie: typeof auggieUsageDecoder;
   readonly goose: typeof gooseUsageDecoder;
   readonly "qwen-code": typeof qwenCodeUsageDecoder;
@@ -38,6 +40,7 @@ const builtinUsageDecoders: {
   readonly qoder: typeof qoderUsageDecoder;
 } = {
   cline: clineUsageDecoder,
+  kilo: kiloUsageDecoder,
   auggie: auggieUsageDecoder,
   goose: gooseUsageDecoder,
   "qwen-code": qwenCodeUsageDecoder,

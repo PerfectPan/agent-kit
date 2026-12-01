@@ -31,6 +31,7 @@ export function usageHomeReader(
  */
 const USAGE_FIXTURES = {
   cline: { home: ".cline/data/sessions", source: "../../providers/cline/test/fixtures/sessions" },
+  kilo: { home: ".local/share/kilo", source: "../../providers/kilo/test/fixtures/usage" },
   auggie: { home: ".augment/sessions-v2", source: "../../providers/auggie/test/fixtures/sessions-v2" },
   goose: { home: ".local/share/goose", source: "../../providers/goose/test/fixtures/usage" },
   "claude-code": { home: ".claude", source: "../../providers/claude-code/test/fixtures/usage" },

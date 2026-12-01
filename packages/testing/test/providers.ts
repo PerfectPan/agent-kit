@@ -1,5 +1,7 @@
 import { clineSessionAdapter } from "@rivus/agent-kit-provider-cline/sessions";
 import { clineUsageDecoder } from "@rivus/agent-kit-provider-cline/usage";
+import { kiloUsageDecoder } from "@rivus/agent-kit-provider-kilo/usage";
+import { kiloSessionAdapter } from "@rivus/agent-kit-provider-kilo/sessions";
 import { auggieUsageDecoder } from "@rivus/agent-kit-provider-auggie/usage";
 import { auggieSessionAdapter } from "@rivus/agent-kit-provider-auggie/sessions";
 import { auggieInstallAdapter } from "@rivus/agent-kit-provider-auggie/install";
@@ -191,6 +193,7 @@ export const builtinInstallAdapters = {
 };
 export const builtinUsageDecoders = {
   cline: clineUsageDecoder,
+  kilo: kiloUsageDecoder,
   auggie: auggieUsageDecoder,
   goose: gooseUsageDecoder,
   "claude-code": claudeCodeUsageDecoder,
@@ -209,6 +212,7 @@ export const builtinUsageDecoders = {
 
 export const builtinSessionAdapters = {
   cline: clineSessionAdapter,
+  kilo: kiloSessionAdapter,
   auggie: auggieSessionAdapter,
   goose: gooseSessionAdapter,
   "claude-code": claudeCodeSessionAdapter,
