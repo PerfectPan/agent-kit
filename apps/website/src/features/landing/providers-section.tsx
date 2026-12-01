@@ -38,6 +38,9 @@ function capabilityState(agentId: string, capability: Capability, supported: boo
 }
 
 function cardNote(agentId: string, lang: Lang): string | undefined {
+  if (agentId === "cline") {
+    return text(lang, "noteCline");
+  }
   if (agentId === "amp") {
     return text(lang, "noteAmp");
   }

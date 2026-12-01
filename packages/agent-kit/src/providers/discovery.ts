@@ -1,3 +1,4 @@
+import { clineProbe } from "@rivus/agent-kit-provider-cline/discovery";
 import { ampProbe } from "@rivus/agent-kit-provider-amp/discovery";
 import { qwenCodeProbe } from "@rivus/agent-kit-provider-qwen-code/discovery";
 import { droidProbe } from "@rivus/agent-kit-provider-droid/discovery";
@@ -33,6 +34,7 @@ const builtinProbeRecipes: {
   readonly dim: typeof dimProbe;
   readonly kimi: typeof kimiProbe;
   readonly agy: typeof agyProbe;
+  readonly cline: typeof clineProbe;
   readonly amp: typeof ampProbe;
   readonly droid: typeof droidProbe;
   readonly copilot: typeof copilotProbe;
@@ -51,6 +53,7 @@ const builtinProbeRecipes: {
   dim: dimProbe,
   kimi: kimiProbe,
   agy: agyProbe,
+  cline: clineProbe,
   amp: ampProbe,
   droid: droidProbe,
   copilot: copilotProbe

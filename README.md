@@ -93,6 +93,7 @@ Hook events, harness installation, usage records, cost, Effect and ACP each have
 | Antigravity CLI (`agy`) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Amp (`amp`) | ✓ | ✓ | ✓ | — | — | — |
 | Claude Code (`claude-code`) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Cline CLI (`cline`) | ✓ | ✓ | ✓ | — | — | ✓ |
 | Codex (`codex`) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | GitHub Copilot CLI (`copilot`) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Cursor (`cursor`) | ✓ | ✓ | ✓ | — | — | ✓ |
@@ -109,6 +110,7 @@ Hook events, harness installation, usage records, cost, Effect and ACP each have
 | ZCode (`zcode`) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 
 Every built-in provider also ships `identity`. `✓` supported · `◐` partial · `—` not supported:
+- **Cline CLI**: native file hooks, shared skills and ACP are supported. Local sessions and usage are omitted pending storage compatibility and accounting validation; see the [provider README](packages/providers/cline/README.md).
 - **Amp**: hooks require the native plugin API (current CLI); sessions and usage have no verified local storage readers. No native ACP server is verified; the official `@ampcode/sdk` execution stream is not ACP.
 - **Factory Droid (`droid`)**: persisted transcript schemas and per-request usage/cache/deduplication semantics are unverified; sessions and usage remain unavailable.
 - **Cursor**: session storage has no supported reader; usage storage has no supported decoder.

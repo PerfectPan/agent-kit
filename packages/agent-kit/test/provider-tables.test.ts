@@ -17,6 +17,10 @@ import type { Provider } from "../src/providers/types.js";
 /** Missing built-in capabilities; every other service has an implementation. */
 const unsupported: Readonly<Record<BuiltinCodingAgentId, Partial<Record<Exclude<keyof Provider, "id">, string>>>> = {
   "claude-code": {},
+  cline: {
+    sessions: "Local files, SQLite and remote session stores need compatibility validation before a reader is exposed.",
+    usage: "Per-turn and run-total metrics need validated deduplication before a local usage decoder is exposed."
+  },
   codex: {},
   droid: {
     sessions: "No verified persisted transcript schema; exec stream-json is not evidence of the on-disk format.",
@@ -112,9 +116,10 @@ it("exports builtinProviders with the same ids and services as the individual ta
   }
 });
 
-it("keeps exactly the fifteen built-in ids and accepts third-party ids in the public type", () => {
+it("keeps exactly the seventeen built-in ids and accepts third-party ids in the public type", () => {
   expectTypeOf<BuiltinCodingAgentId>().toEqualTypeOf<
     | "claude-code"
+    | "cline"
     | "codex"
     | "copilot"
     | "qwen-code"

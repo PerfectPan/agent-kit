@@ -1,3 +1,4 @@
+import { clineHookDialect } from "@rivus/agent-kit-provider-cline/hooks";
 import { ampHookDialect } from "@rivus/agent-kit-provider-amp/hooks";
 import { qwenCodeHookDialect } from "@rivus/agent-kit-provider-qwen-code/hooks";
 import { droidHookDialect } from "@rivus/agent-kit-provider-droid/hooks";
@@ -31,6 +32,7 @@ export const builtinHookDialects: {
   readonly qoder: typeof qoderHookDialect;
   readonly dim: typeof dimHookDialect;
   readonly agy: typeof agyHookDialect;
+  readonly cline: typeof clineHookDialect;
   readonly amp: typeof ampHookDialect;
   readonly droid: typeof droidHookDialect;
   readonly copilot: typeof copilotHookDialect;
@@ -48,6 +50,7 @@ export const builtinHookDialects: {
   qoder: qoderHookDialect,
   dim: dimHookDialect,
   agy: agyHookDialect,
+  cline: clineHookDialect,
   amp: ampHookDialect,
   droid: droidHookDialect,
   copilot: copilotHookDialect
