@@ -85,6 +85,7 @@ const TURN_START: Record<string, string> = {
   qoder: "UserPromptSubmit",
   dim: "UserPromptSubmit",
   agy: "PreInvocation",
+  amp: "agent.start",
   copilot: "UserPromptSubmit"
 };
 

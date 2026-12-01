@@ -13,6 +13,7 @@ const home = "/u/me";
 /** Every built-in identity with a verified home, sorted. */
 const HOMED = [
   "agy",
+  "amp",
   "claude-code",
   "codex",
   "copilot",
@@ -32,6 +33,7 @@ describe("built-in home rules", () => {
     ["claude-code", "/u/me/.claude"],
     ["codex", "/u/me/.codex"],
     ["copilot", "/u/me/.copilot"],
+    ["amp", "/u/me/.config/amp"],
     ["gemini-cli", "/u/me/.gemini"],
     ["grok", "/u/me/.grok"],
     ["opencode", "/u/me/.local/share/opencode"],
@@ -53,6 +55,7 @@ describe("built-in home rules", () => {
   it.each([
     ["claude-code", "CLAUDE_CONFIG_DIR", "/cfg/claude", "/cfg/claude"],
     ["codex", "CODEX_HOME", "/cfg/codex", "/cfg/codex"],
+    ["amp", "XDG_CONFIG_HOME", "/config", "/config/amp"],
     ["copilot", "COPILOT_HOME", "/cfg/copilot", "/cfg/copilot"],
     ["gemini-cli", "GEMINI_CLI_HOME", "/alt", "/alt/.gemini"],
     ["grok", "GROK_HOME", "/cfg/grok", "/cfg/grok"],
@@ -124,7 +127,7 @@ describe("built-in home rules", () => {
   it("has a home rule exactly for the verified agents", () => {
     const withHome = Object.values(builtinCodingAgents).filter((agent) => agent.home !== undefined);
     expect(withHome.map((agent) => agent.id).toSorted()).toEqual(HOMED);
-    expect(Object.keys(builtinCodingAgents)).toHaveLength(14);
+    expect(Object.keys(builtinCodingAgents)).toHaveLength(15);
   });
 });
 

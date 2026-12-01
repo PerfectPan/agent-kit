@@ -1,3 +1,4 @@
+import { ampProbe } from "@rivus/agent-kit-provider-amp/discovery";
 import { codexProbe } from "@rivus/agent-kit-provider-codex/discovery";
 import { claudeCodeProbe } from "@rivus/agent-kit-provider-claude-code/discovery";
 import { grokProbe } from "@rivus/agent-kit-provider-grok/discovery";
@@ -29,6 +30,7 @@ const builtinProbeRecipes: {
   readonly dim: typeof dimProbe;
   readonly kimi: typeof kimiProbe;
   readonly agy: typeof agyProbe;
+  readonly amp: typeof ampProbe;
   readonly copilot: typeof copilotProbe;
 } = {
   opencode: opencodeProbe,
@@ -44,6 +46,7 @@ const builtinProbeRecipes: {
   dim: dimProbe,
   kimi: kimiProbe,
   agy: agyProbe,
+  amp: ampProbe,
   copilot: copilotProbe
 };
 

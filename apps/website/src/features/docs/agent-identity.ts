@@ -11,6 +11,15 @@ export interface AgentIdentity {
 
 export const AGENT_IDENTITY: readonly AgentIdentity[] = [
   {
+    id: "amp",
+    name: "Amp",
+    aliases: [],
+    home: {
+      en: "$XDG_CONFIG_HOME/amp, ~/.config/amp (configuration)",
+      zh: "$XDG_CONFIG_HOME/amp，~/.config/amp（配置）"
+    }
+  },
+  {
     id: "claude-code",
     name: "Claude Code",
     aliases: ["claude"],

@@ -32,6 +32,11 @@ const unsupported: Readonly<Record<BuiltinCodingAgentId, Partial<Record<Exclude<
   dim: {},
   kimi: {},
   qoder: {},
+  amp: {
+    sessions: "No verified discoverable local thread storage schema; remote exports are not a local session store.",
+    usage: "No verified local usage journal with token semantics and incremental deduplication.",
+    acp: "The official CLI and SDK expose execution streams, not a verified native ACP server."
+  },
   agy: {},
   copilot: {},
   zcode: {}
@@ -100,7 +105,7 @@ it("exports builtinProviders with the same ids and services as the individual ta
   }
 });
 
-it("keeps exactly the fourteen built-in ids and accepts third-party ids in the public type", () => {
+it("keeps exactly the fifteen built-in ids and accepts third-party ids in the public type", () => {
   expectTypeOf<BuiltinCodingAgentId>().toEqualTypeOf<
     | "claude-code"
     | "codex"
@@ -115,6 +120,7 @@ it("keeps exactly the fourteen built-in ids and accepts third-party ids in the p
     | "pi"
     | "qoder"
     | "zcode"
+    | "amp"
     | "agy"
   >();
   expectTypeOf<"third-party">().toExtend<CodingAgentId>();

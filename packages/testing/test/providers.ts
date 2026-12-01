@@ -1,3 +1,7 @@
+import { amp } from "@rivus/agent-kit-provider-amp/identity";
+import { ampProbe } from "@rivus/agent-kit-provider-amp/discovery";
+import { ampHookDialect } from "@rivus/agent-kit-provider-amp/hooks";
+import { ampInstallAdapter } from "@rivus/agent-kit-provider-amp/install";
 import { codexUsageDecoder } from "@rivus/agent-kit-provider-codex/usage";
 import { codexSessionAdapter } from "@rivus/agent-kit-provider-codex/sessions";
 import { codexInstallAdapter } from "@rivus/agent-kit-provider-codex/install";
@@ -68,6 +72,7 @@ import { copilotInstallAdapter } from "@rivus/agent-kit-provider-copilot/install
 import { copilotSessionAdapter } from "@rivus/agent-kit-provider-copilot/sessions";
 import { copilotUsageDecoder } from "@rivus/agent-kit-provider-copilot/usage";
 export const builtinCodingAgents = {
+  amp,
   "claude-code": claudeCode,
   codex: codex,
   copilot,
@@ -93,10 +98,12 @@ export const builtinProbeRecipes = {
   qoder: qoderProbe,
   dim: dimProbe,
   agy: agyProbe,
+  amp: ampProbe,
   copilot: copilotProbe
 };
 // ZCode and Antigravity CLI first, as in the shell: both carry Grok's payload marker (`hookEventName`).
 export const builtinHookDialects = {
+  amp: ampHookDialect,
   zcode: zcodeHookDialect,
   agy: agyHookDialect,
   "claude-code": claudeCodeHookDialect,
@@ -112,6 +119,7 @@ export const builtinHookDialects = {
   dim: dimHookDialect
 };
 export const builtinInstallAdapters = {
+  amp: ampInstallAdapter,
   "claude-code": claudeCodeInstallAdapter,
   codex: codexInstallAdapter,
   copilot: copilotInstallAdapter,

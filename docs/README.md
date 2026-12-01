@@ -12,6 +12,7 @@ Contribution workflow and Change Design Gate: [`CONTRIBUTING.md`](../CONTRIBUTIN
 - [`../packages/discovery/README.md`](../packages/discovery/README.md) — built-in discovery evidence paths and excluded installer targets.
 - [`../apps/website/README.md`](../apps/website/README.md) — website architecture, styling, static checks, translations, and Pages deployment.
 - [`../tests/smoke/README.md`](../tests/smoke/README.md) — manual live-agent ACP smoke tests.
+- [`plans/0001-amp-provider.md`](plans/0001-amp-provider.md) — active Amp provider integration.
 - [`plans/`](plans/) — active implementation plans; each is retired in its final delivery PR/MR.
 
 ## Repository-Specific Surfaces

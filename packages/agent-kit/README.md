@@ -54,6 +54,7 @@ The ordinary entries share these service objects. Hook commands keep using `buil
 | Agent                          | discovery | hooks | install | sessions | usage | acp |
 | :----------------------------- | :-------: | :---: | :-----: | :------: | :---: | :-: |
 | Antigravity CLI (`agy`)        |     ✓     |   ✓   |    ✓    |    ✓     |   ✓   |  ✓  |
+| Amp (`amp`)                    |     ✓     |   ✓   |    ✓    |    —     |   —   |  —  |
 | Claude Code (`claude-code`)    |     ✓     |   ✓   |    ✓    |    ✓     |   ✓   |  ✓  |
 | Codex (`codex`)                |     ✓     |   ✓   |    ✓    |    ✓     |   ✓   |  ✓  |
 | GitHub Copilot CLI (`copilot`) |     ✓     |   ✓   |    ✓    |    ✓     |   ✓   |  ✓  |
@@ -70,6 +71,7 @@ The ordinary entries share these service objects. Hook commands keep using `buil
 
 Every built-in provider also ships `identity`. `✓` supported · `◐` partial · `—` not supported:
 
+- **Amp**: hooks require the native plugin API (current CLI); sessions and usage have no verified local storage readers. No native ACP server is verified; the official `@ampcode/sdk` execution stream is not ACP.
 - **Cursor**: session storage has no supported reader; usage storage has no supported decoder.
 - **DeepSeek Harness (`dsh`)**: no supported hook dialect; `install` supports skills only (no command-hook strategies).
 
@@ -499,6 +501,7 @@ inside the session's directory after links are resolved. `probeAgent` opens one 
 | Agent              | Id                              | Home: override, default                                           |
 | ------------------ | ------------------------------- | ----------------------------------------------------------------- |
 | Antigravity CLI    | `agy`                           | `ANTIGRAVITY_GEMINI_DIR` (names the `.gemini` dir), `~/.gemini`   |
+| Amp                | `amp`                           | `$XDG_CONFIG_HOME/amp`, `~/.config/amp` (configuration)           |
 | Claude Code        | `claude-code` (alias `claude`)  | `CLAUDE_CONFIG_DIR`, `~/.claude`                                  |
 | Codex              | `codex`                         | `CODEX_HOME`, `~/.codex` (archived sessions included)             |
 | Cursor             | `cursor` (alias `cursor-agent`) | none: `CURSOR_CONFIG_DIR`, `$XDG_CONFIG_HOME/cursor`, `~/.cursor` |
@@ -513,11 +516,11 @@ inside the session's directory after links are resolved. `probeAgent` opens one 
 | Qoder CLI          | `qoder`                         | `QODER_CONFIG_DIR`, `~/.qoder`                                    |
 | ZCode              | `zcode`                         | `ZCODE_STORAGE_DIR`, `~/.zcode`                                   |
 
-Every agent in the table except DeepSeek Harness has a hook dialect in `/harness/events`. Every agent in the table has
+Every agent in the table except DeepSeek Harness has a hook dialect in `/harness/events`. Every agent in the table except Amp has
 an `/acp` launch profile (`agy acp`, `claude-agent-acp`, `codex-acp`, `copilot --acp`, `cursor-agent acp`, `dim acp`,
 `dsh --profile acp`, `gemini --experimental-acp`, `grok agent stdio`, `kimi acp`, `opencode acp`, `pi-acp`,
 `qodercli --acp`, `zcode-acp-server`); a profile's `warnings` name facts not yet verified against the upstream program.
-`/transcript/usage` reads the usage of every agent in the table except Cursor.
+`/transcript/usage` reads the usage of every agent in the table except Amp and Cursor.
 
 Routed functions accept `providers?: readonly Provider[]` (the type and `builtinProviders` come from
 `@rivus/agent-kit/providers`). Descriptors merge over built-ins by id and service: `{ id: "codex", hooks: dialect }`

@@ -1,3 +1,4 @@
+import { ampHookDialect } from "@rivus/agent-kit-provider-amp/hooks";
 import { codexHookDialect } from "@rivus/agent-kit-provider-codex/hooks";
 import { claudeCodeHookDialect } from "@rivus/agent-kit-provider-claude-code/hooks";
 import { grokHookDialect } from "@rivus/agent-kit-provider-grok/hooks";
@@ -27,6 +28,7 @@ export const builtinHookDialects: {
   readonly qoder: typeof qoderHookDialect;
   readonly dim: typeof dimHookDialect;
   readonly agy: typeof agyHookDialect;
+  readonly amp: typeof ampHookDialect;
   readonly copilot: typeof copilotHookDialect;
 } = {
   "claude-code": claudeCodeHookDialect,
@@ -41,6 +43,7 @@ export const builtinHookDialects: {
   qoder: qoderHookDialect,
   dim: dimHookDialect,
   agy: agyHookDialect,
+  amp: ampHookDialect,
   copilot: copilotHookDialect
 };
 
