@@ -46,10 +46,12 @@ To avoid false positives from installers or shared dotfiles, `detectAgents` only
 | Claude Code      | `projects/`, `.credentials.json`               | `~/.claude` (`CLAUDE_CONFIG_DIR`)                     |
 | Codex            | `sessions/`, `archived_sessions/`, `auth.json` | `~/.codex` (`CODEX_HOME`)                             |
 | Gemini CLI       | `tmp/`, `oauth_creds.json`                     | `~/.gemini` (`GEMINI_CLI_HOME` replaces parent home)  |
-| Grok             | `sessions/`, `auth.json`                       | `~/.grok` (`GROK_HOME`)                               |
+| Grok Build       | `sessions/`, `auth.json`                       | `~/.grok` (`GROK_HOME`)                               |
 | opencode         | `opencode.db`, `storage/message/`, `auth.json` | `~/.local/share/opencode` (`$XDG_DATA_HOME/opencode`) |
 | Pi               | `sessions/`                                    | `~/.pi/agent` (`PI_CODING_AGENT_DIR`, expands `~`)    |
 | DeepSeek Harness | `sessions/`, `.credentials.yaml`               | `~/.dsh` (`DSH_HOME`, expands `~`)                    |
 | Cursor           | Desktop `User/globalStorage/`, CLI `auth.json` | OS desktop app data dirs (no catalog home rule)       |
 
 Paths written by harness installation (`skills/`, `hooks/`, `plugins/`, `extensions/`, `settings.json`, `config.toml`, `User/mcp.json`) are intentionally excluded from installation evidence.
+
+Cursor is the Grok Build desktop app; `cursor-agent` is the legacy Cursor CLI, which `cursor-agent update --channel grok` switches to the Grok Build CLI. That CLI documents `whoami` and no `status`; whether the switched CLI still answers `cursor-agent status --format json` is unchecked, and once the output has no status field the auth command probe reads no login state and reports `unknown`.

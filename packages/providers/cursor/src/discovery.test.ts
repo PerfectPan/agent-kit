@@ -54,6 +54,22 @@ describe("Cursor discovery", () => {
     });
   });
 
+  it("reads no login state when the status output has no status field", async () => {
+    const platform = machine({
+      commands: {
+        "/opt/bin/cursor-agent": (args) => (args[0] === "status" ? { code: 0, stdout: "grok 2.0.5\n" } : { code: 2 })
+      }
+    });
+    expect((await detectOne(platform, "cursor", commands)).auth).toEqual({ status: "unknown" });
+  });
+
+  it("names the legacy Cursor CLI and its Grok Build switch in the probe's warnings", () => {
+    expect(cursorProbe.warnings).toContainEqual(
+      expect.stringContaining("cursor-agent update --channel grok switches it to the Grok Build CLI")
+    );
+    expect(cursorProbe.warnings).toContainEqual(expect.stringContaining("links that CLI as agent"));
+  });
+
   it.each([".config/cursor/auth.json", "AppData/Roaming/Cursor/auth.json"])(
     "counts Cursor's credential file %s",
     async (path) => {

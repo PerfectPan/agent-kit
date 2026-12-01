@@ -10,7 +10,7 @@ import {
 } from "./facts.js";
 import { claudeShapedHookOutput, type HookDialect, type HookOutput } from "@rivus/agent-kit-harness/spi";
 
-// https://docs.x.ai/build/features/hooks and the fuller user guide in the source,
+// https://docs.grok.com/build/features/hooks and the fuller user guide in the source,
 // https://github.com/xai-org/grok-build/blob/2bdd1d6/crates/codegen/xai-grok-pager/docs/user-guide/10-hooks.md
 // (events, payload, ordering, exit codes), with crates/codegen/xai-grok-hooks/src/event.rs (wire names, keys) and
 // src/discovery.rs (which files load).
@@ -154,7 +154,11 @@ export const grokHookDialect: HookDialect = {
         afterFileEdit: "PostToolUse",
         afterAgentResponse: "PostToolUse",
         afterAgentThought: "PostToolUse"
-      }
+      },
+      unverified:
+        "Grok 1.0.92 runs only the matcher groups of these files (entries with a `hooks` list) and reports a flat " +
+        "`{ command }` entry as a hook that will not run; the Terminal UI hooks page does not mention this, and Grok " +
+        "Build 2.0 is unchecked."
     }
   ]
 };

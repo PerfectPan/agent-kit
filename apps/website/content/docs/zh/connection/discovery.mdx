@@ -46,10 +46,12 @@ for (const item of installations) {
 | Claude Code      | `projects/`、`.credentials.json`               | `~/.claude`（`CLAUDE_CONFIG_DIR`）                     |
 | Codex            | `sessions/`、`archived_sessions/`、`auth.json` | `~/.codex`（`CODEX_HOME`）                             |
 | Gemini CLI       | `tmp/`、`oauth_creds.json`                     | `~/.gemini`（`GEMINI_CLI_HOME` 替换父级主目录）        |
-| Grok             | `sessions/`、`auth.json`                       | `~/.grok`（`GROK_HOME`）                               |
+| Grok Build       | `sessions/`、`auth.json`                       | `~/.grok`（`GROK_HOME`）                               |
 | opencode         | `opencode.db`、`storage/message/`、`auth.json` | `~/.local/share/opencode`（`$XDG_DATA_HOME/opencode`） |
 | Pi               | `sessions/`                                    | `~/.pi/agent`（`PI_CODING_AGENT_DIR`，展开 `~`）       |
 | DeepSeek Harness | `sessions/`、`.credentials.yaml`               | `~/.dsh`（`DSH_HOME`，展开 `~`）                       |
 | Cursor           | 桌面端 `User/globalStorage/`、CLI `auth.json`  | 各系统桌面数据目录（无 catalog 主目录规则）            |
 
 由 Harness 安装写入的路径（如 `skills/`、`hooks/`、`plugins/`、`extensions/`、`settings.json`、`config.toml`、`User/mcp.json`）均排除在安装证据之外。
+
+Cursor 对应 Grok Build 桌面应用；`cursor-agent` 是旧版 Cursor CLI，执行 `cursor-agent update --channel grok` 后会切换为 Grok Build CLI。该 CLI 文档写的是 `whoami`，没有 `status`；切换后的 CLI 是否仍响应 `cursor-agent status --format json` 尚未验证，一旦输出里没有 status 字段，登录状态命令探测就读不到结果，报告为 `unknown`。

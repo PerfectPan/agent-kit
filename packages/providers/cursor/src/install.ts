@@ -19,10 +19,13 @@ import {
   CURSOR_HOOKS_FILE
 } from "./facts.js";
 
-// https://cursor.com/docs/plugins and https://cursor.com/docs/reference/plugins: a plugin under
-// `~/.cursor/plugins/local/<name>/` with `.cursor-plugin/plugin.json` (only `name` is required) is discovered after a
-// reload, and its `hooks/hooks.json` lists `{ "command" }` objects per event, with timeouts in seconds.
-// Cursor has no verified identity home rule; plugins live under `~/.cursor` as documented.
+// https://docs.grok.com/build/agents-window/plugins ("Test plugins locally") and
+// https://docs.grok.com/build/agents-window/reference/plugins: a plugin under `~/.cursor/plugins/local/<name>/` with
+// `.cursor-plugin/plugin.json` (only `name` is required) is discovered after a reload, and its `hooks/hooks.json` lists
+// `{ "command" }` objects per event, with timeouts in seconds. The Grok Build desktop app (the Agents Window) and the
+// legacy Cursor CLI load these plugins; the Grok Build Terminal UI reads `.grok/plugins/` and `~/.grok/plugins/`
+// instead, so a Grok install never picks this file up. Cursor has no verified identity home rule; plugins live under
+// `~/.cursor` as documented.
 function cursorHome(context: InstallContext): string {
   return `${context.home}/${CURSOR_PLUGIN_HOME}`;
 }

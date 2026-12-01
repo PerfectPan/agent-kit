@@ -48,7 +48,7 @@ await Effect.runPromiseExit(program.pipe(Effect.provide(HarnessLive.pipe(Layer.p
 - Codex：写入插件（`PATH` 中有 `codex` 时走 `codex plugin`，否则写入 `config.toml` 的 hook 配置组）。
 - Gemini CLI：写入扩展（extension）。
 - Grok：在 `~/.grok/hooks` 下写入独立 Hook 文件。
-- Cursor：写入本地插件。
+- Cursor（Grok Build 桌面应用）：在 `~/.cursor/plugins/local` 下写入本地插件；Grok Build TUI 不读取该目录。
 - Kimi Code：写入 `~/.kimi-code/config.toml` 的 `[[hooks]]` 条目。
 - Qoder CLI：写入 `~/.qoder/settings.json` 的分组条目。
 - DimCode：写入 `~/.dimcode/v2/hooks.json` 的分组条目（可通过 `dim hooks` 检查）。
