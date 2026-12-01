@@ -245,6 +245,7 @@ describe("parity with agent-finder", () => {
       "dim",
       "agy",
       "amp",
+      "droid",
       "copilot",
       "qwen-code"
     ]);

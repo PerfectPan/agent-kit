@@ -18,6 +18,7 @@ const HOMED = [
   "codex",
   "copilot",
   "dim",
+  "droid",
   "dsh",
   "gemini-cli",
   "grok",
@@ -36,6 +37,7 @@ describe("built-in home rules", () => {
     ["copilot", "/u/me/.copilot"],
     ["amp", "/u/me/.config/amp"],
     ["qwen-code", "/u/me/.qwen"],
+    ["droid", "/u/me/.factory"],
     ["gemini-cli", "/u/me/.gemini"],
     ["grok", "/u/me/.grok"],
     ["opencode", "/u/me/.local/share/opencode"],
@@ -58,6 +60,7 @@ describe("built-in home rules", () => {
     ["claude-code", "CLAUDE_CONFIG_DIR", "/cfg/claude", "/cfg/claude"],
     ["codex", "CODEX_HOME", "/cfg/codex", "/cfg/codex"],
     ["amp", "XDG_CONFIG_HOME", "/config", "/config/amp"],
+    ["droid", "FACTORY_HOME_OVERRIDE", "/cfg/droid", "/cfg/droid/.factory"],
     ["copilot", "COPILOT_HOME", "/cfg/copilot", "/cfg/copilot"],
     ["qwen-code", "QWEN_HOME", "/cfg/qwen", "/cfg/qwen"],
     ["gemini-cli", "GEMINI_CLI_HOME", "/alt", "/alt/.gemini"],
@@ -130,7 +133,7 @@ describe("built-in home rules", () => {
   it("has a home rule exactly for the verified agents", () => {
     const withHome = Object.values(builtinCodingAgents).filter((agent) => agent.home !== undefined);
     expect(withHome.map((agent) => agent.id).toSorted()).toEqual(HOMED);
-    expect(Object.keys(builtinCodingAgents)).toHaveLength(16);
+    expect(Object.keys(builtinCodingAgents)).toHaveLength(17);
   });
 });
 

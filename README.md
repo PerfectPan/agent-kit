@@ -97,6 +97,7 @@ Hook events, harness installation, usage records, cost, Effect and ACP each have
 | GitHub Copilot CLI (`copilot`) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Cursor (`cursor`) | ✓ | ✓ | ✓ | — | — | ✓ |
 | DimCode (`dim`) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Factory Droid (`droid`) | ✓ | ✓ | ✓ | — | — | ✓ |
 | DeepSeek Harness (`dsh`) | ✓ | — | ◐ | ✓ | ✓ | ✓ |
 | Gemini CLI (`gemini-cli`) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Grok (`grok`) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -109,6 +110,7 @@ Hook events, harness installation, usage records, cost, Effect and ACP each have
 
 Every built-in provider also ships `identity`. `✓` supported · `◐` partial · `—` not supported:
 - **Amp**: hooks require the native plugin API (current CLI); sessions and usage have no verified local storage readers. No native ACP server is verified; the official `@ampcode/sdk` execution stream is not ACP.
+- **Factory Droid (`droid`)**: persisted transcript schemas and per-request usage/cache/deduplication semantics are unverified; sessions and usage remain unavailable.
 - **Cursor**: session storage has no supported reader; usage storage has no supported decoder.
 - **DeepSeek Harness (`dsh`)**: no supported hook dialect; `install` supports skills only (no command-hook strategies).
 - **Qwen Code (`qwen-code`)**: stable 0.29.1 ChatRecord transcripts and version-1 token ledger; private Managed session storage and 1.0 Preview are unsupported. Runtime directory overrides require explicit `homes`. Cache-write and raw usage provenance are unavailable; stored counters can include upstream defaults or estimates.

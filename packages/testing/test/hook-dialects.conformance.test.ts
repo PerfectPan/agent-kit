@@ -1,3 +1,4 @@
+import { droidSamples } from "../../providers/droid/test/fixtures/hooks.js";
 import { builtinHookDialects as testHooks } from "./providers.js";
 import { readHookEvent } from "@rivus/agent-kit-harness/public/events";
 import { describe, expect, it } from "vite-plus/test";
@@ -37,6 +38,7 @@ const samples: Record<keyof typeof testHooks, readonly HookDialectSample[]> = {
   dim: dimSamples,
   agy: agySamples,
   amp: ampSamples,
+  droid: droidSamples,
   copilot: copilotSamples,
   "qwen-code": qwenCodeSamples
 };

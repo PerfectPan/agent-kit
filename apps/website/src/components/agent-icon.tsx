@@ -7,6 +7,7 @@ import codexIcon from "../assets/agents/codex.svg?no-inline";
 import copilotIcon from "../assets/agents/copilot.svg?no-inline";
 import cursorIcon from "../assets/agents/cursor.svg?no-inline";
 import dimIcon from "../assets/agents/dim.svg?no-inline";
+import droidIcon from "../assets/agents/droid.svg?no-inline";
 import dshIcon from "../assets/agents/dsh.svg?no-inline";
 import geminiCliIcon from "../assets/agents/gemini-cli.svg?no-inline";
 import grokIcon from "../assets/agents/grok.svg?no-inline";
@@ -34,6 +35,7 @@ const ICONS: Readonly<Record<string, IconEntry>> = {
   copilot: { src: copilotIcon, monochrome: true },
   cursor: { src: cursorIcon, monochrome: true },
   dim: { src: dimIcon },
+  droid: { src: droidIcon },
   dsh: { src: dshIcon },
   "gemini-cli": { src: geminiCliIcon },
   grok: { src: grokIcon, monochrome: true },

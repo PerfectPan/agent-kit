@@ -8,6 +8,10 @@ import { qwenCodeInstallAdapter } from "@rivus/agent-kit-provider-qwen-code/inst
 import { qwenCodeHookDialect } from "@rivus/agent-kit-provider-qwen-code/hooks";
 import { qwenCodeProbe } from "@rivus/agent-kit-provider-qwen-code/discovery";
 import { qwenCode } from "@rivus/agent-kit-provider-qwen-code/identity";
+import { droidInstallAdapter } from "@rivus/agent-kit-provider-droid/install";
+import { droidHookDialect } from "@rivus/agent-kit-provider-droid/hooks";
+import { droidProbe } from "@rivus/agent-kit-provider-droid/discovery";
+import { droid } from "@rivus/agent-kit-provider-droid/identity";
 import { codexUsageDecoder } from "@rivus/agent-kit-provider-codex/usage";
 import { codexSessionAdapter } from "@rivus/agent-kit-provider-codex/sessions";
 import { codexInstallAdapter } from "@rivus/agent-kit-provider-codex/install";
@@ -82,6 +86,7 @@ export const builtinCodingAgents = {
   "claude-code": claudeCode,
   codex: codex,
   copilot,
+  droid,
   cursor: cursor,
   "gemini-cli": geminiCli,
   grok: grok,
@@ -106,6 +111,7 @@ export const builtinProbeRecipes = {
   dim: dimProbe,
   agy: agyProbe,
   amp: ampProbe,
+  droid: droidProbe,
   copilot: copilotProbe,
   "qwen-code": qwenCodeProbe
 };
@@ -117,6 +123,7 @@ export const builtinHookDialects = {
   "claude-code": claudeCodeHookDialect,
   codex: codexHookDialect,
   copilot: copilotHookDialect,
+  droid: droidHookDialect,
   cursor: cursorHookDialect,
   "gemini-cli": geminiCliHookDialect,
   grok: grokHookDialect,
@@ -132,6 +139,7 @@ export const builtinInstallAdapters = {
   "claude-code": claudeCodeInstallAdapter,
   codex: codexInstallAdapter,
   copilot: copilotInstallAdapter,
+  droid: droidInstallAdapter,
   cursor: cursorInstallAdapter,
   "gemini-cli": geminiCliInstallAdapter,
   grok: grokInstallAdapter,

@@ -1,5 +1,6 @@
 import { amp } from "@rivus/agent-kit-provider-amp/identity";
 import { qwenCode } from "@rivus/agent-kit-provider-qwen-code/identity";
+import { droid } from "@rivus/agent-kit-provider-droid/identity";
 import { codex } from "@rivus/agent-kit-provider-codex/identity";
 import { dsh } from "@rivus/agent-kit-provider-dsh/identity";
 import { claudeCode } from "@rivus/agent-kit-provider-claude-code/identity";
@@ -33,6 +34,7 @@ const builtinCodingAgents: {
   readonly kimi: typeof kimi;
   readonly agy: typeof agy;
   readonly amp: typeof amp;
+  readonly droid: typeof droid;
   readonly copilot: typeof copilot;
   readonly "qwen-code": typeof qwenCode;
 } = {
@@ -51,7 +53,8 @@ const builtinCodingAgents: {
   agy,
   amp,
   copilot,
-  "qwen-code": qwenCode
+  "qwen-code": qwenCode,
+  droid
 };
 
 export const identityTable = (providers?: readonly Provider[]): ReturnType<typeof mergeService<"identity">> => {

@@ -86,6 +86,7 @@ const TURN_START: Record<string, string> = {
   dim: "UserPromptSubmit",
   agy: "PreInvocation",
   amp: "agent.start",
+  droid: "UserPromptSubmit",
   copilot: "UserPromptSubmit",
   "qwen-code": "UserPromptSubmit"
 };

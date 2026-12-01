@@ -18,6 +18,10 @@ import type { Provider } from "../src/providers/types.js";
 const unsupported: Readonly<Record<BuiltinCodingAgentId, Partial<Record<Exclude<keyof Provider, "id">, string>>>> = {
   "claude-code": {},
   codex: {},
+  droid: {
+    sessions: "No verified persisted transcript schema; exec stream-json is not evidence of the on-disk format.",
+    usage: "No verified persisted per-request usage, cache accounting or replay/deduplication semantics."
+  },
   dsh: {
     hooks: "No supported hook dialect."
   },
@@ -115,6 +119,7 @@ it("keeps exactly the fifteen built-in ids and accepts third-party ids in the pu
     | "copilot"
     | "qwen-code"
     | "cursor"
+    | "droid"
     | "dsh"
     | "dim"
     | "gemini-cli"

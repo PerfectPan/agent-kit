@@ -60,6 +60,7 @@ The ordinary entries share these service objects. Hook commands keep using `buil
 | GitHub Copilot CLI (`copilot`) |     ✓     |   ✓   |    ✓    |    ✓     |   ✓   |  ✓  |
 | Cursor (`cursor`)              |     ✓     |   ✓   |    ✓    |    —     |   —   |  ✓  |
 | DimCode (`dim`)                |     ✓     |   ✓   |    ✓    |    ✓     |   ✓   |  ✓  |
+| Factory Droid (`droid`)        |     ✓     |   ✓   |    ✓    |    —     |   —   |  ✓  |
 | DeepSeek Harness (`dsh`)       |     ✓     |   —   |    ◐    |    ✓     |   ✓   |  ✓  |
 | Gemini CLI (`gemini-cli`)      |     ✓     |   ✓   |    ✓    |    ✓     |   ✓   |  ✓  |
 | Grok (`grok`)                  |     ✓     |   ✓   |    ✓    |    ✓     |   ✓   |  ✓  |
@@ -73,6 +74,7 @@ The ordinary entries share these service objects. Hook commands keep using `buil
 Every built-in provider also ships `identity`. `✓` supported · `◐` partial · `—` not supported:
 
 - **Amp**: hooks require the native plugin API (current CLI); sessions and usage have no verified local storage readers. No native ACP server is verified; the official `@ampcode/sdk` execution stream is not ACP.
+- **Factory Droid (`droid`)**: persisted transcript schemas and per-request usage/cache/deduplication semantics are unverified; sessions and usage remain unavailable.
 - **Cursor**: session storage has no supported reader; usage storage has no supported decoder.
 - **DeepSeek Harness (`dsh`)**: no supported hook dialect; `install` supports skills only (no command-hook strategies).
 - **Qwen Code (`qwen-code`)**: stable 0.29.1 ChatRecord transcripts and version-1 token ledger; private Managed session storage and 1.0 Preview are unsupported. Runtime directory overrides require explicit `homes`. Cache-write and raw usage provenance are unavailable; stored counters can include upstream defaults or estimates.
@@ -509,6 +511,7 @@ inside the session's directory after links are resolved. `probeAgent` opens one 
 | Cursor             | `cursor` (alias `cursor-agent`) | none: `CURSOR_CONFIG_DIR`, `$XDG_CONFIG_HOME/cursor`, `~/.cursor` |
 | DeepSeek Harness   | `dsh`                           | `DSH_HOME` (expands `~`), `~/.dsh`                                |
 | DimCode            | `dim`                           | `DIMCODE_HOME` (appends `v2`), `~/.dimcode/v2`                    |
+| Factory Droid      | `droid`                         | `FACTORY_HOME_OVERRIDE` (replaces user home), `~/.factory`        |
 | Gemini CLI         | `gemini-cli` (alias `gemini`)   | `GEMINI_CLI_HOME` replaces the user's home, `~/.gemini`           |
 | GitHub Copilot CLI | `copilot`                       | `COPILOT_HOME`, `~/.copilot`                                      |
 | Qwen Code          | `qwen-code`, `qwen`             | `QWEN_HOME` (expands `~`), `~/.qwen`                              |
@@ -521,9 +524,9 @@ inside the session's directory after links are resolved. `probeAgent` opens one 
 
 Every agent in the table except DeepSeek Harness has a hook dialect in `/harness/events`. Every agent in the table except Amp has
 an `/acp` launch profile (`agy acp`, `claude-agent-acp`, `codex-acp`, `copilot --acp`, `qwen --acp`, `cursor-agent acp`, `dim acp`,
-`dsh --profile acp`, `gemini --experimental-acp`, `grok agent stdio`, `kimi acp`, `opencode acp`, `pi-acp`,
+`droid exec --output-format acp`, `dsh --profile acp`, `gemini --experimental-acp`, `grok agent stdio`, `kimi acp`, `opencode acp`, `pi-acp`,
 `qodercli --acp`, `zcode-acp-server`); a profile's `warnings` name facts not yet verified against the upstream program.
-`/transcript/usage` reads the usage of every agent in the table except Amp and Cursor.
+`/transcript/usage` reads the usage of every agent in the table except Amp, Cursor, and Factory Droid.
 
 Routed functions accept `providers?: readonly Provider[]` (the type and `builtinProviders` come from
 `@rivus/agent-kit/providers`). Descriptors merge over built-ins by id and service: `{ id: "codex", hooks: dialect }`
@@ -545,7 +548,7 @@ the login state comes only from credential files and environment variables, with
 returning secret values; `authProbe: "commands"` also runs the agents' own status commands, whose side effects each
 recipe lists. Version probes run by default and make an agent `runnable`; `versionProbe: false` runs nothing at all.
 Commands run without a shell and with a time limit; a check that fails is reported in `problems`. `builtinProviders` has an identity for each of them, and a
-home rule for each one except Cursor.
+home rule for each one except Cursor and Factory Droid.
 Configuration evidence comes from agent-owned session stores, application state or credential files. Agent homes
 and shared hook/MCP settings, plugins, extensions and skills do not count: installing hooks alone leaves an
 agent `missing`.
