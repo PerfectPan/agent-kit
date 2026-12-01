@@ -184,10 +184,7 @@ export const boundaries: BoundaryRules = {
     [AGY]: providerRule("agy"),
     [COPILOT]: providerRule("copilot"),
     [CLINE]: providerRule("cline"),
-    [KILO]: providerRule("kilo", {
-      providerServices: ["identity", "discovery", "hooks", "install", "acp"],
-      spiImports: [CATALOG, DISCOVERY, HARNESS, ACP]
-    }),
+    [KILO]: providerRule("kilo", { testsOnly: [TESTING, PLATFORM_NODE] }),
     [AMP]: providerRule("amp", {
       providerServices: ["identity", "discovery", "hooks", "install"],
       spiImports: [CATALOG, DISCOVERY, HARNESS]

@@ -37,10 +37,7 @@ const unsupported: Readonly<Record<BuiltinCodingAgentId, Partial<Record<Exclude<
   opencode: {},
   pi: {},
   dim: {},
-  kilo: {
-    sessions: "Local legacy and event-sourced session storage needs a verified complete reader.",
-    usage: "Token semantics and deduplication across storage generations are not verified."
-  },
+  kilo: {},
   kimi: {},
   qoder: {},
   amp: {

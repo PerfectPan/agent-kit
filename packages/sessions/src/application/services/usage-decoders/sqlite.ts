@@ -451,7 +451,8 @@ interface SqliteStreamContext {
   readonly setSaveState: (save: () => unknown) => void;
 }
 
-function runSqliteUsageStream(
+/** Runs a provider's paged SQLite queries with shared source, cursor, queue and read-failure handling. */
+export function sqliteUsageStream(
   request: {
     readonly agent: CodingAgentId;
     readonly platform: UsagePlatform;
@@ -543,7 +544,7 @@ function runSqliteUsageStream(
 export function decodeSqliteMessages(decode: SqliteMessageDecode, request: SqliteMessagesRequest): UsageStream {
   const { path, options } = request;
   const { from, signal } = options;
-  return runSqliteUsageStream(request, async function* ({ source, queue, query, setSaveState }) {
+  return sqliteUsageStream(request, async function* ({ source, queue, query, setSaveState }) {
     const final = decodeIsFinal(options, source.mtimeMs);
     const settlement = createSqliteSettlement(
       decode,
@@ -690,7 +691,7 @@ function appendCreated(value: SqliteValue | undefined): number {
 export function decodeSqliteAppendLog(decode: SqliteAppendDecode, request: SqliteAppendLogRequest): UsageStream {
   const { path, columns, options } = request;
   const { from, since, signal } = options;
-  return runSqliteUsageStream(request, async function* ({ queue, query, setSaveState }) {
+  return sqliteUsageStream(request, async function* ({ queue, query, setSaveState }) {
     // The ledger cursor is the row id it last read; an absent or unparsable row rescans the table from the start.
     const saved = z.safeParse(SqliteSavedSettlement, from?.state).data;
     let lastRow = typeof saved?.row === "number" ? saved.row : undefined;

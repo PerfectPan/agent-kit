@@ -1,5 +1,6 @@
 /** Interfaces and shared helpers for provider implementations. */
 export { discoverSessions } from "./application/services/discover-sessions.js";
+export { mergeLanes } from "./application/services/session-adapters/lane-merge.js";
 export { EDGE_BYTES, edgeRecords, readEdges, readEdgesResult } from "./application/services/files/edges.js";
 export { sessionHead } from "./domain/session/factories/session-head.js";
 export {
@@ -74,6 +75,7 @@ export {
   sqliteMessageTokensOf,
   sqliteQueryFloor,
   sqliteSessionMessageOf,
+  sqliteUsageStream,
   yieldUsageSources
 } from "./application/services/usage-decoders/sqlite.js";
 export {

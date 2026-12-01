@@ -87,6 +87,8 @@ export interface SqliteSessionLayout {
   readonly softDeletes: boolean;
   /** The `message` table orders a session's rows by its `sequence` column before their creation time. */
   readonly messageSequence: boolean;
+  /** Some writers order parts by their sortable IDs even when stored clocks go backwards. */
+  readonly partOrder?: "id";
   /** Whether a linked session is a subagent; standalone branches must not contribute copied history to their parent. */
   isSubagent?(session: { readonly taskType: string | undefined }): boolean;
   /** The agent's reading of a message row's JSON; `undefined` skips the row as an invalid message. */
@@ -249,10 +251,12 @@ function queriesOf(
   messageSequence: boolean,
   parentIds: boolean,
   taskTypes: boolean,
-  entryTable: string | undefined
+  entryTable: string | undefined,
+  partOrder: "id" | undefined
 ) {
   const live = softDeletes ? "time_deleted IS NULL" : undefined;
   const order = messageSequence ? "sequence, time_created, id" : "time_created, id";
+  const partsOrder = partOrder ?? "time_created, id";
   const byId = live === undefined ? "id = ?" : `id = ? AND ${live}`;
   const sessionColumns = `rowid, id, title, directory, time_created, time_updated, version${parentIds ? ", parent_id" : ""}${taskTypes ? ", task_type" : ""}`;
   return {
@@ -265,8 +269,8 @@ function queriesOf(
     messages: `SELECT rowid, id, time_created, data FROM message WHERE session_id = ? ORDER BY ${order}`,
     messageKeys: `SELECT rowid, id, time_created FROM message WHERE session_id = ? ORDER BY ${order}`,
     messageData: `SELECT data FROM message WHERE rowid = ?`,
-    parts: `SELECT rowid, id, message_id, time_created, data FROM part WHERE session_id = ? ORDER BY time_created, id`,
-    partsOfMessage: `SELECT rowid, time_created, data FROM part WHERE session_id = ? AND message_id = ? ORDER BY time_created, id`,
+    parts: `SELECT rowid, id, message_id, time_created, data FROM part WHERE session_id = ? ORDER BY ${partsOrder}`,
+    partsOfMessage: `SELECT rowid, time_created, data FROM part WHERE session_id = ? AND message_id = ? ORDER BY ${partsOrder}`,
     entries:
       entryTable === undefined
         ? undefined
@@ -283,7 +287,8 @@ function queriesForDatabase(layout: SqliteSessionLayout, database: Database): Qu
     messageSequence,
     hasColumn(database, "session", "parent_id"),
     hasColumn(database, "session", "task_type"),
-    entryTable
+    entryTable,
+    layout.partOrder
   );
 }
 
@@ -488,7 +493,6 @@ function translate(
   for (const messageRow of rows.messages) {
     const messageSource = source(dbPath, "message", "data", messageRow.rowid, line++);
     const parts = partsByMessage.get(messageRow.id) ?? [];
-    partsByMessage.delete(messageRow.id);
     const messageJson = parseJson(messageRow.data);
     if (!messageJson.ok) {
       skip(messageSource, "invalid-json");
@@ -499,6 +503,9 @@ function translate(
     if (message === undefined) {
       skip(messageSource, "invalid-message");
       continue;
+    }
+    if (message.role === "user" || message.role === "assistant" || (skipInherited && message.inherited)) {
+      partsByMessage.delete(messageRow.id);
     }
     if (skipInherited && message.inherited) {
       skip(messageSource, "inherited-message");

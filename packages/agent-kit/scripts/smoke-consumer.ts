@@ -41,6 +41,11 @@ const nodeTypes = join(packageRoot, "node_modules/@types");
 const SEEDS: readonly { agent: string; fixture: string; target: string }[] = [
   { agent: "cline", fixture: "packages/providers/cline/test/fixtures/sessions", target: ".cline/data/sessions" },
   {
+    agent: "kilo",
+    fixture: "packages/providers/kilo/test/fixtures/usage",
+    target: ".local/share/kilo"
+  },
+  {
     agent: "auggie",
     fixture: "packages/providers/auggie/test/fixtures/sessions-v2",
     target: ".augment/sessions-v2"
@@ -443,8 +448,8 @@ assert.equal(kilo?.identity?.displayName, "Kilo CLI");
 assert.deepEqual(kilo?.discovery?.commands, ["kilo", "kilocode"]);
 assert.equal(kilo?.hooks?.delivery, "plugin");
 assert.deepEqual(kilo?.install?.hookStrategies, ["native-plugin"]);
-assert.equal(kilo?.sessions, undefined);
-assert.equal(kilo?.usage, undefined);
+assert.equal(kilo?.sessions?.specificationVersion, "sessions-v1");
+assert.equal(kilo?.usage?.specificationVersion, "usage-v1");
 assert.deepEqual(kilo?.acp?.args, ["acp"]);
 const amp = builtinProviders.find((provider) => provider.id === "amp");
 assert.equal(amp?.identity?.displayName, "Amp");
