@@ -29,6 +29,15 @@ export const AGENT_IDENTITY: readonly AgentIdentity[] = [
     }
   },
   {
+    id: "droid",
+    name: "Factory Droid",
+    aliases: [],
+    home: {
+      en: "FACTORY_HOME_OVERRIDE replaces the user's home, ~/.factory",
+      zh: "FACTORY_HOME_OVERRIDE 替换用户主目录，~/.factory"
+    }
+  },
+  {
     id: "claude-code",
     name: "Claude Code",
     aliases: ["claude"],

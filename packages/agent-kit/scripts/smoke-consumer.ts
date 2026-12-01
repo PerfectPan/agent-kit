@@ -322,6 +322,13 @@ function eventOf<K extends TranscriptEventKind>(
 const built = eventOf("tool_call", { callId: "c1", name: "Read" }, { file: "s.jsonl", offset: 0, length: 2, line: 1 });
 assert.equal(built.payload.name, "Read");
 
+const droid = builtinProviders.find((provider) => provider.id === "droid");
+assert.equal(droid?.identity?.displayName, "Factory Droid");
+assert.deepEqual(droid?.acp?.args, ["exec", "--output-format", "acp"]);
+assert.ok(droid?.discovery && droid.hooks && droid.install);
+assert.equal(droid.sessions, undefined, "unverified persisted Droid sessions must stay unavailable");
+assert.equal(droid.usage, undefined, "unverified persisted Droid usage must stay unavailable");
+
 const seeded: readonly string[] = ${JSON.stringify(SEEDS.map((seed) => seed.agent))};
 assert.deepEqual(
   builtinProviders.filter((provider) => provider.sessions !== undefined).map((provider) => provider.id).toSorted(),

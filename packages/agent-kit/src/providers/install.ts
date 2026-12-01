@@ -1,5 +1,6 @@
 import { ampInstallAdapter } from "@rivus/agent-kit-provider-amp/install";
 import { qwenCodeInstallAdapter } from "@rivus/agent-kit-provider-qwen-code/install";
+import { droidInstallAdapter } from "@rivus/agent-kit-provider-droid/install";
 import { codexInstallAdapter } from "@rivus/agent-kit-provider-codex/install";
 import { claudeCodeInstallAdapter } from "@rivus/agent-kit-provider-claude-code/install";
 import { grokInstallAdapter } from "@rivus/agent-kit-provider-grok/install";
@@ -32,6 +33,7 @@ const builtinInstallAdapters: {
   readonly dim: typeof dimInstallAdapter;
   readonly agy: typeof agyInstallAdapter;
   readonly amp: typeof ampInstallAdapter;
+  readonly droid: typeof droidInstallAdapter;
   readonly copilot: typeof copilotInstallAdapter;
   readonly dsh: typeof dshInstallAdapter;
 } = {
@@ -49,6 +51,7 @@ const builtinInstallAdapters: {
   dim: dimInstallAdapter,
   agy: agyInstallAdapter,
   amp: ampInstallAdapter,
+  droid: droidInstallAdapter,
   copilot: copilotInstallAdapter,
   dsh: dshInstallAdapter
 };

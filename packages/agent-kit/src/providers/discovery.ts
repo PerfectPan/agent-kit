@@ -1,5 +1,6 @@
 import { ampProbe } from "@rivus/agent-kit-provider-amp/discovery";
 import { qwenCodeProbe } from "@rivus/agent-kit-provider-qwen-code/discovery";
+import { droidProbe } from "@rivus/agent-kit-provider-droid/discovery";
 import { codexProbe } from "@rivus/agent-kit-provider-codex/discovery";
 import { claudeCodeProbe } from "@rivus/agent-kit-provider-claude-code/discovery";
 import { grokProbe } from "@rivus/agent-kit-provider-grok/discovery";
@@ -33,6 +34,7 @@ const builtinProbeRecipes: {
   readonly kimi: typeof kimiProbe;
   readonly agy: typeof agyProbe;
   readonly amp: typeof ampProbe;
+  readonly droid: typeof droidProbe;
   readonly copilot: typeof copilotProbe;
 } = {
   "qwen-code": qwenCodeProbe,
@@ -50,6 +52,7 @@ const builtinProbeRecipes: {
   kimi: kimiProbe,
   agy: agyProbe,
   amp: ampProbe,
+  droid: droidProbe,
   copilot: copilotProbe
 };
 

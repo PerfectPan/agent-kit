@@ -163,6 +163,10 @@ export const copy = {
     en: "No local sessions, usage, or native ACP",
     zh: "暂不支持本地会话、用量与原生 ACP"
   },
+  noteDroid: {
+    en: "Persisted sessions and usage formats unverified",
+    zh: "持久化会话与用量格式尚未核实"
+  },
   noteCursor: {
     en: "No session reader or usage decoder yet",
     zh: "暂不支持会话读取与用量解码"

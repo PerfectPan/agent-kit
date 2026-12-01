@@ -38,6 +38,7 @@
     "@rivus/agent-kit-provider-copilot": "workspace:*",
     "@rivus/agent-kit-provider-cursor": "workspace:*",
     "@rivus/agent-kit-provider-dim": "workspace:*",
+    "@rivus/agent-kit-provider-droid": "workspace:*",
     "@rivus/agent-kit-provider-gemini-cli": "workspace:*",
     "@rivus/agent-kit-provider-grok": "workspace:*",
     "@rivus/agent-kit-provider-kimi": "workspace:*",

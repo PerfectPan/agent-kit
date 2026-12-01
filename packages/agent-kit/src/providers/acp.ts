@@ -1,4 +1,5 @@
 import { qwenCodeAcpProfile } from "@rivus/agent-kit-provider-qwen-code/acp";
+import { droidAcpProfile } from "@rivus/agent-kit-provider-droid/acp";
 import type { AcpProfiles } from "@rivus/agent-kit-acp/public";
 import { codexAcpProfile } from "@rivus/agent-kit-provider-codex/acp";
 import { claudeCodeAcpProfile } from "@rivus/agent-kit-provider-claude-code/acp";
@@ -31,6 +32,7 @@ const builtinAcpProfiles: AcpProfiles = {
   dim: dimAcpProfile,
   kimi: kimiAcpProfile,
   agy: agyAcpProfile,
+  droid: droidAcpProfile,
   copilot: copilotAcpProfile,
   zcode: zcodeAcpProfile
 };

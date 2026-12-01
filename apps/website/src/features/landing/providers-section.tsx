@@ -41,6 +41,9 @@ function cardNote(agentId: string, lang: Lang): string | undefined {
   if (agentId === "amp") {
     return text(lang, "noteAmp");
   }
+  if (agentId === "droid") {
+    return text(lang, "noteDroid");
+  }
   if (agentId === "cursor") {
     return text(lang, "noteCursor");
   }
