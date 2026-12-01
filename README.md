@@ -94,7 +94,7 @@ Hook events, harness installation, usage records, cost, Effect and ACP each have
 | Amp (`amp`) | ✓ | ✓ | ✓ | — | — | — |
 | Auggie CLI (`auggie`) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Claude Code (`claude-code`) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Cline CLI (`cline`) | ✓ | ✓ | ✓ | — | — | ✓ |
+| Cline CLI (`cline`) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Codex (`codex`) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | GitHub Copilot CLI (`copilot`) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Cursor (`cursor`) | ✓ | ✓ | ✓ | — | — | ✓ |
@@ -113,7 +113,7 @@ Hook events, harness installation, usage records, cost, Effect and ACP each have
 | ZCode (`zcode`) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 
 Every built-in provider also ships `identity`. `✓` supported · `◐` partial · `—` not supported:
-- **Cline CLI**: native file hooks, shared skills and ACP are supported. Local sessions and usage are omitted pending storage compatibility and accounting validation; see the [provider README](packages/providers/cline/README.md).
+- **Cline CLI**: native file hooks, shared skills, ACP and version-1 local session snapshots are supported. Usage preserves input, cache and cost; upstream omits reasoning counts needed for inclusive output totals, and imported-history accounting is unsupported; see the [provider README](packages/providers/cline/README.md).
 - **Auggie CLI**: version-3 `sessions-v2` transcripts and persisted usage are supported. Fork accounting requires the parent file; subagent aggregates lack cache reads, model and cost. See the provider README for upstream limits.
 - **Kilo CLI**: native plugin hooks, shared skills and `kilo acp` are supported. Local session and usage readers are intentionally omitted while legacy and event-sourced storage semantics remain unverified.
 - **Amp**: hooks require the native plugin API (current CLI); sessions and usage have no verified local storage readers. No native ACP server is verified; the official `@ampcode/sdk` execution stream is not ACP.

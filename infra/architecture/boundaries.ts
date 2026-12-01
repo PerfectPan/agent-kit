@@ -183,10 +183,7 @@ export const boundaries: BoundaryRules = {
     [KIMI]: providerRule("kimi"),
     [AGY]: providerRule("agy"),
     [COPILOT]: providerRule("copilot"),
-    [CLINE]: providerRule("cline", {
-      providerServices: ["identity", "discovery", "hooks", "install", "acp"],
-      spiImports: [CATALOG, DISCOVERY, HARNESS, ACP]
-    }),
+    [CLINE]: providerRule("cline"),
     [KILO]: providerRule("kilo", {
       providerServices: ["identity", "discovery", "hooks", "install", "acp"],
       spiImports: [CATALOG, DISCOVERY, HARNESS, ACP]

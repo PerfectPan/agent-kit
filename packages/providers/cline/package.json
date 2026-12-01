@@ -2,7 +2,7 @@
   "name": "@rivus/agent-kit-provider-cline",
   "version": "0.0.0",
   "private": true,
-  "description": "Cline CLI identity, discovery, native hooks, installation and ACP. Bundled into @rivus/agent-kit.",
+  "description": "Cline CLI provider. Bundled into @rivus/agent-kit.",
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
@@ -11,7 +11,9 @@
     "./discovery": "./src/discovery.ts",
     "./hooks": "./src/hooks.ts",
     "./install": "./src/install.ts",
-    "./acp": "./src/acp.ts"
+    "./acp": "./src/acp.ts",
+    "./sessions": "./src/sessions.ts",
+    "./usage": "./src/usage.ts"
   },
   "scripts": {
     "build": "",
@@ -25,7 +27,9 @@
     "@rivus/agent-kit-catalog": "workspace:*",
     "@rivus/agent-kit-discovery": "workspace:*",
     "@rivus/agent-kit-harness": "workspace:*",
-    "@rivus/agent-kit-acp": "workspace:*"
+    "@rivus/agent-kit-acp": "workspace:*",
+    "@rivus/agent-kit-sessions": "workspace:*",
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@perfectpan/lint-config": "catalog:",

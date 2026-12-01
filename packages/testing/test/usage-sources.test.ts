@@ -46,6 +46,10 @@ const ALL = [
   "auggie /u/me/.augment/sessions-v2/--work-project--/session-1.jsonl",
   "claude-code /u/me/.claude/projects/-u-me-work/s-usage.jsonl",
   "claude-code /u/me/.claude/projects/-u-me-work/s-usage/subagents/agent-helper.jsonl",
+  "cline /u/me/.cline/data/sessions/demo/demo.messages.json",
+  "cline /u/me/.cline/data/sessions/demo/explore.messages.json",
+  "cline /u/me/.cline/data/sessions/demo/reviewer__first.messages.json",
+  "cline /u/me/.cline/data/sessions/demo/reviewer__second.messages.json",
   "codex /u/me/.codex/archived_sessions/rollout-2025-12-31T00-00-00-cx-archived.jsonl",
   "codex /u/me/.codex/sessions/2026/01/01/rollout-2026-01-01T00-00-00-cx-totals.jsonl",
   "codex /u/me/.codex/sessions/2026/01/01/rollout-2026-01-01T00-10-00-cx-fork.jsonl",
@@ -79,6 +83,7 @@ describe("listUsageSources", () => {
     const files = moved(
       [".augment", "/alt/augment"],
       [".claude", "/alt/claude"],
+      [".cline", "/alt/cline"],
       [".codex", "/alt/codex"],
       [".gemini", "/alt/gemini-home/.gemini"],
       [".grok", "/alt/grok"],
@@ -97,6 +102,7 @@ describe("listUsageSources", () => {
       {
         AUGMENT_CACHE_DIR: "/alt/augment",
         CLAUDE_CONFIG_DIR: "/alt/claude",
+        CLINE_DIR: "/alt/cline",
         CODEX_HOME: "/alt/codex",
         COPILOT_HOME: "/alt/copilot",
         QWEN_HOME: "/alt/qwen",

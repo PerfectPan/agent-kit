@@ -18,10 +18,7 @@ import type { Provider } from "../src/providers/types.js";
 const unsupported: Readonly<Record<BuiltinCodingAgentId, Partial<Record<Exclude<keyof Provider, "id">, string>>>> = {
   auggie: {},
   "claude-code": {},
-  cline: {
-    sessions: "Local files, SQLite and remote session stores need compatibility validation before a reader is exposed.",
-    usage: "Per-turn and run-total metrics need validated deduplication before a local usage decoder is exposed."
-  },
+  cline: {},
   codex: {},
   droid: {
     sessions: "No verified persisted transcript schema; exec stream-json is not evidence of the on-disk format.",
