@@ -13,6 +13,8 @@ export interface HomeContext {
  */
 export interface HomeRule {
   readonly envVar?: string;
+  /** Checked in order when `envVar` is unset or blank, before using `defaultPath`. */
+  readonly fallbackEnvVars?: readonly string[];
   readonly envSubpath?: readonly string[];
   /** The agent expands a leading `~` in the variable to the user's home directory. */
   readonly expandsTilde?: boolean;

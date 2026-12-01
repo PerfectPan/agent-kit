@@ -2,6 +2,26 @@ import { expect, it } from "vite-plus/test";
 
 import { homeFromRule } from "./home-from-rule.js";
 
+it("resolves ordered fallbacks with the same tilde and subpath rules", () => {
+  const rule = {
+    envVar: "DEMO_HOME",
+    fallbackEnvVars: ["DEMO_CACHE", "LEGACY_CACHE"],
+    expandsTilde: true,
+    envSubpath: ["data"],
+    defaultPath: ["default"]
+  };
+  const context = { home: "/u/me", env: { DEMO_HOME: " ", DEMO_CACHE: "~/cache/", LEGACY_CACHE: "/legacy" } };
+  expect(homeFromRule("demo", rule, context)).toEqual({
+    agent: "demo",
+    path: "/u/me/cache/data",
+    source: { kind: "env", variable: "DEMO_CACHE" }
+  });
+  expect(homeFromRule("demo", rule, { ...context, env: { ...context.env, DEMO_HOME: "/primary" } }).path).toBe(
+    "/primary/data"
+  );
+  expect(homeFromRule("demo", rule, { home: context.home, env: {} }).path).toBe("/u/me/default");
+});
+
 it.each([
   ["/u/me", "", "/u/me/data"],
   ["/", "", "/data"],

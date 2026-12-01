@@ -14,6 +14,7 @@ const home = "/u/me";
 const HOMED = [
   "agy",
   "amp",
+  "auggie",
   "claude-code",
   "cline",
   "codex",
@@ -39,6 +40,7 @@ describe("built-in home rules", () => {
     ["cline", "/u/me/.cline"],
     ["copilot", "/u/me/.copilot"],
     ["amp", "/u/me/.config/amp"],
+    ["auggie", "/u/me/.augment"],
     ["qwen-code", "/u/me/.qwen"],
     ["droid", "/u/me/.factory"],
     ["gemini-cli", "/u/me/.gemini"],
@@ -65,6 +67,8 @@ describe("built-in home rules", () => {
     ["cline", "CLINE_DIR", "/cfg/cline", "/cfg/cline"],
     ["codex", "CODEX_HOME", "/cfg/codex", "/cfg/codex"],
     ["amp", "XDG_CONFIG_HOME", "/config", "/config/amp"],
+    ["auggie", "AUGMENT_CACHE_DIR", "/cache", "/cache"],
+    ["auggie", "AUGGIE_CODING_AGENT_DIR", "/agent", "/agent"],
     ["droid", "FACTORY_HOME_OVERRIDE", "/cfg/droid", "/cfg/droid/.factory"],
     ["copilot", "COPILOT_HOME", "/cfg/copilot", "/cfg/copilot"],
     ["qwen-code", "QWEN_HOME", "/cfg/qwen", "/cfg/qwen"],
@@ -139,7 +143,7 @@ describe("built-in home rules", () => {
   it("has a home rule exactly for the verified agents", () => {
     const withHome = Object.values(builtinCodingAgents).filter((agent) => agent.home !== undefined);
     expect(withHome.map((agent) => agent.id).toSorted()).toEqual(HOMED);
-    expect(Object.keys(builtinCodingAgents)).toHaveLength(19);
+    expect(Object.keys(builtinCodingAgents)).toHaveLength(20);
   });
 });
 

@@ -196,6 +196,22 @@ const CURSOR_DESKTOP_STORAGE = "https://forum.cursor.com/t/custom-modes-where-ar
 const PI_CONFIG = "https://github.com/earendil-works/pi/blob/main/packages/coding-agent/src/config.ts";
 const DISCOVERY_EVIDENCE = "packages/discovery/README.md";
 
+it("adds Auggie from verified upstream facts beyond the agent-finder snapshot", () => {
+  expect(providers.some((provider) => provider.id === "auggie")).toBe(false);
+  const recipe = builtinProbeRecipes.auggie;
+  expect(recipe.commands).toEqual(["auggie"]);
+  expect(
+    recipe.configPaths.map((path) =>
+      expandProbePath(
+        path,
+        { home: "/u/me", env: { AUGMENT_CACHE_DIR: "/cache", AUGGIE_CODING_AGENT_DIR: "/agent" } },
+        recipe,
+        testIdentity
+      )
+    )
+  ).toEqual(["/cache/session.json"]);
+});
+
 /**
  * Every fact of a built-in recipe that differs from agent-finder's, with the source that settled it. A `warnings`
  * entry means agent-finder's "needs validation" caveat was dropped because the source confirmed the facts, or
@@ -251,6 +267,7 @@ describe("parity with agent-finder", () => {
     // Qoder moves behind it: agent-finder tracks the IDE, the kit probes the CLI.
     const builtin: Readonly<Record<string, ProbeRecipe>> = builtinProbeRecipes;
     expect(Object.keys(builtinProbeRecipes)).toEqual([
+      "auggie",
       ...finderOrder.filter((id) => builtin[id] !== undefined && id !== "qoder" && id !== "amp" && id !== "cline"),
       "grok",
       "kimi",

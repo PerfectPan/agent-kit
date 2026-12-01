@@ -11,6 +11,15 @@ export interface AgentIdentity {
 
 export const AGENT_IDENTITY: readonly AgentIdentity[] = [
   {
+    id: "auggie",
+    name: "Auggie CLI",
+    aliases: [],
+    home: {
+      en: "AUGGIE_CODING_AGENT_DIR, then AUGMENT_CACHE_DIR, then ~/.augment; platform credentials follow AUGMENT_CACHE_DIR only",
+      zh: "AUGGIE_CODING_AGENT_DIR → AUGMENT_CACHE_DIR → ~/.augment；平台凭据仅跟随 AUGMENT_CACHE_DIR"
+    }
+  },
+  {
     id: "cline",
     name: "Cline CLI",
     aliases: [],

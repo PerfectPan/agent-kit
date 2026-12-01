@@ -55,6 +55,7 @@ The ordinary entries share these service objects. Hook commands keep using `buil
 | :----------------------------- | :-------: | :---: | :-----: | :------: | :---: | :-: |
 | Antigravity CLI (`agy`)        |     ✓     |   ✓   |    ✓    |    ✓     |   ✓   |  ✓  |
 | Amp (`amp`)                    |     ✓     |   ✓   |    ✓    |    —     |   —   |  —  |
+| Auggie CLI (`auggie`)          |     ✓     |   ✓   |    ✓    |    ✓     |   ✓   |  ✓  |
 | Claude Code (`claude-code`)    |     ✓     |   ✓   |    ✓    |    ✓     |   ✓   |  ✓  |
 | Cline CLI (`cline`)            |     ✓     |   ✓   |    ✓    |    —     |   —   |  ✓  |
 | Codex (`codex`)                |     ✓     |   ✓   |    ✓    |    ✓     |   ✓   |  ✓  |
@@ -76,6 +77,7 @@ The ordinary entries share these service objects. Hook commands keep using `buil
 Every built-in provider also ships `identity`. `✓` supported · `◐` partial · `—` not supported:
 
 - **Cline CLI**: native file hooks, shared skills and ACP are supported. Local sessions and usage are omitted pending storage compatibility and accounting validation; see the [provider README](../providers/cline/README.md).
+- **Auggie CLI**: version-3 `sessions-v2` transcripts and persisted usage are supported. Fork accounting requires the parent file; subagent aggregates lack cache reads, model and cost. See the provider README for upstream limits.
 - **Kilo CLI**: native plugin hooks, shared skills and `kilo acp` are supported. Local session and usage readers are intentionally omitted while legacy and event-sourced storage semantics remain unverified.
 - **Amp**: hooks require the native plugin API (current CLI); sessions and usage have no verified local storage readers. No native ACP server is verified; the official `@ampcode/sdk` execution stream is not ACP.
 - **Factory Droid (`droid`)**: persisted transcript schemas and per-request usage/cache/deduplication semantics are unverified; sessions and usage remain unavailable.
@@ -230,6 +232,8 @@ behind the disk, and `doctor`'s lock check may create lock files in the harness 
 rewrite agent targets.
 
 ### Usage records
+
+Home rules check `envVar`, then `fallbackEnvVars` in order, then `defaultPath`. Blank variables are skipped; tilde expansion and `envSubpath` apply to the selected override.
 
 `/transcript/usage` decodes token usage without building transcripts, and imports nothing outside the package, so a
 host that cannot install dependencies can bundle it alone. `scanUsage` reads every agent's usage under its home and
@@ -518,6 +522,7 @@ inside the session's directory after links are resolved. `probeAgent` opens one 
 | Cursor             | `cursor` (alias `cursor-agent`) | none: `CURSOR_CONFIG_DIR`, `$XDG_CONFIG_HOME/cursor`, `~/.cursor`         |
 | DeepSeek Harness   | `dsh`                           | `DSH_HOME` (expands `~`), `~/.dsh`                                        |
 | DimCode            | `dim`                           | `DIMCODE_HOME` (appends `v2`), `~/.dimcode/v2`                            |
+| Auggie CLI         | `auggie`                        | `AUGGIE_CODING_AGENT_DIR`, then `AUGMENT_CACHE_DIR`, then `~/.augment`    |
 | Factory Droid      | `droid`                         | `FACTORY_HOME_OVERRIDE` (replaces user home), `~/.factory`                |
 | Gemini CLI         | `gemini-cli` (alias `gemini`)   | `GEMINI_CLI_HOME` replaces the user's home, `~/.gemini`                   |
 | GitHub Copilot CLI | `copilot`                       | `COPILOT_HOME`, `~/.copilot`                                              |

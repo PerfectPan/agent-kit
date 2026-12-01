@@ -14,8 +14,11 @@ function joinSegments(base: string, segments: readonly string[]): string {
 
 /** A blank variable counts as unset, as the agents themselves treat it. */
 export function homeFromRule(agent: CodingAgentId, rule: HomeRule, context: HomeContext): AgentHome {
-  const override = rule.envVar === undefined ? undefined : context.env[rule.envVar]?.trim();
-  if (rule.envVar !== undefined && override !== undefined && override !== "") {
+  const variable = [rule.envVar, ...(rule.fallbackEnvVars ?? [])].find(
+    (name) => name !== undefined && (context.env[name]?.trim() ?? "") !== ""
+  );
+  const override = variable === undefined ? undefined : context.env[variable]?.trim();
+  if (variable !== undefined && override !== undefined) {
     const base =
       rule.expandsTilde && /^~(?:[/\\]|$)/.test(override)
         ? joinSegments(context.home, [override.slice(2)].filter(Boolean))
@@ -23,7 +26,7 @@ export function homeFromRule(agent: CodingAgentId, rule: HomeRule, context: Home
     return {
       agent,
       path: joinSegments(base, rule.envSubpath ?? []),
-      source: { kind: "env", variable: rule.envVar }
+      source: { kind: "env", variable }
     };
   }
   return { agent, path: joinSegments(context.home, rule.defaultPath), source: { kind: "default" } };

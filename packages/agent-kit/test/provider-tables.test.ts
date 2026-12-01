@@ -16,6 +16,7 @@ import type { Provider } from "../src/providers/types.js";
 
 /** Missing built-in capabilities; every other service has an implementation. */
 const unsupported: Readonly<Record<BuiltinCodingAgentId, Partial<Record<Exclude<keyof Provider, "id">, string>>>> = {
+  auggie: {},
   "claude-code": {},
   cline: {
     sessions: "Local files, SQLite and remote session stores need compatibility validation before a reader is exposed.",
@@ -120,8 +121,9 @@ it("exports builtinProviders with the same ids and services as the individual ta
   }
 });
 
-it("keeps exactly the seventeen built-in ids and accepts third-party ids in the public type", () => {
+it("keeps exactly the twenty built-in ids and accepts third-party ids in the public type", () => {
   expectTypeOf<BuiltinCodingAgentId>().toEqualTypeOf<
+    | "auggie"
     | "claude-code"
     | "cline"
     | "codex"
