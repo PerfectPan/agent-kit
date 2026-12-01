@@ -14,6 +14,9 @@ function joinSegments(base: string, segments: readonly string[]): string {
 
 /** A blank variable counts as unset, as the agents themselves treat it. */
 export function homeFromRule(agent: CodingAgentId, rule: HomeRule, context: HomeContext): AgentHome {
+  if (rule.resolve !== undefined) {
+    return { ...rule.resolve(context), agent };
+  }
   const variable = [rule.envVar, ...(rule.fallbackEnvVars ?? [])].find(
     (name) => name !== undefined && (context.env[name]?.trim() ?? "") !== ""
   );

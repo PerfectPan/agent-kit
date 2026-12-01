@@ -30,6 +30,7 @@ const unsupported: Readonly<Record<BuiltinCodingAgentId, Partial<Record<Exclude<
   dsh: {
     hooks: "No supported hook dialect."
   },
+  goose: {},
   grok: {},
   cursor: {
     sessions: "Session storage has no supported reader.",
@@ -134,6 +135,7 @@ it("keeps exactly the twenty built-in ids and accepts third-party ids in the pub
     | "dsh"
     | "dim"
     | "gemini-cli"
+    | "goose"
     | "grok"
     | "kilo"
     | "kimi"

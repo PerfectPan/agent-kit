@@ -58,3 +58,8 @@ name, `agent`, is shared with the Grok installer and is not probed. `cursor-agen
 to the Grok Build CLI, which documents `whoami` and no `status`; whether the switched CLI still answers
 `cursor-agent status --format json` is unchecked, and once the output has no status field the auth command probe reads
 no login state and reports `unknown`.
+
+Goose discovery probes `goose --version` and its agent-owned SQLite session database. It follows the data
+root through `GOOSE_PATH_ROOT`, XDG or Windows roaming data; plugin and skill installation alone is not
+installation evidence. Authentication observes selected environment-variable presence only; see the
+[Goose provider evidence](../providers/goose/README.md).

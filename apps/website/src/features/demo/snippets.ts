@@ -75,6 +75,7 @@ const TURN_START: Record<string, string> = {
   "my-agent": "turn.begin",
   "claude-code": "UserPromptSubmit",
   codex: "UserPromptSubmit",
+  goose: "UserPromptSubmit",
   grok: "UserPromptSubmit",
   "gemini-cli": "BeforeAgent",
   opencode: "session.status",

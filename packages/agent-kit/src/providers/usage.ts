@@ -1,4 +1,5 @@
 import { auggieUsageDecoder } from "@rivus/agent-kit-provider-auggie/usage";
+import { gooseUsageDecoder } from "@rivus/agent-kit-provider-goose/usage";
 import { qwenCodeUsageDecoder } from "@rivus/agent-kit-provider-qwen-code/usage";
 import { codexUsageDecoder } from "@rivus/agent-kit-provider-codex/usage";
 import { claudeCodeUsageDecoder } from "@rivus/agent-kit-provider-claude-code/usage";
@@ -18,6 +19,7 @@ import type { Provider } from "./types.js";
 
 const builtinUsageDecoders: {
   readonly auggie: typeof auggieUsageDecoder;
+  readonly goose: typeof gooseUsageDecoder;
   readonly "qwen-code": typeof qwenCodeUsageDecoder;
   readonly codex: typeof codexUsageDecoder;
   readonly "claude-code": typeof claudeCodeUsageDecoder;
@@ -34,6 +36,7 @@ const builtinUsageDecoders: {
   readonly qoder: typeof qoderUsageDecoder;
 } = {
   auggie: auggieUsageDecoder,
+  goose: gooseUsageDecoder,
   "qwen-code": qwenCodeUsageDecoder,
   "claude-code": claudeCodeUsageDecoder,
   codex: codexUsageDecoder,

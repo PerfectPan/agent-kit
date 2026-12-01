@@ -22,6 +22,23 @@ it("resolves ordered fallbacks with the same tilde and subpath rules", () => {
   expect(homeFromRule("demo", rule, { home: context.home, env: {} }).path).toBe("/u/me/default");
 });
 
+it("passes the host context to a provider resolver before static fallbacks", () => {
+  const context = { home: "/user", env: { ROOT: "/portable" }, os: "linux" };
+  expect(
+    homeFromRule(
+      "demo",
+      {
+        defaultPath: ["unused"],
+        resolve: (host) => {
+          expect(host).toBe(context);
+          return { path: `${host.env.ROOT}/data`, source: { kind: "env", variable: "ROOT" } };
+        }
+      },
+      context
+    )
+  ).toEqual({ agent: "demo", path: "/portable/data", source: { kind: "env", variable: "ROOT" } });
+});
+
 it.each([
   ["/u/me", "", "/u/me/data"],
   ["/", "", "/data"],

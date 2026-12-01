@@ -152,7 +152,8 @@
     "rolldown": "1.3.3",
     "size-limit": "catalog:",
     "typescript": "catalog:",
-    "vite-plus": "catalog:"
+    "vite-plus": "catalog:",
+    "@rivus/agent-kit-provider-goose": "workspace:*"
   },
   "peerDependencies": {
     "effect": "^4.0.0"

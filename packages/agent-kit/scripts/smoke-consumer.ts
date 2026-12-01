@@ -45,6 +45,11 @@ const SEEDS: readonly { agent: string; fixture: string; target: string }[] = [
     target: ".augment/sessions-v2"
   },
   {
+    agent: "goose",
+    fixture: "packages/providers/goose/test/fixtures/usage",
+    target: process.platform === "win32" ? "AppData/Roaming/Block/goose/data" : ".local/share/goose"
+  },
+  {
     agent: "claude-code",
     fixture: "packages/providers/claude-code/test/fixtures/sessions/conformance/subagent",
     target: ".claude/projects/smoke"

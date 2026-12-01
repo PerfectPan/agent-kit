@@ -65,6 +65,7 @@ The ordinary entries share these service objects. Hook commands keep using `buil
 | Factory Droid (`droid`)        |     ✓     |   ✓   |    ✓    |    —     |   —   |  ✓  |
 | DeepSeek Harness (`dsh`)       |     ✓     |   —   |    ◐    |    ✓     |   ✓   |  ✓  |
 | Gemini CLI (`gemini-cli`)      |     ✓     |   ✓   |    ✓    |    ✓     |   ✓   |  ✓  |
+| Goose (`goose`)                |     ✓     |   ✓   |    ✓    |    ✓     |   ✓   |  ✓  |
 | Grok Build (`grok`)            |     ✓     |   ✓   |    ✓    |    ✓     |   ✓   |  ✓  |
 | Kilo CLI (`kilo`)              |     ✓     |   ✓   |    ✓    |    —     |   —   |  ✓  |
 | Kimi Code (`kimi`)             |     ✓     |   ✓   |    ✓    |    ✓     |   ✓   |  ✓  |
@@ -83,6 +84,7 @@ Every built-in provider also ships `identity`. `✓` supported · `◐` partial 
 - **Factory Droid (`droid`)**: persisted transcript schemas and per-request usage/cache/deduplication semantics are unverified; sessions and usage remain unavailable.
 - **Cursor**: the Grok Build desktop app (Cursor's IDE, Agents Window) with its `~/.cursor` home and plugin hooks; session storage has no supported reader and usage storage no supported decoder. Its CLI (`cursor-agent`) is legacy and converges into the Grok Build CLI that `grok` models.
 - **DeepSeek Harness (`dsh`)**: no supported hook dialect; `install` supports skills only (no command-hook strategies).
+- **Goose (`goose`)**: native Open Plugins hooks, shared skills, SQLite sessions and usage ledger, and `goose acp`. The readers target the verified v1.61.1 schema; historical counters without ledger entries are not billed. See the [provider README](../providers/goose/README.md).
 - **Qwen Code (`qwen-code`)**: stable 0.29.1 ChatRecord transcripts and version-1 token ledger; private Managed session storage and 1.0 Preview are unsupported. Runtime directory overrides require explicit `homes`. Cache-write and raw usage provenance are unavailable; stored counters can include upstream defaults or estimates.
 
 ## Usage
@@ -512,32 +514,33 @@ inside the session's directory after links are resolved. `probeAgent` opens one 
 
 ## Agents
 
-| Agent              | Id                              | Home: override, default                                                   |
-| ------------------ | ------------------------------- | ------------------------------------------------------------------------- |
-| Antigravity CLI    | `agy`                           | `ANTIGRAVITY_GEMINI_DIR` (names the `.gemini` dir), `~/.gemini`           |
-| Amp                | `amp`                           | `$XDG_CONFIG_HOME/amp`, `~/.config/amp` (configuration)                   |
-| Claude Code        | `claude-code` (alias `claude`)  | `CLAUDE_CONFIG_DIR`, `~/.claude`                                          |
-| Cline CLI          | `cline`                         | `CLINE_DIR`, `~/.cline` (configuration); `CLINE_DATA_DIR` moves data only |
-| Codex              | `codex`                         | `CODEX_HOME`, `~/.codex` (archived sessions included)                     |
-| Cursor             | `cursor` (alias `cursor-agent`) | none: `CURSOR_CONFIG_DIR`, `$XDG_CONFIG_HOME/cursor`, `~/.cursor`         |
-| DeepSeek Harness   | `dsh`                           | `DSH_HOME` (expands `~`), `~/.dsh`                                        |
-| DimCode            | `dim`                           | `DIMCODE_HOME` (appends `v2`), `~/.dimcode/v2`                            |
-| Auggie CLI         | `auggie`                        | `AUGGIE_CODING_AGENT_DIR`, then `AUGMENT_CACHE_DIR`, then `~/.augment`    |
-| Factory Droid      | `droid`                         | `FACTORY_HOME_OVERRIDE` (replaces user home), `~/.factory`                |
-| Gemini CLI         | `gemini-cli` (alias `gemini`)   | `GEMINI_CLI_HOME` replaces the user's home, `~/.gemini`                   |
-| GitHub Copilot CLI | `copilot`                       | `COPILOT_HOME`, `~/.copilot`                                              |
-| Qwen Code          | `qwen-code`, `qwen`             | `QWEN_HOME` (expands `~`), `~/.qwen`                                      |
-| Grok Build         | `grok`                          | `GROK_HOME`, `~/.grok`                                                    |
-| Kilo CLI           | `kilo` (alias `kilocode`)       | `$XDG_DATA_HOME/kilo`, `~/.local/share/kilo` (data)                       |
-| Kimi Code          | `kimi`                          | `KIMI_CODE_HOME`, `~/.kimi-code`                                          |
-| opencode           | `opencode`                      | `$XDG_DATA_HOME/opencode`, `~/.local/share/opencode`                      |
-| Pi                 | `pi`                            | `PI_CODING_AGENT_DIR` (expands `~`), `~/.pi/agent`                        |
-| Qoder CLI          | `qoder`                         | `QODER_CONFIG_DIR`, `~/.qoder`                                            |
-| ZCode              | `zcode`                         | `ZCODE_STORAGE_DIR`, `~/.zcode`                                           |
+| Agent              | Id                              | Home: override, default                                                                       |
+| ------------------ | ------------------------------- | --------------------------------------------------------------------------------------------- |
+| Antigravity CLI    | `agy`                           | `ANTIGRAVITY_GEMINI_DIR` (names the `.gemini` dir), `~/.gemini`                               |
+| Amp                | `amp`                           | `$XDG_CONFIG_HOME/amp`, `~/.config/amp` (configuration)                                       |
+| Auggie CLI         | `auggie`                        | `AUGGIE_CODING_AGENT_DIR`, then `AUGMENT_CACHE_DIR`, then `~/.augment`                        |
+| Claude Code        | `claude-code` (alias `claude`)  | `CLAUDE_CONFIG_DIR`, `~/.claude`                                                              |
+| Cline CLI          | `cline`                         | `CLINE_DIR`, `~/.cline` (configuration); `CLINE_DATA_DIR` moves data only                     |
+| Codex              | `codex`                         | `CODEX_HOME`, `~/.codex` (archived sessions included)                                         |
+| Cursor             | `cursor` (alias `cursor-agent`) | none: `CURSOR_CONFIG_DIR`, `$XDG_CONFIG_HOME/cursor`, `~/.cursor`                             |
+| DeepSeek Harness   | `dsh`                           | `DSH_HOME` (expands `~`), `~/.dsh`                                                            |
+| DimCode            | `dim`                           | `DIMCODE_HOME` (appends `v2`), `~/.dimcode/v2`                                                |
+| Factory Droid      | `droid`                         | `FACTORY_HOME_OVERRIDE` (replaces user home), `~/.factory`                                    |
+| Gemini CLI         | `gemini-cli` (alias `gemini`)   | `GEMINI_CLI_HOME` replaces the user's home, `~/.gemini`                                       |
+| GitHub Copilot CLI | `copilot`                       | `COPILOT_HOME`, `~/.copilot`                                                                  |
+| Qwen Code          | `qwen-code`, `qwen`             | `QWEN_HOME` (expands `~`), `~/.qwen`                                                          |
+| Goose              | `goose`                         | `GOOSE_PATH_ROOT/data`; XDG data root on macOS/Linux; `%APPDATA%/Block/goose/data` on Windows |
+| Grok Build         | `grok`                          | `GROK_HOME`, `~/.grok`                                                                        |
+| Kilo CLI           | `kilo` (alias `kilocode`)       | `$XDG_DATA_HOME/kilo`, `~/.local/share/kilo` (data)                                           |
+| Kimi Code          | `kimi`                          | `KIMI_CODE_HOME`, `~/.kimi-code`                                                              |
+| opencode           | `opencode`                      | `$XDG_DATA_HOME/opencode`, `~/.local/share/opencode`                                          |
+| Pi                 | `pi`                            | `PI_CODING_AGENT_DIR` (expands `~`), `~/.pi/agent`                                            |
+| Qoder CLI          | `qoder`                         | `QODER_CONFIG_DIR`, `~/.qoder`                                                                |
+| ZCode              | `zcode`                         | `ZCODE_STORAGE_DIR`, `~/.zcode`                                                               |
 
 Every agent in the table except DeepSeek Harness has a hook dialect in `/harness/events`. Every agent in the table except Amp has
 an `/acp` launch profile (`agy acp`, `claude-agent-acp`, `codex-acp`, `cline --acp`, `copilot --acp`, `qwen --acp`, `cursor-agent acp` through the
-legacy Cursor CLI, `dim acp`, `droid exec --output-format acp`, `dsh --profile acp`, `gemini --experimental-acp`, `grok agent stdio`,
+legacy Cursor CLI, `dim acp`, `droid exec --output-format acp`, `dsh --profile acp`, `gemini --experimental-acp`, `goose acp`, `grok agent stdio`,
 `kilo acp`, `kimi acp`, `opencode acp`, `pi-acp`, `qodercli --acp`, `zcode-acp-server`); a profile's `warnings` name facts not yet verified
 against the upstream program, including whether the ACP forms survive Grok Build 2.0, which documents `grok acp`.
 `/transcript/usage` reads the usage of every agent in the table except Amp, Cline CLI, Cursor, Factory Droid, and Kilo CLI.

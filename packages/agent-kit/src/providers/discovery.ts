@@ -1,4 +1,5 @@
 import { auggieProbe } from "@rivus/agent-kit-provider-auggie/discovery";
+import { gooseProbe } from "@rivus/agent-kit-provider-goose/discovery";
 import { clineProbe } from "@rivus/agent-kit-provider-cline/discovery";
 import { kiloProbe } from "@rivus/agent-kit-provider-kilo/discovery";
 import { ampProbe } from "@rivus/agent-kit-provider-amp/discovery";
@@ -23,6 +24,7 @@ import type { Provider } from "./types.js";
 
 const builtinProbeRecipes: {
   readonly auggie: typeof auggieProbe;
+  readonly goose: typeof gooseProbe;
   readonly "qwen-code": typeof qwenCodeProbe;
   readonly codex: typeof codexProbe;
   readonly "claude-code": typeof claudeCodeProbe;
@@ -44,6 +46,7 @@ const builtinProbeRecipes: {
   readonly copilot: typeof copilotProbe;
 } = {
   auggie: auggieProbe,
+  goose: gooseProbe,
   "qwen-code": qwenCodeProbe,
   opencode: opencodeProbe,
   "claude-code": claudeCodeProbe,
