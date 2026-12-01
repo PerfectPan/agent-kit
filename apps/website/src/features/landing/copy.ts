@@ -159,6 +159,10 @@ export const copy = {
   supported: { en: "Supported", zh: "支持" },
   partial: { en: "Partial", zh: "部分支持" },
   unsupported: { en: "Not supported", zh: "不支持" },
+  noteAmp: {
+    en: "No local sessions, usage, or native ACP",
+    zh: "暂不支持本地会话、用量与原生 ACP"
+  },
   noteCursor: {
     en: "No session reader or usage decoder yet",
     zh: "暂不支持会话读取与用量解码"

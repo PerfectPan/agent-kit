@@ -1,5 +1,6 @@
 import { cva } from "class-variance-authority";
 
+import ampIcon from "../assets/agents/amp.svg?no-inline";
 import agyIcon from "../assets/agents/agy.svg?no-inline";
 import claudeCodeIcon from "../assets/agents/claude-code.svg?no-inline";
 import codexIcon from "../assets/agents/codex.svg?no-inline";
@@ -26,6 +27,7 @@ interface IconEntry {
 
 const ICONS: Readonly<Record<string, IconEntry>> = {
   agy: { src: agyIcon },
+  amp: { src: ampIcon },
   "claude-code": { src: claudeCodeIcon },
   codex: { src: codexIcon },
   copilot: { src: copilotIcon, monochrome: true },

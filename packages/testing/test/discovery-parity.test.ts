@@ -197,6 +197,11 @@ const DISCOVERY_EVIDENCE = "packages/discovery/README.md";
  * replaced by a caveat naming what is still unverified.
  */
 const EXPECTED_DIFFERENCES: readonly { agent: string; fact: Fact; source: string }[] = [
+  ...(["configPaths", "warnings"] as const).map((fact) => ({
+    agent: "amp",
+    fact,
+    source: "packages/providers/amp/README.md"
+  })),
   // Catalog owns display names.
   { agent: "opencode", fact: "name", source: "packages/providers/opencode/src/identity.ts" },
   // Agent-owned session and credential paths replace installer-writable homes and shared MCP configuration.
@@ -226,19 +231,20 @@ const EXPECTED_DIFFERENCES: readonly { agent: string; fact: Fact; source: string
 ];
 
 describe("parity with agent-finder", () => {
-  it("has agent-finder's 26 agents in its order, and the thirteen built-in agents in report order", () => {
+  it("has agent-finder's 26 agents in its order, and the registered built-in agents in report order", () => {
     const finderOrder = cases[0]?.report.agents.map((agent) => agent.id) ?? [];
     expect(Object.keys(finderRecipes)).toEqual(finderOrder);
     // detectAgents reports in table order, so the builtin table keeps finder's relative order, with Grok at the end.
     // Qoder moves behind it: agent-finder tracks the IDE, the kit probes the CLI.
     const builtin: Readonly<Record<string, ProbeRecipe>> = builtinProbeRecipes;
     expect(Object.keys(builtinProbeRecipes)).toEqual([
-      ...finderOrder.filter((id) => builtin[id] !== undefined && id !== "qoder"),
+      ...finderOrder.filter((id) => builtin[id] !== undefined && id !== "qoder" && id !== "amp"),
       "grok",
       "kimi",
       "qoder",
       "dim",
       "agy",
+      "amp",
       "copilot"
     ]);
     expect(cases.map((parityCase) => parityCase.name).toSorted()).toEqual([

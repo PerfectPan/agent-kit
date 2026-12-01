@@ -1,3 +1,4 @@
+import { amp } from "@rivus/agent-kit-provider-amp/identity";
 import { codex } from "@rivus/agent-kit-provider-codex/identity";
 import { dsh } from "@rivus/agent-kit-provider-dsh/identity";
 import { claudeCode } from "@rivus/agent-kit-provider-claude-code/identity";
@@ -30,6 +31,7 @@ const builtinCodingAgents: {
   readonly dim: typeof dim;
   readonly kimi: typeof kimi;
   readonly agy: typeof agy;
+  readonly amp: typeof amp;
   readonly copilot: typeof copilot;
 } = {
   "claude-code": claudeCode,
@@ -45,6 +47,7 @@ const builtinCodingAgents: {
   dim,
   kimi,
   agy,
+  amp: amp,
   copilot
 };
 

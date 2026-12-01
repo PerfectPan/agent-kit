@@ -395,6 +395,14 @@ for (const agent of seeded) {
 
 // Only the fake codex is on PATH; detection runs it for its version and, when asked to, its login status.
 const detection = createNodePlatform({ home: ${JSON.stringify(home)}, env: { PATH: ${JSON.stringify(bin)} } });
+const amp = builtinProviders.find((provider) => provider.id === "amp");
+assert.equal(amp?.identity?.displayName, "Amp");
+assert.equal(amp?.discovery?.commands[0], "amp");
+assert.deepEqual(amp?.hooks?.events["agent.start"]?.lifecycle, { phase: "start", scope: "turn" });
+assert.deepEqual(amp?.install?.hookStrategies, ["native-plugin"]);
+assert.equal(amp?.sessions, undefined);
+assert.equal(amp?.usage, undefined);
+assert.equal(amp?.acp, undefined);
 const [codex] = await detectAgents(detection, { agents: ["codex"], authProbe: "commands" });
 assert.ok(codex);
 assert.equal(codex.status, "runnable", \`codex: \${JSON.stringify(codex.problems)}\`);

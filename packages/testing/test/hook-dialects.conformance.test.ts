@@ -15,6 +15,7 @@ import { qoderSamples } from "../../providers/qoder/test/fixtures/hooks.js";
 import { kimiSamples } from "../../providers/kimi/test/fixtures/hooks.js";
 import { dimSamples } from "../../providers/dim/test/fixtures/hooks.js";
 import { agySamples } from "../../providers/agy/test/fixtures/hooks.js";
+import { ampSamples } from "../../providers/amp/test/fixtures/hooks.js";
 import { copilotSamples } from "../../providers/copilot/test/fixtures/hooks.js";
 import { cursorHostSamples } from "./fixtures/hooks/cursor-host.js";
 import { grokHostSamples } from "./fixtures/hooks/grok-host.js";
@@ -33,6 +34,7 @@ const samples: Record<keyof typeof testHooks, readonly HookDialectSample[]> = {
   qoder: qoderSamples,
   dim: dimSamples,
   agy: agySamples,
+  amp: ampSamples,
   copilot: copilotSamples
 };
 

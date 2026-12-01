@@ -91,6 +91,7 @@ Hook events, harness installation, usage records, cost, Effect and ACP each have
 | Agent | discovery | hooks | install | sessions | usage | acp |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
 | Antigravity CLI (`agy`) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Amp (`amp`) | ✓ | ✓ | ✓ | — | — | — |
 | Claude Code (`claude-code`) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Codex (`codex`) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | GitHub Copilot CLI (`copilot`) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -106,6 +107,7 @@ Hook events, harness installation, usage records, cost, Effect and ACP each have
 | ZCode (`zcode`) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 
 Every built-in provider also ships `identity`. `✓` supported · `◐` partial · `—` not supported:
+- **Amp**: hooks require the native plugin API (current CLI); sessions and usage have no verified local storage readers. No native ACP server is verified; the official `@ampcode/sdk` execution stream is not ACP.
 - **Cursor**: session storage has no supported reader; usage storage has no supported decoder.
 - **DeepSeek Harness (`dsh`)**: no supported hook dialect; `install` supports skills only (no command-hook strategies).
 
