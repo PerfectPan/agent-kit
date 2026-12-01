@@ -57,7 +57,7 @@ The ordinary entries share these service objects. Hook commands keep using `buil
 | Amp (`amp`)                    |     ✓     |   ✓   |    ✓    |    —     |   —   |  —  |
 | Auggie CLI (`auggie`)          |     ✓     |   ✓   |    ✓    |    ✓     |   ✓   |  ✓  |
 | Claude Code (`claude-code`)    |     ✓     |   ✓   |    ✓    |    ✓     |   ✓   |  ✓  |
-| Cline CLI (`cline`)            |     ✓     |   ✓   |    ✓    |    —     |   —   |  ✓  |
+| Cline CLI (`cline`)            |     ✓     |   ✓   |    ✓    |    ✓     |   ✓   |  ✓  |
 | Codex (`codex`)                |     ✓     |   ✓   |    ✓    |    ✓     |   ✓   |  ✓  |
 | GitHub Copilot CLI (`copilot`) |     ✓     |   ✓   |    ✓    |    ✓     |   ✓   |  ✓  |
 | Cursor (`cursor`)              |     ✓     |   ✓   |    ✓    |    —     |   —   |  ✓  |
@@ -77,7 +77,7 @@ The ordinary entries share these service objects. Hook commands keep using `buil
 
 Every built-in provider also ships `identity`. `✓` supported · `◐` partial · `—` not supported:
 
-- **Cline CLI**: native file hooks, shared skills and ACP are supported. Local sessions and usage are omitted pending storage compatibility and accounting validation; see the [provider README](../providers/cline/README.md).
+- **Cline CLI**: native file hooks, shared skills, ACP and version-1 local session snapshots are supported. Usage preserves input, cache and cost; upstream omits reasoning counts needed for inclusive output totals, and imported-history accounting is unsupported; see the [provider README](../providers/cline/README.md).
 - **Auggie CLI**: version-3 `sessions-v2` transcripts and persisted usage are supported. Fork accounting requires the parent file; subagent aggregates lack cache reads, model and cost. See the provider README for upstream limits.
 - **Kilo CLI**: native plugin hooks, shared skills and `kilo acp` are supported. Local session and usage readers are intentionally omitted while legacy and event-sourced storage semantics remain unverified.
 - **Amp**: hooks require the native plugin API (current CLI); sessions and usage have no verified local storage readers. No native ACP server is verified; the official `@ampcode/sdk` execution stream is not ACP.
@@ -543,7 +543,7 @@ an `/acp` launch profile (`agy acp`, `claude-agent-acp`, `codex-acp`, `cline --a
 legacy Cursor CLI, `dim acp`, `droid exec --output-format acp`, `dsh --profile acp`, `gemini --experimental-acp`, `goose acp`, `grok agent stdio`,
 `kilo acp`, `kimi acp`, `opencode acp`, `pi-acp`, `qodercli --acp`, `zcode-acp-server`); a profile's `warnings` name facts not yet verified
 against the upstream program, including whether the ACP forms survive Grok Build 2.0, which documents `grok acp`.
-`/transcript/usage` reads the usage of every agent in the table except Amp, Cline CLI, Cursor, Factory Droid, and Kilo CLI.
+`/transcript/usage` reads the usage of every agent in the table except Amp, Cursor, Factory Droid, and Kilo CLI.
 
 `cursor` is the Grok Build desktop app (Cursor's IDE, Agents Window): its hook dialect, `~/.cursor` home and plugin
 install target are the desktop app's, and its CLI (`cursor-agent`) is legacy, converging into the Grok Build CLI that

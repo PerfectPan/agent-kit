@@ -39,6 +39,7 @@ const nodeTypes = join(packageRoot, "node_modules/@types");
  * under its home. The consumer fails when `builtinProviders` has a session adapter this list lacks.
  */
 const SEEDS: readonly { agent: string; fixture: string; target: string }[] = [
+  { agent: "cline", fixture: "packages/providers/cline/test/fixtures/sessions", target: ".cline/data/sessions" },
   {
     agent: "auggie",
     fixture: "packages/providers/auggie/test/fixtures/sessions-v2",
@@ -410,7 +411,13 @@ for (const agent of seeded) {
     }
     records.push(item);
   }
-  assert.ok((decoded.totalTokens ?? 0) > 0, \`\${agent}: scanUsage found no usage\`);
+  if (agent === "cline") {
+    assert.equal(decoded.inputTokens, 300);
+    assert.equal(decoded.outputTokens, undefined);
+    assert.equal(decoded.totalTokens, undefined);
+  } else {
+    assert.ok((decoded.totalTokens ?? 0) > 0, \`\${agent}: scanUsage found no usage\`);
+  }
   assert.deepEqual(decoded, expected, \`\${agent}: scanUsage and loadTranscript disagree\`);
 
   // /cost prices the decoded session and counts its tokens once.
@@ -418,7 +425,7 @@ for (const agent of seeded) {
   assert.deepEqual(summary.total.usage, decoded, \`\${agent}: summarize and scanUsage disagree\`);
   const cost = summary.total.costUsd;
   assert.ok(cost !== undefined && cost > 0, \`\${agent}: /cost priced nothing\`);
-  console.log(\`\${agent}: \${transcript.value.events.length} events, \${decoded.totalTokens} tokens, $\${cost.toPrecision(3)}\`);
+  console.log(\`\${agent}: \${transcript.value.events.length} events, \${decoded.totalTokens ?? decoded.inputTokens} known tokens, $\${cost.toPrecision(3)}\`);
 }
 
 // Only the fake codex is on PATH; detection runs it for its version and, when asked to, its login status.
@@ -429,8 +436,8 @@ assert.deepEqual(cline?.discovery?.commands, ["cline"]);
 assert.deepEqual(cline?.hooks?.events.agent_start?.lifecycle, { phase: "start", scope: "turn" });
 assert.deepEqual(cline?.install?.hookStrategies, ["scan-directory"]);
 assert.deepEqual(cline?.acp?.args, ["--acp"]);
-assert.equal(cline?.sessions, undefined);
-assert.equal(cline?.usage, undefined);
+assert.equal(cline?.sessions?.agent, "cline");
+assert.equal(cline?.usage?.agent, "cline");
 const kilo = builtinProviders.find((provider) => provider.id === "kilo");
 assert.equal(kilo?.identity?.displayName, "Kilo CLI");
 assert.deepEqual(kilo?.discovery?.commands, ["kilo", "kilocode"]);

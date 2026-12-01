@@ -159,10 +159,6 @@ export const copy = {
   supported: { en: "Supported", zh: "支持" },
   partial: { en: "Partial", zh: "部分支持" },
   unsupported: { en: "Not supported", zh: "不支持" },
-  noteCline: {
-    en: "CLI hooks and ACP · local sessions and usage not yet supported",
-    zh: "支持 CLI Hook 与 ACP · 暂不支持本地会话与用量"
-  },
   noteAmp: {
     en: "No local sessions, usage, or native ACP",
     zh: "暂不支持本地会话、用量与原生 ACP"

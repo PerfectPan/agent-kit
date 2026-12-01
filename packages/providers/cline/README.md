@@ -1,8 +1,8 @@
 # Cline CLI provider
 
 Private implementation of the official [Cline CLI][cli-readme], bundled into `@rivus/agent-kit`.
-The provider covers identity, discovery, native file hooks, hook/skill installation and ACP. Local transcript
-and token-usage readers are omitted pending the compatibility checks described below. The VS Code
+The provider covers identity, discovery, native file hooks, hook/skill installation, ACP, local sessions
+and token usage. Storage formats are verified below against the same stable CLI source. The VS Code
 extension and JetBrains plugin are separate hosts; their storage and hook adapters are not evidence for
 CLI behavior.
 
@@ -171,28 +171,145 @@ that advertisement alone. The normal CLI's `--system`, `--provider`, `--model` a
 are not forwarded or applied by its ACP launch path; `--config` works through the early pre-pass.
 [ACP agent][acp-agent], [launch routing][main]
 
-## Sessions and usage intentionally omitted
+## Local sessions and usage
 
-The CLI does persist sessions and usage. Stable source identifies:
+The following formats were traced through the writer and reader paths at the stable commit above.
+They belong to the shared SDK used by the CLI; the VS Code extension's legacy `taskHistory`,
+`api_conversation_history.json` and `ui_messages.json` are not this storage format.
 
-- `<data>/db/sessions.db` with a `sessions` index and legacy column migrations. If SQLite cannot initialize,
-  the local backend falls back to `<session-root>/sessions.index.json`; runtime routing also supports hub
-  and remote backends. [Backend selection][backend], [SQLite store][sqlite-store], [schema][sqlite-schema]
-- `<session-root>/<session-id>/<session-id>.json`, a version-1 session manifest, and
-  `<session-id>.messages.json`, a rewritten version-1 message snapshot. There are separate compaction
-  sidecars and different child-message filenames for subagents and team tasks.
-  [Artifact paths][session-artifacts], [manifest schema][session-manifest]
-- Message `metrics` with `inputTokens`, `outputTokens`, `cacheReadTokens`, `cacheWriteTokens` and `cost`.
-  Persistence keeps per-turn metrics when available; otherwise it puts aggregate run usage on the last
-  assistant message. Message files also contain model metadata, timestamps, origin and optional
-  `system_prompt`. [Message persistence][session-data]
+### Storage and discovery
 
-These are verified implementation formats, not a verified cross-version interchange interface. This
-provider does not yet have published-CLI fixtures covering older migrations, SQLite/file fallback,
-rewritten snapshots, imported/forked history, compaction and child lanes, or deduplication of per-turn
-versus aggregate usage. Sessions and usage remain absent from its capabilities until that behavior is
-validated. Reusing a VS Code `taskHistory`/`api_conversation_history.json` reader would not establish
-compatibility with this CLI format.
+`CLINE_SESSION_DATA_DIR` directly selects the session artifact root. Otherwise the root is
+`<CLINE_DATA_DIR>/sessions`, or `<CLINE_DIR>/data/sessions`, finally `~/.cline/data/sessions`.
+The database has its own `CLINE_DB_DATA_DIR` override. All environment overrides are trimmed; empty
+values are ignored. `--config` changes the configuration root, while `--data-dir` sets the runtime
+paths together as described above. [Path resolution][paths], [CLI isolation][sandbox]
+
+| Artifact                                                       | Stable format and purpose                                                                                                                                                                                      |
+| -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `<data>/db/sessions.db`                                        | SQLite `sessions` index; metadata JSON, model/provider, workspace, lifecycle timestamps, child relationships and message-file path                                                                             |
+| `<session-root>/sessions.index.json`                           | File-backend index: `{ version: 1, sessions: { [sessionId]: SessionRow } }`, using camelCase row fields                                                                                                        |
+| `<session-root>/<root-id>/<root-id>.json`                      | Root manifest: version 1, snake_case fields including `session_id`, `started_at`, `ended_at?`, `cwd`, `workspace_root`, `messages_path?`, `compaction_path?`, plus `provider`, `model`, `prompt?`, `metadata?` |
+| `<session-root>/<root-id>/<root-id>.messages.json`             | Canonical root conversation snapshot, rewritten as a complete JSON document                                                                                                                                    |
+| `<session-root>/<root-id>/<agent-id>.messages.json`            | Subagent snapshot; session ID is `<root-id>__<agent-id>`                                                                                                                                                       |
+| `<session-root>/<root-id>/<agent-id>__<task-id>.messages.json` | Teammate task snapshot; session ID is `<root-id>__teamtask__<agent-id>__<task-id>`                                                                                                                             |
+| `<session-root>/<root-id>/<root-id>.compaction.json`           | Optional compacted working context, separate from canonical conversation history                                                                                                                               |
+
+SQLite initialization failure selects the file backend; it does not change the session artifact
+layout. Legacy SQLite migrations add missing index columns. Child rows have their own index records
+and message snapshots, but the child writer does not create root-style manifests. Consequently,
+artifact readers must inspect the root's sibling message files to discover child lanes without an
+index. Remote/hub-only sessions need not have locally readable artifacts. [Backend selection][backend],
+[SQLite schema][sqlite-schema], [file index][file-session-service], [artifact paths][session-artifacts],
+[root writer][session-persistence], [child writer][team-children]
+
+Ordinary spawned/configured subagents start with fresh conversations; they do not inherit the parent's
+transcript. Teammate continuation reuses the teammate's conversation while allocating another task
+snapshot, so the same earlier message IDs and metrics can occur in multiple teammate files. Deduplication
+must span those task files rather than treating each filename as independent usage.
+[Delegated-agent construction][delegated-agent], [teammate execution][team-runtime],
+[child persistence][team-children]
+
+Root display titles live in `metadata.title`, with an initial title derived from the first prompt
+line and limited to 120 characters. Manifests and index timestamps use ISO strings; message `ts`
+is epoch milliseconds, and snapshot `updated_at` is the write time, not each message's creation time.
+A missing or malformed manifest/message snapshot can occur during a write: these files use direct
+`writeFileSync`, whereas compaction sidecars use an atomic replacement. A reader must tolerate
+incomplete JSON and must not interpret a failed parse as an empty successful scan.
+[Metadata construction][session-data], [manifest and snapshot store][manifest-store]
+
+### Transcript schema
+
+A snapshot contains `version: 1`, `updated_at`, `sessionId`, `agent` (`lead`, `subagent` or `teammate`),
+`messages`, optional `taskType` and `system_prompt`, and an `origin` object. Origin includes `source`,
+`mode`, `sessionId`, optional `parentThreadId`, `subagent`, `version` and `trigger`. The parent thread
+and subagent fields identify child ownership; they are not message request IDs. [Snapshot writer][session-data]
+
+Stored messages have `role: "user" | "assistant"`; `content` can be a string or an array of blocks.
+Optional fields include `id`, `ts`, `metadata`, `modelInfo: { id, provider, family? }`, and `metrics`.
+The writer supplies a new ID when one is missing and preserves existing IDs. Legacy top-level
+`modelId`/`providerId` are normalized into `modelInfo`. [Message types][message-types],
+[normalization][session-data]
+
+| Block                    | Relevant persisted fields                                                                        |
+| ------------------------ | ------------------------------------------------------------------------------------------------ |
+| `text`                   | `text`                                                                                           |
+| `thinking`               | `thinking`; optional provider signature, `call_id`, `details`, `summary`                         |
+| `redacted_thinking`      | Opaque `data`; it is not readable reasoning text                                                 |
+| `tool_use`               | `id`, `name`, `input`; optional provider `call_id`                                               |
+| `tool_result`            | `tool_use_id`, `name`, `content`, optional `is_error`; content is text or text/image/file blocks |
+| `image`, `file`, `media` | Image bytes/MIME type, file content/path, or generated-media payload                             |
+
+Tool results are stored inside user messages and correlate through `tool_use_id` to `tool_use.id`;
+there is no persisted `tool` role. Assistant `metadata.modelToolActivities` can additionally retain
+provider/client tool observations. Upstream's display projector turns those into tool messages before
+the owning assistant message, without metrics; their positions relative to text were not retained.
+`metadata.displayOnly` marks presentation-only messages excluded from model replay and usage fallback.
+[Message types][message-types], [message codec][message-codec], [display projection][display-messages]
+
+The upstream messages-format document describes a narrower array-only shape and terminal-only
+metrics. The actual types and writer accept string content and preserve per-model-turn metrics;
+compatibility follows those implementations. [Upstream format document][messages-contract],
+[metadata persistence][session-data]
+
+### Usage, copies and compaction
+
+`metrics` may contain `inputTokens`, `outputTokens`, `cacheReadTokens`, `cacheWriteTokens` and `cost`.
+The runtime normally stamps the usage delta for a model turn onto its assistant message. At completion,
+`withLatestAssistantTurnMetadata` preserves those metrics. Only when no new non-display-only assistant
+has metrics does it attach the run's aggregate usage to the last assistant. There is no persisted flag
+that distinguishes this fallback from model-turn usage, so these records do not prove individual API
+request counts. Missing fields must remain missing rather than being replaced with zero by the reader.
+[Runtime metric stamping][agent-runtime], [fallback logic][session-data]
+
+Native gateway `inputTokens` includes cache reads and writes; adding cache counts again inflates the
+input total. The gateway subtracts reasoning tokens from `outputTokens`, tracks reasoning separately,
+and calculates cost using the original output count. The persistence codec then drops that separate
+reasoning count. Stored output therefore cannot establish an inclusive output-token total, and an
+absent thinking block does not prove zero reasoning tokens. Stored `cost` can be retained, but missing
+reasoning/output totals cannot be reconstructed from these snapshots. [Usage normalization][usage-normalization],
+[persistence codec][message-codec]
+
+Root metadata also carries cumulative `usage` and `aggregateUsage`; the latter includes teammate
+usage. Adding either to message metrics would count the same work again. Compaction sidecars contain
+`source_message_count`, optional source hash/boundary, compacted `messages` and optional `system_prompt`.
+The runtime preserves canonical history separately. Compacted messages may carry cumulative
+`metadata.usageBefore`; these are not additional usage records. [Turn persistence][local-runtime-host],
+[compaction state][session-compaction], [basic compaction][basic-compaction]
+
+CLI fork copies canonical messages, including IDs, timestamps and metrics, then records
+`metadata.fork.forkedFromSessionId` and `forkedAt`. Imported Claude Code, Codex and OpenCode histories
+also retain foreign usage. Their manifests record `metadata.importedFrom` and
+`metadata.sessionHistoryOrigin.mode: "import"`; snapshots expose the import origin. Those flags persist
+when the user resumes the imported session. Importers do not preserve a durable original-message ID or
+an imported-prefix count, and imported token semantics can differ from native Cline semantics.
+Timestamp cutoffs and ID spelling alone are not general provenance guarantees. Readers must avoid
+billing copied history as new Cline work and state any conservative exclusion of ambiguous records.
+[Fork operation][cli-fork], [fork metadata][cli-fork-metadata], [import persistence][session-import],
+[Claude import metrics][claude-import], [history origin][history-origin]
+
+### Reader behavior and limits
+
+The provider discovers root manifests and canonical main/child message snapshots directly, without
+requiring a usable SQLite or file index. Compaction context and cumulative manifest totals do not add
+usage records. Rewritten snapshots are read whole and deduplicated by message identity rather than a JSONL byte offset.
+The cursor keeps billed IDs and accounting fingerprints; ordinary rewrites and late metrics do not replay
+settled records. Changed settled metrics report `SourceChanged` and clear the cursor; incomplete JSON
+reports `ReadFailed` without advancing it. Messages lacking an ID or timestamp are not billed.
+Transcript source pointers cover the whole snapshot, with the message array position as their logical line.
+Usage granularity is conservatively `turn`, since the persisted fallback has no distinguishing marker.
+The public records expose known input, cache and cost values; inclusive `outputTokens`, `reasoningTokens`
+and `totalTokens` remain `undefined` because the upstream codec loses the reasoning count.
+
+Fork history is compared with the canonical parent's message IDs so copied usage is not billed again.
+A missing/unreadable required parent is a read failure. Imported ancestry has no reliable per-message
+native/foreign discriminator: usage reports `UnknownFormatGeneration` and preserves the previous cursor
+instead of guessing from timestamps or ID prefixes. Imported transcript text remains readable. These
+restrictions also apply when a fork descends from an imported session.
+
+Authenticated model execution, provider billing reconciliation and formats from other CLI versions
+remain unverified. The tests use sanitized synthetic fixtures shaped from the inspected stable source;
+they are not captures of authenticated CLI runs.
 
 ## Validation boundaries
 
@@ -244,3 +361,23 @@ its [license copy](../../../apps/website/public/licenses/cline.txt).
 [session-data]: https://github.com/cline/cline/blob/2a0f0485807a95c181bf8077da5689101f8b3cb1/sdk/packages/core/src/services/session-data.ts
 [icon]: https://github.com/cline/cline/blob/2a0f0485807a95c181bf8077da5689101f8b3cb1/assets/branding/logos/cline-icon-dark.svg
 [license]: https://github.com/cline/cline/blob/2a0f0485807a95c181bf8077da5689101f8b3cb1/LICENSE
+[file-session-service]: https://github.com/cline/cline/blob/2a0f0485807a95c181bf8077da5689101f8b3cb1/sdk/packages/core/src/session/services/file-session-service.ts
+[session-persistence]: https://github.com/cline/cline/blob/2a0f0485807a95c181bf8077da5689101f8b3cb1/sdk/packages/core/src/session/services/persistence-service.ts
+[manifest-store]: https://github.com/cline/cline/blob/2a0f0485807a95c181bf8077da5689101f8b3cb1/sdk/packages/core/src/session/stores/session-manifest-store.ts
+[message-types]: https://github.com/cline/cline/blob/2a0f0485807a95c181bf8077da5689101f8b3cb1/sdk/packages/shared/src/llms/messages.ts
+[message-codec]: https://github.com/cline/cline/blob/2a0f0485807a95c181bf8077da5689101f8b3cb1/sdk/packages/core/src/runtime/config/agent-message-codec.ts
+[display-messages]: https://github.com/cline/cline/blob/2a0f0485807a95c181bf8077da5689101f8b3cb1/sdk/packages/core/src/session/display-messages.ts
+[messages-contract]: https://github.com/cline/cline/blob/2a0f0485807a95c181bf8077da5689101f8b3cb1/sdk/packages/core/docs/messages-contract-v1.md
+[agent-runtime]: https://github.com/cline/cline/blob/2a0f0485807a95c181bf8077da5689101f8b3cb1/sdk/packages/agents/src/agent-runtime.ts
+[usage-normalization]: https://github.com/cline/cline/blob/2a0f0485807a95c181bf8077da5689101f8b3cb1/sdk/packages/llms/src/providers/ai-sdk.ts
+[local-runtime-host]: https://github.com/cline/cline/blob/2a0f0485807a95c181bf8077da5689101f8b3cb1/sdk/packages/core/src/runtime/host/local-runtime-host.ts
+[session-compaction]: https://github.com/cline/cline/blob/2a0f0485807a95c181bf8077da5689101f8b3cb1/sdk/packages/core/src/session/models/session-compaction.ts
+[basic-compaction]: https://github.com/cline/cline/blob/2a0f0485807a95c181bf8077da5689101f8b3cb1/sdk/packages/core/src/extensions/context/basic-compaction.ts
+[cli-fork]: https://github.com/cline/cline/blob/2a0f0485807a95c181bf8077da5689101f8b3cb1/apps/cli/src/runtime/interactive/session-runtime.ts
+[cli-fork-metadata]: https://github.com/cline/cline/blob/2a0f0485807a95c181bf8077da5689101f8b3cb1/apps/cli/src/runtime/interactive/fork/metadata.ts
+[session-import]: https://github.com/cline/cline/blob/2a0f0485807a95c181bf8077da5689101f8b3cb1/sdk/packages/core/src/services/session-import/service.ts
+[claude-import]: https://github.com/cline/cline/blob/2a0f0485807a95c181bf8077da5689101f8b3cb1/sdk/packages/core/src/services/session-import/claude-code.ts
+[history-origin]: https://github.com/cline/cline/blob/2a0f0485807a95c181bf8077da5689101f8b3cb1/sdk/packages/core/src/session/history-origin.ts
+[team-children]: https://github.com/cline/cline/blob/2a0f0485807a95c181bf8077da5689101f8b3cb1/sdk/packages/core/src/session/team/team-child-session-manager.ts
+[delegated-agent]: https://github.com/cline/cline/blob/2a0f0485807a95c181bf8077da5689101f8b3cb1/sdk/packages/core/src/extensions/tools/team/delegated-agent.ts
+[team-runtime]: https://github.com/cline/cline/blob/2a0f0485807a95c181bf8077da5689101f8b3cb1/sdk/packages/core/src/extensions/tools/team/multi-agent.ts
