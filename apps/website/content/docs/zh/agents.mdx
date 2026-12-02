@@ -15,16 +15,18 @@ import { AgentSupportTable } from "../../../src/features/docs/agent-support-tabl
 
 README 的支持矩阵中，单元格不为 `✓` 的具体原因如下：
 
+- Amp 的会话、用量与 ACP：线程托管在云端，暂无经核实的本地会话/用量读取器；官方 `@ampcode/sdk` 执行流并非原生 ACP。
 - Cursor 的会话：尚无受支持的会话存储读取器。
 - Cursor 的用量：尚无受支持的用量存储解码器。
 - DeepSeek Harness 的 Hook：尚无受支持的 Hook 规则。
 - DeepSeek Harness 的安装：仅支持 skills（在 `$DSH_AGENTS_HOME/skills` 或默认 `~/.agents/skills` 下按目录扫描），暂不支持命令式 Hook 策略。
+- Factory Droid 的会话与用量：持久化对话格式与按请求计费语义尚未核实，暂未提供读取器。
 
 ## 主目录与名称
 
 除 DeepSeek Harness 外，上表中的所有 Agent 在 `/harness/events` 中均内置了 Hook 规则。
 
-`/transcript/usage` 可读取除 Cursor 外所有 Agent 的用量；其中 opencode、ZCode 和 DimCode 基于 SQLite 存储，需要传入 `platform.sqlite`。
+`/transcript/usage` 可读取除 Amp、Cursor 与 Factory Droid 外所有 Agent 的用量；其中 opencode、ZCode、DimCode、Goose 与 Kilo CLI 基于 SQLite 存储，需要传入 `platform.sqlite`。
 
 `builtinProviders` 为表中的每个 Agent 提供 `identity`，且除 Cursor 外均定义了默认主目录规则。Cursor 没有统一的 catalog 主目录规则（依次检查 `CURSOR_CONFIG_DIR`、`$XDG_CONFIG_HOME/cursor`、`~/.cursor`，且当前检测暂不支持 `CURSOR_CONFIG_DIR` 与 `XDG_CONFIG_HOME`），详见 [Agent 检测](/docs/connection/discovery)。
 

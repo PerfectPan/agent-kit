@@ -7,7 +7,7 @@ description: scanUsage 读取 Token 记录，不构造 transcript。
 
 `@rivus/agent-kit/transcript/usage` 直接解码各家 Agent 的 Token 用量，无需构造完整 transcript。该入口零外部依赖，适合在受限宿主中单独打包，兼容 Node 与浏览器环境（需传入 `Platform`）。
 
-`scanUsage` 覆盖 [支持的 Agent](/docs/agents) 表中除 Cursor（Grok Build 桌面应用，暂无用量解码器）外的所有 Agent，并在 `scan.state` 中返回增量状态；下次扫描传入该状态，即只产出上次之后新写入的记录。
+`scanUsage` 覆盖 [支持的 Agent](/docs/agents) 表中除 Amp、Cursor（Grok Build 桌面应用）与 Factory Droid（暂无经核实的本地用量解码器）外的所有 Agent，并在 `scan.state` 中返回增量状态；下次扫描传入该状态，即只产出上次之后新写入的记录。
 
 ```ts title="scanUsage"
 import { createNodePlatform } from "@rivus/agent-kit/node";

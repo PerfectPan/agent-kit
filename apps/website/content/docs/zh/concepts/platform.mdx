@@ -23,5 +23,5 @@ const platform = createNodePlatform();
 
 `platform.sqlite` 为可选能力：
 
-- **Token 用量**：opencode、ZCode、DimCode 等基于 SQLite 存储的 Agent 需要 `platform.sqlite`；未提供时，`scanUsage` 会产出 `SqliteUnavailable`（见 [Token 用量](/docs/connection/token-usage)）。
+- **Token 用量**：opencode、ZCode、DimCode、Goose 与 Kilo CLI 等基于 SQLite 存储的 Agent 需要 `platform.sqlite`；未提供时，`scanUsage` 会产出 `SqliteUnavailable`（见 [Token 用量](/docs/connection/token-usage)）。
 - **进程锁**：`acquireProcessLock` 优先结合 `platform.sqlite` 与 `platform.process.self` 实现独占锁，在缺少 SQLite 时自动回退到文件锁（见 [进程锁](/docs/coordination/process-locks)）。

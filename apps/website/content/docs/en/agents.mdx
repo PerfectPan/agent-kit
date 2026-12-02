@@ -15,16 +15,18 @@ The capability columns are the built-in provider objects: a service field that i
 
 The README's support matrix notes these exceptions where a cell is not `✓`:
 
+- Amp sessions, usage, and ACP: threads are cloud-hosted with no verified local session/usage storage readers, and the official `@ampcode/sdk` execution stream is not ACP.
 - Cursor sessions: session storage has no supported reader.
 - Cursor usage: usage storage has no supported decoder.
 - DeepSeek Harness hooks: no supported hook dialect.
 - DeepSeek Harness install: skills only (`scan-directory` in `$DSH_AGENTS_HOME/skills`, defaulting to `~/.agents/skills`); no command hook strategies.
+- Factory Droid sessions and usage: persisted transcript schemas and per-request token accounting remain unverified.
 
 ## Homes and names
 
 Every Agent in the table except DeepSeek Harness has a hook dialect in `/harness/events`.
 
-`/transcript/usage` reads the usage of every Agent in the table except Cursor; opencode, ZCode and DimCode need `platform.sqlite`.
+`/transcript/usage` reads the usage of every Agent in the table except Amp, Cursor, and Factory Droid; opencode, ZCode, DimCode, Goose, and Kilo CLI need `platform.sqlite`.
 
 `builtinProviders` has an identity for each of them, and a home rule for each one except Cursor. Cursor's home cell is `none`: `CURSOR_CONFIG_DIR`, `$XDG_CONFIG_HOME/cursor`, `~/.cursor`. Discovery says `CURSOR_CONFIG_DIR` and `XDG_CONFIG_HOME` remain unsupported. See [Agent detection](/docs/connection/discovery).
 
