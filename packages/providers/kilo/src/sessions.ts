@@ -18,7 +18,15 @@ import {
 } from "@rivus/agent-kit-sessions/spi";
 import * as z from "zod/mini";
 import { KILO_DATABASE, KILO_DISPLAY_NAME, KILO_HOME, KILO_ID } from "./facts.js";
-import { inheritedStep, kiloJson, kiloMessage, kiloStoredStep, kiloStepRow, kiloStepUsage } from "./records.js";
+import {
+  inheritedStep,
+  kiloJson,
+  kiloMessage,
+  kiloStoredStep,
+  kiloStepDurationMs,
+  kiloStepRow,
+  kiloStepUsage
+} from "./records.js";
 import { KILO_STEP_ROWS, unsupportedKiloSession } from "./records/storage.js";
 
 const CAPABILITIES: readonly Capability[] = ["requests", "usage", "durations", "reasoning", "compaction", "subagents"];
@@ -107,9 +115,7 @@ function replaceRequests(database: SqliteDatabase, transcript: Transcript, signa
       consumed.add(stored.row);
       const usage = kiloStepUsage(row);
       const start = row.step.time?.start;
-      const end = row.step.time?.end;
-      const duration =
-        row.step.time?.elapsed ?? (start !== undefined && end !== undefined && end >= start ? end - start : undefined);
+      const duration = kiloStepDurationMs(row.step);
       return baseEvent(
         { ...source, value: kiloJson(stored.data) },
         "request",

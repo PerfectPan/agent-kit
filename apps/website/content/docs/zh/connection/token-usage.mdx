@@ -38,6 +38,10 @@ state = scan.state;
 
 如果日志本身包含 Agent 计算的费用，记录会附带 `costUsd` 与 `costSource: "agent"`；Codex 优先档位还会附带 `pricingMultiplier`。
 
+Agent 记录了模型自身耗时的请求记录会附带 `durationMs`（Beta）：opencode、ZCode、Kilo CLI 与 Copilot CLI 按请求记录，dsh 从步骤的 `step/start`（否则从首个流式分块）读到最后一个分块；不记录耗时的 Agent（Claude Code、Codex、Gemini CLI 等）保持缺省，不会用事件时间戳估算。
+
+`tokensPerSecond(outputTokens, durationMs)` 是单个请求的每秒输出 Token 数，即 `outputTokens * 1000 / durationMs`；任一计数缺失或非有限值、Token 为负或时长不大于 0 时为 `undefined`。`pairedTokensPerSecond(records)` 是多条记录或 `requestUsage` 条目的速率：同时具备两项计数的记录的输出 Token 之和除以它们的时长之和，绝不是各组速率的平均，并跳过 `turn` 与 `session` 记录；没有记录配对时为 `undefined`。
+
 跨文件重复出现的同一次请求会自动去重，包括开头复制了父记录的 Claude Code 子 Agent 日志，以及从旧格式迁移到 `.jsonl` 的 Gemini CLI 对话。
 
 Claude Code 会将单次响应拆写成多条日志记录。对于仍在活跃中的会话，最近几次请求会暂存在增量状态中，待文件静默 30 分钟后再正式产出，避免提前吐出不完整计数。

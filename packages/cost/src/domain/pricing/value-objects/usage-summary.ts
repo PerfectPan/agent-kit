@@ -12,6 +12,14 @@ export interface UsageTotals {
   readonly usage: Usage;
   /** The sum of the costs that are known; absent when no record had a known cost. */
   readonly costUsd?: number;
+  /**
+   * Output tokens per second over the records that pair a known `outputTokens` with a known, positive `durationMs`:
+   * their output tokens over their milliseconds, so each request weighs by its own duration and never by a group's
+   * rate. A record that is not one whole request (a turn or session aggregate, or one split by model) adds to
+   * neither sum. Absent when no record paired.
+   * @beta
+   */
+  readonly tokensPerSecond?: number;
 }
 
 /** The totals of the records of one agent, one model, or one model of one agent. */

@@ -473,3 +473,147 @@ describe("dsh usage", () => {
     expect(await id("-u-me-other-")).toBe("s-1/session.v4.jsonl");
   });
 });
+
+/** An `assistant/message` whose stream records timed chunks, for the step it names (`undefined`: it names none). */
+const streamed = (
+  seq: number,
+  time: number,
+  turn: number | undefined,
+  step: number | undefined,
+  times: readonly number[]
+): string =>
+  JSON.stringify({
+    type: "assistant/message",
+    seq,
+    time,
+    data: {
+      ...(turn === undefined ? {} : { turn }),
+      ...(step === undefined ? {} : { step }),
+      message: { role: "assistant", content: [{ type: "text", text: "hi" }], id: `m${seq}` },
+      usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+      stream: times.map((at) => ({ type: "chunk", time: at, chunk: { type: "text" } }))
+    }
+  });
+
+describe("dsh request duration", () => {
+  it("gives each record the duration the session reader gives its request, and none without a sound stream range", async () => {
+    const timed = await readFile(
+      fileURLToPath(new URL("fixtures/sessions/conformance/timed/session.v4.jsonl", import.meta.url)),
+      "utf8"
+    );
+    const path = "/u/me/.dsh/sessions/-u-me-work-/timed/session.v4.jsonl";
+    const platform = createMemoryPlatform({ files: { [path]: timed } });
+    const records = await recordsOf(platform, path, { final: true });
+    expect(records.map((record) => [record.requestId, record.durationMs])).toEqual([
+      ["3", 1450],
+      ["6", 350],
+      ["8", undefined]
+    ]);
+    const loaded = await dshSessionAdapter.load(platform, { agent: "dsh", path });
+    expect(loaded.ok).toBe(true);
+    if (!loaded.ok) {
+      return;
+    }
+    const requests = loaded.value.events.filter((event) => event.kind === "request");
+    expect(requests.map((event) => event.payload.durationMs)).toEqual([1450, 350, undefined]);
+    expect(records.map((record) => record.source.line)).toEqual(requests.map((event) => event.source.line));
+  });
+
+  it("reads a step start, a batched range and a skew like the session reader", async () => {
+    const log = [
+      header("dsh-durations"),
+      event("step/start", 1, T + 1000, { turn: 1, step: 1 }),
+      event("step/end", 2, T + 1100, { turn: 1, step: 1 }),
+      // The step ended: the message falls back to its stream range.
+      streamed(3, T + 2100, 1, 1, [T + 2000, T + 2500]),
+      event("step/start", 4, T + 3000, { turn: 2, step: 1 }),
+      // The step's start is remembered across an unrelated event.
+      event("request/header", 5, T + 3100, { header: { config: { model: "m" } } }),
+      streamed(6, T + 5000, 2, 1, [T + 4000, T + 4500]),
+      // A stream that ends before its step started is no duration.
+      event("step/start", 7, T + 7000, { turn: 3, step: 1 }),
+      streamed(8, T + 6500, 3, 1, [T + 6000, T + 6500]),
+      // No stream records: no duration, though the step started.
+      event("step/start", 9, T + 8000, { turn: 4, step: 1 }),
+      event("assistant/message", 10, T + 9000, {
+        turn: 4,
+        step: 1,
+        message: { role: "assistant", content: [], id: "m10" },
+        usage: { outputTokens: 1 }
+      }),
+      // A `step/start` naming no step serves the next message that names none.
+      event("step/start", 11, T + 10000, {}),
+      streamed(12, T + 12000, undefined, undefined, [T + 11000, T + 11500])
+    ].join("\n");
+    const path = "/u/me/.dsh/sessions/-u-me-work-/durations/session.v4.jsonl";
+    const platform = createMemoryPlatform({ files: { [path]: log } });
+    const records = await recordsOf(platform, path, { final: true });
+    expect(records.map((record) => [record.requestId, record.durationMs])).toEqual([
+      ["3", 500],
+      ["6", 1500],
+      ["8", undefined],
+      ["10", undefined],
+      ["12", 1500]
+    ]);
+    const loaded = await dshSessionAdapter.load(platform, { agent: "dsh", path });
+    expect(loaded.ok).toBe(true);
+    if (!loaded.ok) {
+      return;
+    }
+    expect(
+      loaded.value.events.filter((event) => event.kind === "request").map((event) => event.payload.durationMs)
+    ).toEqual([500, 1500, undefined, undefined, 1500]);
+  });
+
+  it("reads a seeded session's own message by its stream range when its step began in the inherited prefix", async () => {
+    const log = [
+      header("dsh-seeded-tps", { isSeeded: true, createdAt: T + 5000 }),
+      // The parent's step, copied with the seed, before the fork's `createdAt`.
+      event("step/start", 1, T + 1000, { turn: 1, step: 1 }),
+      streamed(2, T + 2000, 1, 1, [T + 1500, T + 2000]),
+      event("session/end-seed", 3, T + 3000, { inherited: true }),
+      // The fork's own first message names the parent's step without a `step/start` of its own: its stream range.
+      streamed(4, T + 6000, 1, 1, [T + 5500, T + 6000])
+    ].join("\n");
+    const path = "/u/me/.dsh/sessions/-u-me-work-/seeded-tps/session.v4.jsonl";
+    const platform = createMemoryPlatform({ files: { [path]: log } });
+    const records = await recordsOf(platform, path, { final: true });
+    expect(records.map((record) => [record.requestId, record.durationMs])).toEqual([["4", 500]]);
+    const loaded = await dshSessionAdapter.load(platform, { agent: "dsh", path });
+    expect(loaded.ok).toBe(true);
+    if (!loaded.ok) {
+      return;
+    }
+    // The reader retains the inherited request, whose step start it consumed; the fork's own message follows,
+    // and the decoder, which skips the inherited prefix, never remembers that start: both read the stream range.
+    expect(
+      loaded.value.events.filter((event) => event.kind === "request").map((event) => event.payload.durationMs)
+    ).toEqual([1000, 500]);
+  });
+
+  it("carries the step starts across a cursor, and reads a cursor saved before it had any", async () => {
+    const path = "/u/me/.dsh/sessions/-u-me-work-/resume-14/session.v4.jsonl.zstd";
+    const firstFrames = zstdFile([header("dsh-resume-14")], [event("step/start", 1, T + 1000, { turn: 1, step: 1 })]);
+    const { memory, platform } = decompressing({ [path]: firstFrames });
+    const first = await readAll(platform, path, { final: true });
+    expect(first.items).toEqual([]);
+    expect(first.cursor).toBeDefined();
+    if (first.cursor === undefined) {
+      return;
+    }
+    expect(first.cursor.state).toMatchObject({ stepStarts: { keyed: { "1:1": T + 1000 }, unkeyed: undefined } });
+    // The cursor round-trips through JSON, as a host stores it.
+    const stored = JSON.parse(JSON.stringify(first.cursor)) as UsageCursor;
+    const message = frame([streamed(2, T + 3000, 1, 1, [T + 2000, T + 3000])]);
+    await memory.fs.writeAtomic(path, new Uint8Array(Buffer.concat([Buffer.from(firstFrames), message])));
+    const resumed = await recordsOf(platform, path, { from: stored, final: true });
+    expect(resumed.map((record) => [record.requestId, record.durationMs])).toEqual([["2", 2000]]);
+    expect((await recordsOf(platform, path, { final: true })).map((record) => record.durationMs)).toEqual([2000]);
+    // A cursor saved by a decoder that kept no step starts resumes from its defaults: the message falls back to its
+    // stream range, as it does in a whole-file read.
+    const olderState: Record<string, unknown> = { ...(stored.state as Record<string, unknown>) };
+    delete olderState.stepStarts;
+    const older = await recordsOf(platform, path, { from: { ...stored, state: olderState }, final: true });
+    expect(older.map((record) => record.durationMs)).toEqual([1000]);
+  });
+});

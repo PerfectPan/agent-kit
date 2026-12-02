@@ -141,3 +141,91 @@ describe("summarize", () => {
     expect(summarize([turn], pricing, { groupBy: ["agent"] }).groups).toMatchObject([{ agent: "grok", entries: 1 }]);
   });
 });
+
+describe("summarize tokensPerSecond", () => {
+  const paired = (
+    outputTokens: number,
+    durationMs: number | undefined,
+    fields: Partial<UsageRecord> = {}
+  ): UsageRecord => record({ inputTokens: 1, outputTokens }, { durationMs, ...fields });
+
+  it("divides each group's paired output tokens by its paired milliseconds, and the total's likewise", () => {
+    const records = [paired(100, 1000), paired(300, 3000), paired(50, 100, { agent: "codex", model: "gpt-5" })];
+    const summary = summarize(records, pricing);
+    expect(summary.groups.map((group) => [group.model, group.tokensPerSecond])).toEqual([
+      ["claude-opus-4-8", 100],
+      ["gpt-5", 500]
+    ]);
+    // 450 tokens over 4.1 s, not the mean of the groups' rates.
+    expect(summary.total.tokensPerSecond).toBeCloseTo((450 * 1000) / 4100, 9);
+    expect(summary.total.tokensPerSecond).not.toBe(300);
+    expect(
+      summarize(records, pricing, { groupBy: ["agent"] }).groups.map((group) => [group.agent, group.tokensPerSecond])
+    ).toEqual([
+      ["claude-code", 100],
+      ["codex", 500]
+    ]);
+    const total = summarize(records, pricing, { groupBy: [] });
+    expect(total.groups).toEqual([]);
+    expect(total.total.tokensPerSecond).toBeCloseTo((450 * 1000) / 4100, 9);
+  });
+
+  it("counts a record only when both counts are usable, and leaves the rate out where nothing paired", () => {
+    const unpaired = [
+      paired(10, undefined),
+      record({ inputTokens: 1 }, { durationMs: 500 }),
+      paired(10, 0),
+      paired(10, -5),
+      paired(10, Number.NaN),
+      paired(10, Number.POSITIVE_INFINITY),
+      paired(-1, 500)
+    ];
+    // The first record alone pairs; the others add their tokens to `usage` but nothing to either sum of the rate.
+    const summary = summarize([paired(10, 500), ...unpaired], pricing, { groupBy: ["agent"] });
+    expect(summary.total).toMatchObject({ entries: 8, usage: { outputTokens: 10 + 10 * 5 - 1 } });
+    expect(summary.groups.map((group) => group.tokensPerSecond)).toEqual([20]);
+    expect(summary.total.tokensPerSecond).toBe(20);
+    for (const outputTokens of [Number.POSITIVE_INFINITY, Number.NaN]) {
+      expect(summarize([paired(outputTokens, 500)], pricing).total).not.toHaveProperty("tokensPerSecond");
+    }
+    expect(summarize(unpaired, pricing).total).not.toHaveProperty("tokensPerSecond");
+    expect(summarize([], pricing).total).not.toHaveProperty("tokensPerSecond");
+  });
+
+  it("never spreads a split record's duration over its models, and never rates a turn or a session aggregate", () => {
+    const split = paired(400, 1000, {
+      usageByModel: {
+        "claude-opus-4-8": { usage: { inputTokens: 1, outputTokens: 300 } },
+        "gpt-5": { usage: { inputTokens: 1, outputTokens: 100 } }
+      }
+    });
+    const splitSummary = summarize([split], pricing);
+    expect(splitSummary.groups.map((group) => group.model)).toEqual(["claude-opus-4-8", "gpt-5"]);
+    for (const group of splitSummary.groups) {
+      expect(group).not.toHaveProperty("tokensPerSecond");
+    }
+    expect(splitSummary.total).not.toHaveProperty("tokensPerSecond");
+    const aggregates = [
+      paired(400, 40_000, { granularity: "turn" }),
+      paired(400, 50_000, { granularity: "session", agent: "codex", model: "gpt-5" })
+    ];
+    expect(summarize(aggregates, pricing).total).not.toHaveProperty("tokensPerSecond");
+    expect(summarize(aggregates, pricing).groups.map((group) => group.tokensPerSecond)).toEqual([undefined, undefined]);
+    // A request split into one model is one part: its part's output tokens pair with the record's duration.
+    const oneModel = paired(400, 1000, { usageByModel: { "gpt-5": { usage: { inputTokens: 1, outputTokens: 100 } } } });
+    expect(summarize([oneModel], pricing).groups.map((group) => [group.model, group.tokensPerSecond])).toEqual([
+      ["gpt-5", 100]
+    ]);
+    expect(summarize([oneModel], pricing).total.tokensPerSecond).toBe(100);
+  });
+
+  it("pairs only the records in the window", () => {
+    const records = [
+      paired(100, 1000, { timestamp: NOW - 2 * 24 * 60 * 60 * 1000 }),
+      paired(300, 3000, { timestamp: NOW - 1000 })
+    ];
+    const summary = summarize(records, pricing, { window: { since: NOW - 24 * 60 * 60 * 1000, until: NOW } });
+    expect(summary.total.tokensPerSecond).toBe(100);
+    expect(summary.total.usage.outputTokens).toBe(300);
+  });
+});

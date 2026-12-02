@@ -39,7 +39,7 @@ The entry table describes the source API. Verify the exports of the npm version 
 | `@rivus/agent-kit/node/effect`      | `NodePlatformLive`: a Layer that provides `PlatformService` with `createNodePlatform()`                                         | Node, with `effect`                      |
 | `@rivus/agent-kit/sessions`         | `listSessions`, `sessionAdapterHome`, `isSessionHead`, `SessionAdapter`                                                         | anywhere, with a platform                |
 | `@rivus/agent-kit/transcript`       | `loadTranscript`, `summarizeSession`, `Transcript`, `TranscriptEvent`                                                           | anywhere, with a platform                |
-| `@rivus/agent-kit/transcript/usage` | `scanUsage`, `isUsageRecord`, `noCacheInputTokens`, `UsageRecord`                                                               | anywhere, with a platform; no imports    |
+| `@rivus/agent-kit/transcript/usage` | `scanUsage`, `isUsageRecord`, `noCacheInputTokens`, `tokensPerSecond`, `pairedTokensPerSecond`, `UsageRecord`                   | anywhere, with a platform; no imports    |
 | `@rivus/agent-kit/testing`          | `createMemoryPlatform`, `sessionAdapterConformance`, `hookDialectConformance`, `probeRecipeConformance`                         | Node                                     |
 | `@rivus/agent-kit/testing/effect`   | `aggregateRepositoryConformance`: the conformance cases every aggregate repository passes                                       | anywhere, with `effect`                  |
 
@@ -125,7 +125,15 @@ turn without a prompt; the first `limit` records in transcript order, each cappe
 whole numbers in range throw an `AgentKitError` with `code: "invalid-prompts"`. With `requestUsage: true` it also
 returns `requestUsage`, each request's billed fields (`SessionRequestUsage`) in transcript order, equal to those of
 the loaded transcript's `request` events, so a host prices a session it only summarized request by request, as it
-prices the loaded transcript. An event's `kind` types its
+prices the loaded transcript. The summary's `tokensPerSecond` (Beta) is the output tokens per second of the requests that
+pair `outputTokens` with a request-level `durationMs > 0`: their paired output tokens over their paired milliseconds,
+so a slow request weighs by its own duration, never a mean of rates. It is absent when the agent logs no request
+durations (Claude Code, Codex, Gemini CLI, …), when no request pairs, or when a turn's or session's wall clock is the
+only duration the log has. `requestUsage` carries each request's `durationMs` beside its billed fields. Qwen Code's
+session log records each response's duration, so its summaries rate its requests, while its usage records, read from
+the billing table, carry none and `/cost` summaries give them no rate.
+
+An event's `kind` types its
 `payload`: after `event.kind === "tool_call"`, `event.payload` is a `TranscriptEventPayloads["tool_call"]`, and a field an agent adds
 beyond its kind's payload type reads as `unknown`. Events reference each other through `agentId`, `parentId`,
 `requestId`, `payload.callId` and `shadowedBy`. Usage follows OTel GenAI and the AI
@@ -263,7 +271,14 @@ state = scan.state;
 A `UsageRecord` is one model request (`granularity: "request"`), or a turn when the agent logs only turn totals (Grok,
 with `modelCalls` and `usageByModel`); it carries the agent's own cost when the log has one (`costUsd`,
 `costSource: "agent"`) and a `pricingMultiplier` for Codex's priority tier, which the transcript's Codex `request`
-events carry too. A loaded Grok transcript still shows one
+events carry too. A request record whose agent logs the model's own time carries `durationMs` (Beta): opencode, ZCode,
+Kilo CLI and Copilot CLI record it per request, dsh reads it from the step's `step/start`, else the first stream chunk,
+to the last chunk, and an agent that logs none (Claude Code, Codex, Gemini CLI, …) leaves it absent rather than
+estimating it from event timestamps. `tokensPerSecond(outputTokens, durationMs)` is a request's rate,
+`outputTokens * 1000 / durationMs`, `undefined` when either count is missing or not finite, the tokens are negative or
+the duration is 0 or less; `pairedTokensPerSecond(records)` is the rate over several records or `requestUsage`
+entries — the records that pair both counts, summed as output tokens over summed milliseconds — and skips `turn` and
+`session` records. A loaded Grok transcript still shows one
 `request` per model call when the session's `events.jsonl` and `chat_history.jsonl` name the calls. Those requests
 carry no usage of their own: the last call of the turn carries the turn's totals (`granularity: "turn"`), and the scan
 reports the same turn record. A request that several files hold (a Claude
@@ -349,7 +364,11 @@ A partial override takes the prices it lacks from the id's price without overrid
 `{ "gpt-4o": { input: 1 } }` prices `gpt-4o-2024-05-13` at its own output price ($15), not `gpt-4o`'s ($10), and an
 id without a price of its own stays unpriced. A model without a price has no cost (`undefined`, not 0), and a
 summary's `costUsd` is absent when nothing in it was priced. A Grok turn split by model is priced and grouped per
-model.
+model. Each group and the total also carry `tokensPerSecond` (Beta), the paired output tokens per second of the
+records that are one whole request (`granularity: "request"`, priced as one part) with both `outputTokens` and a
+positive `durationMs`; a split record's duration belongs to no part and adds to no group, a turn's or session's
+duration counts nowhere, and the total divides its paired sums rather than averaging the groups' rates. It is absent
+when nothing paired.
 
 `priceRecord(record, pricing): PricedRecord` prices one record by the same rules, for a host that adds records to
 buckets of its own, such as hours. It reads only the record's `PriceableRecord` fields, so a request built from a

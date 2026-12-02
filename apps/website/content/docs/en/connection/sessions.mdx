@@ -47,7 +47,9 @@ if (summary.ok) {
 ```
 
 - **`prompts: { limit, maxChars }`**: extracts up to `limit` user prompts from the main lane (trimmed, host injections excluded, each truncated to `maxChars`). Non-integer or out-of-range bounds throw `AgentKitError` (`code: "invalid-prompts"`).
-- **`requestUsage: true`**: returns per-request billing fields (`SessionRequestUsage`: `model`, `usage`, `granularity`, `modelCalls`, `usageByModel`, `pricingMultiplier`) so summary-only hosts can price long-context requests accurately via `/cost`.
+- **`requestUsage: true`**: returns per-request billing fields (`SessionRequestUsage`: `model`, `usage`, `granularity`, `modelCalls`, `usageByModel`, `pricingMultiplier`, `durationMs`) so summary-only hosts can price long-context requests accurately via `/cost`.
+
+The summary's `tokensPerSecond` (Beta) is the output tokens per second of the requests that pair `outputTokens` with a request-level `durationMs > 0`: their paired output tokens over their paired milliseconds, never a mean of rates. It is absent when the Agent logs no request durations, when no request pairs, or when only a turn's or session's wall clock is recorded. Qwen Code's session log records each response's duration, so its summaries rate its requests, while its usage records, read from the billing table, carry none, so `/cost` summaries give them no rate.
 
 ## Event model
 

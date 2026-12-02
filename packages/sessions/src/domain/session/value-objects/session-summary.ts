@@ -9,6 +9,14 @@ export interface SessionSummary {
   requests?: number;
   inputTokens?: number;
   outputTokens?: number;
+  /**
+   * Output tokens per second of the requests whose output count and own model duration the source records: the
+   * summed output tokens times 1000 over the summed durations of those requests, reasoning included. A recorded
+   * turn duration never counts, and a request lacking either figure adds to neither sum. Absent when the source
+   * lacks the `usage` or the `durations` capability or when no request paired.
+   * @beta
+   */
+  tokensPerSecond?: number;
   durationMs?: number;
   compactions?: number;
   subagents?: number;
@@ -21,7 +29,7 @@ export interface SessionSummary {
  * Version of the summary numbers. It changes when a number changes meaning or value for the same files, so that a
  * cache of summaries knows to recompute them.
  */
-export const SESSION_SUMMARY_VERSION = 4;
+export const SESSION_SUMMARY_VERSION = 5;
 
 /** One main-lane user prompt of a Session: the kit's prompt rule, its text capped at the caller's `maxChars`. */
 export interface SessionPrompt {
@@ -37,12 +45,13 @@ export interface SessionPromptsOptions {
 }
 
 /**
- * What a price table bills for one request: the fields of its `RequestPayload` that `priceRecord` reads, with the
- * payload's meanings. A field the request does not record is absent.
+ * What a price table bills for one request, and how long the model took: the fields of its `RequestPayload` that
+ * `priceRecord` reads, plus `durationMs`, which `tokensPerSecond` pairs with the output tokens, with the payload's
+ * meanings. A field the request does not record is absent.
  */
 export type SessionRequestUsage = Pick<
   RequestPayload,
-  "model" | "usage" | "granularity" | "modelCalls" | "usageByModel" | "pricingMultiplier"
+  "model" | "usage" | "granularity" | "modelCalls" | "usageByModel" | "pricingMultiplier" | "durationMs"
 >;
 
 /**

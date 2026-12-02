@@ -8,7 +8,7 @@ import { decodeIsFinal } from "../../../domain/usage/services/quiet.js";
 import { type ReadFailed } from "../../../domain/session/errors/session-read-error.js";
 import { type UsageRecord } from "../../../domain/usage/value-objects/usage-record.js";
 import { type Usage } from "../../../domain/usage/value-objects/usage.js";
-import { type SqliteSessionMessage } from "../session-adapters/sqlite.js";
+import { type SqliteSessionMessage, requestDuration } from "../session-adapters/sqlite.js";
 import { type SourcePointer } from "../../../domain/transcript/value-objects/source-pointer.js";
 import { guardIo } from "../files/io-failure.js";
 import { drain, usageStreamOf } from "./files.js";
@@ -392,7 +392,8 @@ export function sqliteSessionMessageOf(
  * The usage of one stored message of the opencode family: `undefined` for a message that is not an assistant's or has
  * no token counts, and `running` for an assistant message without a completion time while the store is not settled.
  * A settled one counts at its creation time. `usageOf` turns the parsed `tokens` into the kit's counts; with
- * `messageIds` the message's own `id` and `sessionID` win over the row's columns.
+ * `messageIds` the message's own `id` and `sessionID` win over the row's columns. The record's `durationMs` is the
+ * request's own time, `completed − created` when the message records a sound span (`requestDuration`).
  */
 export function sqliteStoredMessageUsage(
   agent: CodingAgentId,
@@ -418,6 +419,7 @@ export function sqliteStoredMessageUsage(
   }
   const id = (options.messageIds ? message.id : undefined) ?? row.id;
   const sessionId = (options.messageIds ? message.sessionID : undefined) ?? row.sessionId ?? "unknown";
+  const durationMs = requestDuration({ created: message.time?.created, completed: message.time?.completed });
   const record: UsageRecord = {
     agent,
     sessionId,
@@ -425,6 +427,7 @@ export function sqliteStoredMessageUsage(
     ...(id ? { requestId: id } : {}),
     timestamp,
     usage,
+    ...(durationMs === undefined ? {} : { durationMs }),
     source: row.source
   };
   return applyUsageRecordMeta(record, {

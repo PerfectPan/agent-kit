@@ -33,7 +33,20 @@ import {
 
 import { DSH_ID, DSH_SESSION_VERSION } from "./facts.js";
 import { DSH_SESSION_FILES, dshIsCompressed, dshRoots, dshSessionIdOf, latestGenerationKeeper } from "./layout.js";
-import { dshAssistantOf, dshCompactionOf, dshEventOf, dshHeaderOf, dshRequestHeaderOf, dshUsageOf } from "./records.js";
+import {
+  dshAssistantOf,
+  dshCompactionOf,
+  dshEventOf,
+  dshForgetStepStart,
+  dshHeaderOf,
+  dshRememberStepStart,
+  dshRequestDurationMs,
+  dshRequestHeaderOf,
+  dshStepBoundaryOf,
+  type DshStepStarts,
+  dshTakeStepStart,
+  dshUsageOf
+} from "./records.js";
 import { decodeDshFrame, isDshFramePrefix, scanDshFrames, startsDshFrame } from "./records/zstd.js";
 
 interface DshUsageState {
@@ -51,6 +64,8 @@ interface DshUsageState {
   decodedBytes: number;
   /** The header's `createdAt`; a seeded fork's inherited events all precede it. */
   createdAt: number | undefined;
+  /** The `step/start` times not yet matched by their `assistant/message`, the beginning of a request's duration. */
+  stepStarts: DshStepStarts;
 }
 
 /** The state a cursor carries back, reading only the fields it understands. */
@@ -61,7 +76,8 @@ const DshSavedState = z.looseObject({
   headerSeen: lenient(z.boolean()),
   lastTime: lenient(z.number()),
   decodedBytes: lenient(z.number()),
-  createdAt: lenient(z.number())
+  createdAt: lenient(z.number()),
+  stepStarts: lenient(z.looseObject({ keyed: z.record(z.string(), z.number()), unkeyed: lenient(z.number()) }))
 });
 
 /** A saved state is the decoder's own output, passed back through a cursor; a missing field starts at its default. */
@@ -74,7 +90,8 @@ function restoreDshState(saved: unknown): DshUsageState {
     createdAt: state?.createdAt,
     inheriting: state?.inheriting ?? false,
     headerSeen: state?.headerSeen ?? false,
-    decodedBytes: state?.decodedBytes ?? 0
+    decodedBytes: state?.decodedBytes ?? 0,
+    stepStarts: { keyed: state?.stepStarts?.keyed ?? {}, unkeyed: state?.stepStarts?.unkeyed }
   };
 }
 
@@ -95,6 +112,9 @@ function readFailed(path: string, message: string): ReadFailed {
  * takes `Date.now()`, so the fork's own events never precede its `createdAt`. Only the first header sets the
  * session id and the seeded state. The event's `seq`, unique in its session, is the request id. The model is the
  * message source's, or the most recent `request/header` when the source names none; `responseId` is the message id.
+ * A message's `durationMs` is its request's model time, read as the session reader reads it (`dshRequestDurationMs`):
+ * from the step's `step/start`, else the first stream chunk, to the last chunk. The step starts not yet matched by
+ * their message travel in the cursor's state, so a decode that resumes keeps them.
  */
 function createDshUsageLines(file: UsageFile, state: DshUsageState): UsageLineDecoder {
   return {
@@ -131,10 +151,23 @@ function createDshUsageLines(file: UsageFile, state: DshUsageState): UsageLineDe
         }
         state.inheriting = false;
       }
+      // A step that started in the skipped prefix has no start here: its time is the parent's, and paired with the
+      // fork's own message it would span the fork's idle time, not the request's.
+      if (event.type === "step/start") {
+        if (event.time !== undefined && Number.isFinite(event.time)) {
+          dshRememberStepStart(state.stepStarts, dshStepBoundaryOf(event.data), event.time);
+        }
+        return ok([]);
+      }
+      if (event.type === "step/end") {
+        dshForgetStepStart(state.stepStarts, dshStepBoundaryOf(event.data));
+        return ok([]);
+      }
       let usage: Usage | undefined;
       let model: string | undefined;
       let provider: string | undefined;
       let responseId: string | undefined;
+      let durationMs: number | undefined;
       if (event.type === "assistant/message") {
         const assistant = dshAssistantOf(event.data);
         usage = dshUsageOf(assistant?.usage);
@@ -142,6 +175,10 @@ function createDshUsageLines(file: UsageFile, state: DshUsageState): UsageLineDe
         model = message?.source?.model ?? state.model;
         provider = message?.source?.provider;
         responseId = message?.id;
+        durationMs = dshRequestDurationMs(
+          dshTakeStepStart(state.stepStarts, assistant?.turn, assistant?.step),
+          assistant
+        );
       } else if (event.type === "compaction/summary") {
         const compaction = dshCompactionOf(event.data);
         usage = dshUsageOf(compaction?.usage);
@@ -167,6 +204,9 @@ function createDshUsageLines(file: UsageFile, state: DshUsageState): UsageLineDe
       }
       if (responseId !== undefined) {
         out.responseId = responseId;
+      }
+      if (durationMs !== undefined) {
+        out.durationMs = durationMs;
       }
       if (model !== undefined) {
         out.model = model;

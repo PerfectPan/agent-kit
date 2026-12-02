@@ -100,6 +100,17 @@ export function inheritedStep(row: KiloStepRow): boolean {
   );
 }
 
+/**
+ * How long a step's model request took: its active-generation `elapsed` milliseconds when it records them, else
+ * `end − start` of a sound span. Each time comes through `Count`, so it is finite and not negative or absent; a
+ * recorded 0 is kept as the duration it reports, and a rate never divides by it.
+ */
+export function kiloStepDurationMs(step: KiloStep): number | undefined {
+  const start = step.time?.start;
+  const end = step.time?.end;
+  return step.time?.elapsed ?? (start !== undefined && end !== undefined && end >= start ? end - start : undefined);
+}
+
 export function kiloStepUsage(row: KiloStepRow): UsageRecord | undefined {
   const usage = kiloTokens(row.step);
   if (row.message.role !== "assistant" || inheritedStep(row) || usage === undefined) {
@@ -114,6 +125,7 @@ export function kiloStepUsage(row: KiloStepRow): UsageRecord | undefined {
     model: row.step.model?.modelID || row.message.modelID || undefined,
     provider: row.step.model?.providerID || row.message.providerID || undefined,
     usage,
+    durationMs: kiloStepDurationMs(row.step),
     costUsd: row.step.cost,
     costSource: row.step.cost === undefined ? undefined : ("agent" as const),
     source: row.source

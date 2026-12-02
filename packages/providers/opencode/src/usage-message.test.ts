@@ -35,6 +35,7 @@ describe("opencode message usage", () => {
         costUsd: 0.5,
         costSource: "agent",
         timestamp: 2000,
+        durationMs: 1000,
         usage: {
           inputTokens: 14,
           outputTokens: 7,
@@ -45,6 +46,25 @@ describe("opencode message usage", () => {
         }
       })
     );
+  });
+
+  it("records the request's duration as completed − created, and leaves it absent without a sound span", () => {
+    const record = (time: unknown): ReturnType<typeof opencodeMessageUsage> =>
+      opencodeMessageUsage({ role: "assistant", tokens: { input: 1, output: 1 }, time }, row({ settledAt: 5000 }));
+    expect(record({ created: 1000, completed: 2500 })).toMatchObject({ durationMs: 1500 });
+    expect(record({ created: 1000, completed: 1000 })).toMatchObject({ durationMs: 0 });
+    // No completion, a completion before the creation, or a time that is not a finite number: no duration.
+    for (const time of [
+      { created: 1000 },
+      { completed: 2000 },
+      {},
+      { created: 2000, completed: 1000 },
+      { created: "1000", completed: 2000 },
+      { created: 1000, completed: Number.NaN },
+      { created: Number.POSITIVE_INFINITY, completed: Number.POSITIVE_INFINITY }
+    ]) {
+      expect(record(time)).not.toHaveProperty("durationMs");
+    }
   });
 
   it("leaves a message out when it is not an object, is no assistant, or has no token counts", () => {

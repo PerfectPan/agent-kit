@@ -52,6 +52,7 @@ describe("Kilo step usage", () => {
     expect(first.records.map((r) => r.requestId)).toEqual(["p04", "p06", "p10"]);
     expect(first.records.map((r) => r.usage.totalTokens)).toEqual([21, 10, 5]);
     expect(first.records.map((r) => r.costUsd)).toEqual([0.01, 0.002, 0]);
+    expect(first.records.map((r) => r.durationMs)).toEqual([1000, 1000, 1000]);
     expect(first.records.every((r) => r.model === "test-model" && r.source.sqlite?.table === "part")).toBe(true);
     expect((await decode(f, { from: first.cursor })).records).toEqual([]);
     expect((await decode(f, { since: T0 + 3001 })).records.map((r) => r.requestId)).toEqual(["p10"]);

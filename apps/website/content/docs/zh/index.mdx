@@ -17,26 +17,26 @@ description: 一次连接一个 Agent，协调多个 Agent，以及所有公开�
 
 `@rivus/agent-kit` 提供 18 个入口，`@rivus/agent-kit-collab` 提供 3 个入口，共 21 个公开子路径：
 
-| 入口                                                                | 主要导出                                                                                                    | 运行环境                              |
-| ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------- |
-| [`@rivus/agent-kit/acp`](/docs/connection/acp)                      | `connectAgent`、`probeAgent`、`agentEnv`、`SessionBindingStore` 及其 Layer                                  | 需 `effect` 与支持子进程的 `Platform` |
-| [`@rivus/agent-kit/providers`](/docs/concepts/providers)            | `Provider`、`builtinProviders`                                                                              | 通用（Node / 浏览器）                 |
-| [`@rivus/agent-kit/catalog`](/docs/concepts/results-and-errors)     | `isBuiltinCodingAgentId`、`Result`、`ok`、`err`、`AgentKitError`、`isAgentKitError`                         | 通用（Node / 浏览器）                 |
-| [`@rivus/agent-kit/cost`](/docs/connection/cost)                    | `createPricing`、`summarize`、`priceRecord`、`Pricing`                                                      | 通用，零外部依赖                      |
-| [`@rivus/agent-kit/cost/prices`](/docs/connection/cost#价格快照)    | `litellmPrices`、`litellmPricesVersion`：LiteLLM 价格快照                                                   | 通用，零外部依赖                      |
-| [`@rivus/agent-kit/discovery`](/docs/connection/discovery)          | `detectAgents`、`versionFromOutput`、`ProbeRecipe`                                                          | 通用，需传入 `Platform`               |
-| [`@rivus/agent-kit/harness`](/docs/connection/harness)              | Effect：`planInstall`、`applyInstall`、`verify`、`uninstall`、`inventory`、`doctor`、`HarnessLive` 及其端口 | 通用，需 `effect` 与 `Platform`       |
-| [`@rivus/agent-kit/harness/events`](/docs/connection/hook-events)   | `readHookEvent`、`builtinHookDialects`、`LifecycleEvent`                                                    | 通用，零外部依赖                      |
-| [`@rivus/agent-kit/platform`](/docs/concepts/platform)              | `Platform`（仅类型）                                                                                        | 通用（Node / 浏览器）                 |
-| [`@rivus/agent-kit/redact`](/docs/connection/redaction)             | `redact`、`redactText`：对主目录路径与密钥类字符串做脱敏                                                    | 通用，零外部依赖                      |
-| [`@rivus/agent-kit/node`](/docs/concepts/platform)                  | `createNodePlatform`                                                                                        | 仅 Node                               |
-| [`@rivus/agent-kit/platform/effect`](/docs/connection/effect)       | `PlatformService`：将 `Platform` 封装为 Effect 服务                                                         | 通用，需 `effect`                     |
-| [`@rivus/agent-kit/node/effect`](/docs/connection/effect)           | `NodePlatformLive`：基于 `createNodePlatform()` 提供 `PlatformService` 的 Layer                             | 仅 Node，需 `effect`                  |
-| [`@rivus/agent-kit/sessions`](/docs/connection/sessions)            | `listSessions`、`sessionAdapterHome`、`isSessionHead`、`SessionAdapter`                                     | 通用，需传入 `Platform`               |
-| [`@rivus/agent-kit/transcript`](/docs/connection/sessions)          | `loadTranscript`、`summarizeSession`、`Transcript`、`TranscriptEvent`                                       | 通用，需传入 `Platform`               |
-| [`@rivus/agent-kit/transcript/usage`](/docs/connection/token-usage) | `scanUsage`、`isUsageRecord`、`noCacheInputTokens`、`UsageRecord`                                           | 通用，需传入 `Platform`，零外部依赖   |
-| [`@rivus/agent-kit/testing`](/docs/testing)                         | `createMemoryPlatform`、`sessionAdapterConformance`、`hookDialectConformance`、`probeRecipeConformance`     | 仅 Node                               |
-| [`@rivus/agent-kit/testing/effect`](/docs/testing)                  | `aggregateRepositoryConformance`：聚合仓储一致性测试套件                                                    | 通用，需 `effect`                     |
+| 入口                                                                | 主要导出                                                                                                      | 运行环境                              |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| [`@rivus/agent-kit/acp`](/docs/connection/acp)                      | `connectAgent`、`probeAgent`、`agentEnv`、`SessionBindingStore` 及其 Layer                                    | 需 `effect` 与支持子进程的 `Platform` |
+| [`@rivus/agent-kit/providers`](/docs/concepts/providers)            | `Provider`、`builtinProviders`                                                                                | 通用（Node / 浏览器）                 |
+| [`@rivus/agent-kit/catalog`](/docs/concepts/results-and-errors)     | `isBuiltinCodingAgentId`、`Result`、`ok`、`err`、`AgentKitError`、`isAgentKitError`                           | 通用（Node / 浏览器）                 |
+| [`@rivus/agent-kit/cost`](/docs/connection/cost)                    | `createPricing`、`summarize`、`priceRecord`、`Pricing`                                                        | 通用，零外部依赖                      |
+| [`@rivus/agent-kit/cost/prices`](/docs/connection/cost#价格快照)    | `litellmPrices`、`litellmPricesVersion`：LiteLLM 价格快照                                                     | 通用，零外部依赖                      |
+| [`@rivus/agent-kit/discovery`](/docs/connection/discovery)          | `detectAgents`、`versionFromOutput`、`ProbeRecipe`                                                            | 通用，需传入 `Platform`               |
+| [`@rivus/agent-kit/harness`](/docs/connection/harness)              | Effect：`planInstall`、`applyInstall`、`verify`、`uninstall`、`inventory`、`doctor`、`HarnessLive` 及其端口   | 通用，需 `effect` 与 `Platform`       |
+| [`@rivus/agent-kit/harness/events`](/docs/connection/hook-events)   | `readHookEvent`、`builtinHookDialects`、`LifecycleEvent`                                                      | 通用，零外部依赖                      |
+| [`@rivus/agent-kit/platform`](/docs/concepts/platform)              | `Platform`（仅类型）                                                                                          | 通用（Node / 浏览器）                 |
+| [`@rivus/agent-kit/redact`](/docs/connection/redaction)             | `redact`、`redactText`：对主目录路径与密钥类字符串做脱敏                                                      | 通用，零外部依赖                      |
+| [`@rivus/agent-kit/node`](/docs/concepts/platform)                  | `createNodePlatform`                                                                                          | 仅 Node                               |
+| [`@rivus/agent-kit/platform/effect`](/docs/connection/effect)       | `PlatformService`：将 `Platform` 封装为 Effect 服务                                                           | 通用，需 `effect`                     |
+| [`@rivus/agent-kit/node/effect`](/docs/connection/effect)           | `NodePlatformLive`：基于 `createNodePlatform()` 提供 `PlatformService` 的 Layer                               | 仅 Node，需 `effect`                  |
+| [`@rivus/agent-kit/sessions`](/docs/connection/sessions)            | `listSessions`、`sessionAdapterHome`、`isSessionHead`、`SessionAdapter`                                       | 通用，需传入 `Platform`               |
+| [`@rivus/agent-kit/transcript`](/docs/connection/sessions)          | `loadTranscript`、`summarizeSession`、`Transcript`、`TranscriptEvent`                                         | 通用，需传入 `Platform`               |
+| [`@rivus/agent-kit/transcript/usage`](/docs/connection/token-usage) | `scanUsage`、`isUsageRecord`、`noCacheInputTokens`、`tokensPerSecond`、`pairedTokensPerSecond`、`UsageRecord` | 通用，需传入 `Platform`，零外部依赖   |
+| [`@rivus/agent-kit/testing`](/docs/testing)                         | `createMemoryPlatform`、`sessionAdapterConformance`、`hookDialectConformance`、`probeRecipeConformance`       | 仅 Node                               |
+| [`@rivus/agent-kit/testing/effect`](/docs/testing)                  | `aggregateRepositoryConformance`：聚合仓储一致性测试套件                                                      | 通用，需 `effect`                     |
 
 | 入口                                                                       | 主要导出                                                                                                         | 风格    |
 | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ------- |

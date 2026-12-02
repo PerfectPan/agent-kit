@@ -111,6 +111,8 @@ export interface CopilotSubagentStart {
 
 const text = lenient(z.optional(z.string()));
 const count = lenient(z.optional(z.number()));
+/** A duration in milliseconds: a count that is never negative, since a request cannot end before it starts. */
+const durationCount = lenient(z.optional(z.number().check(z.minimum(0))));
 const flag = lenient(z.optional(z.boolean()));
 
 const CopilotEnvelope = z.looseObject({
@@ -218,7 +220,7 @@ const CopilotUsageData = z.looseObject({
   cacheReadTokens: count,
   cacheWriteTokens: count,
   reasoningTokens: count,
-  duration: count,
+  duration: durationCount,
   finishReason: text,
   requestCount: count,
   provider: lenient(z.optional(z.looseObject({ id: text }))),
@@ -319,7 +321,7 @@ export function copilotToolEndOf(record: CopilotRecord): CopilotToolEnd | undefi
       };
 }
 
-const CompactionMetrics = z.looseObject({ durationMs: count });
+const CompactionMetrics = z.looseObject({ durationMs: durationCount });
 
 const CompactionCompleteData = z.looseObject({
   trigger: text,

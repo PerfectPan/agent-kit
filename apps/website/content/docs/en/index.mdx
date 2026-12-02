@@ -34,7 +34,7 @@ The source API has 18 entries in `@rivus/agent-kit` and three in `@rivus/agent-k
 | [`@rivus/agent-kit/node/effect`](/docs/connection/effect)              | `NodePlatformLive`: a Layer that provides `PlatformService` with `createNodePlatform()`                          | Node, with `effect`                      |
 | [`@rivus/agent-kit/sessions`](/docs/connection/sessions)               | `listSessions`, `sessionAdapterHome`, `isSessionHead`, `SessionAdapter`                                          | anywhere, with a platform                |
 | [`@rivus/agent-kit/transcript`](/docs/connection/sessions)             | `loadTranscript`, `summarizeSession`, `Transcript`, `TranscriptEvent`                                            | anywhere, with a platform                |
-| [`@rivus/agent-kit/transcript/usage`](/docs/connection/token-usage)    | `scanUsage`, `isUsageRecord`, `noCacheInputTokens`, `UsageRecord`                                                | anywhere, with a platform; no imports    |
+| [`@rivus/agent-kit/transcript/usage`](/docs/connection/token-usage)    | `scanUsage`, `isUsageRecord`, `noCacheInputTokens`, `tokensPerSecond`, `pairedTokensPerSecond`, `UsageRecord`    | anywhere, with a platform; no imports    |
 | [`@rivus/agent-kit/testing`](/docs/testing)                            | `createMemoryPlatform`, `sessionAdapterConformance`, `hookDialectConformance`, `probeRecipeConformance`          | Node                                     |
 | [`@rivus/agent-kit/testing/effect`](/docs/testing)                     | `aggregateRepositoryConformance`: the conformance cases every aggregate repository passes                        | anywhere, with `effect`                  |
 

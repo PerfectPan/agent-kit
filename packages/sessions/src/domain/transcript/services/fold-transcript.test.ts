@@ -64,6 +64,51 @@ describe("foldTranscript", () => {
     expect(foldTranscript(transcript({ capabilities: ["durations"], events: [request] })).durationMs).toBe(7);
   });
 
+  it("pairs output tokens with request durations only, never with a turn duration", () => {
+    const request = (id: string, outputTokens: number | undefined, durationMs: number | undefined): TranscriptEvent =>
+      event({ id, kind: "request", payload: { usage: { outputTokens }, durationMs } });
+    const turn = event({ id: "t", kind: "system", payload: { type: "turn_duration", durationMs: 40_000 } });
+    const fold = (events: TranscriptEvent[]): number | undefined =>
+      foldTranscript(transcript({ capabilities: ["usage", "durations"], events })).tokensPerSecond;
+    // 400 tokens over 4000 ms of model time: the turn's 40 s of wall clock, tool time included, never counts.
+    expect(fold([request("r1", 100, 1000), request("r2", 300, 3000), turn])).toBe(100);
+    // A request without a duration adds its tokens to neither sum; one without output tokens adds its duration to neither.
+    expect(
+      fold([
+        request("r1", 100, 1000),
+        request("r2", 900, undefined),
+        request("r3", undefined, 9000),
+        request("r4", 50, 100)
+      ])
+    ).toBeCloseTo(150 / 1.1, 10);
+    // A zero, negative or non-finite duration, or a negative output count, pairs nothing.
+    expect(
+      fold([request("r1", 900, 0), request("r2", 900, -1), request("r3", 900, Number.NaN), request("r4", -5, 1000)])
+    ).toBeUndefined();
+    // Only a turn duration: nothing paired.
+    expect(fold([request("r", 100, undefined), turn])).toBeUndefined();
+  });
+
+  it("never pairs the duration of a turn or a session aggregate", () => {
+    const aggregate = event({
+      id: "a",
+      kind: "request",
+      payload: { granularity: "turn", usage: { outputTokens: 900 }, durationMs: 1000 }
+    });
+    const request = event({ id: "r", kind: "request", payload: { usage: { outputTokens: 100 }, durationMs: 1000 } });
+    const fold = (events: TranscriptEvent[]): number | undefined =>
+      foldTranscript(transcript({ capabilities: ["usage", "durations"], events })).tokensPerSecond;
+    expect(fold([aggregate, request])).toBe(100);
+    expect(fold([aggregate])).toBeUndefined();
+  });
+
+  it("leaves tokensPerSecond absent without the usage or the durations capability", () => {
+    const events = [event({ id: "r", kind: "request", payload: { usage: { outputTokens: 100 }, durationMs: 1000 } })];
+    expect(foldTranscript(transcript({ capabilities: ["usage"], events })).tokensPerSecond).toBeUndefined();
+    expect(foldTranscript(transcript({ capabilities: ["durations"], events })).tokensPerSecond).toBeUndefined();
+    expect(foldTranscript(transcript({ capabilities: ["usage", "durations"], events })).tokensPerSecond).toBe(100);
+  });
+
   it("sums listed usage, keeps a missing count absent and downsamples the context shape", () => {
     const events = Array.from({ length: 121 }, (_, index) =>
       event({ id: `r${index}`, kind: "request", payload: { usage: { inputTokens: index } } })

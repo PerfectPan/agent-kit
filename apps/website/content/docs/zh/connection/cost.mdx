@@ -47,6 +47,8 @@ const { total, groups } = summarize(records, pricing, { window: week, groupBy: [
 
 未命中价格表的模型不计算费用，结果为 `undefined` 而非 `0`；如果一组记录中没有任何一项命中价格，汇总的 `costUsd` 也保持 `undefined`。对于按模型拆分的 Grok 回合，系统会按模型分别计价并分组。
 
+每个分组与总计还附带 `tokensPerSecond`（Beta）：完整请求记录（`granularity: "request"` 且只计价为一个 part）同时具备 `outputTokens` 与正数 `durationMs` 时的配对每秒输出 Token 数。按模型拆分的记录的时长不属于任何 part，不计入任何分组；总计按配对之和计算，而不是对各分组速率取平均。没有记录配对时该字段缺省。
+
 用量记录来自 [Token 用量](/docs/connection/token-usage)。若日志自带金额，记录包含 `costUsd` 与 `costSource: "agent"`；Codex 优先档位还会附带 `pricingMultiplier`。
 
 Codex 对话记录中的 `request` 事件同样携带 `pricingMultiplier`，可通过 `summarizeSession` 的 `requestUsage` 字段获取（见 [会话与记录](/docs/connection/sessions)）。

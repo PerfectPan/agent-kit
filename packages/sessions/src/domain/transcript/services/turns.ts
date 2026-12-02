@@ -66,14 +66,14 @@ export function promptStarts(transcript: Pick<Transcript, "agents" | "events">, 
   return out;
 }
 
-/** What a price table bills for a `request` event: its recorded fields of `SessionRequestUsage`. */
+/** What a price table bills for a `request` event, and how long the model took: its recorded fields of `SessionRequestUsage`. */
 export function requestUsage(event: Pick<TranscriptEventOf<"request">, "payload">): SessionRequestUsage {
-  const { model, usage, granularity, modelCalls, usageByModel, pricingMultiplier } = event.payload;
-  return definedFields({ model, usage, granularity, modelCalls, usageByModel, pricingMultiplier });
+  const { model, usage, granularity, modelCalls, usageByModel, pricingMultiplier, durationMs } = event.payload;
+  return definedFields({ model, usage, granularity, modelCalls, usageByModel, pricingMultiplier, durationMs });
 }
 
 /**
- * The billed fields of every `request` event of a transcript, in event order: what a summary pass returns as
+ * The recorded fields of every `request` event of a transcript, in event order: what a summary pass returns as
  * `requestUsage`, so a host can price a session it only summarized the way it prices the loaded transcript.
  */
 export function sessionRequestUsage(transcript: Pick<Transcript, "events">): SessionRequestUsage[] {

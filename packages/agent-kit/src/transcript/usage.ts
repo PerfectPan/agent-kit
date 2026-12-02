@@ -3,8 +3,13 @@ import { usageTable } from "../providers/usage.js";
 import { identityTable } from "../providers/identity.js";
 import type { ProviderOptions } from "../providers/types.js";
 
-export { isUsageRecord, noCacheInputTokens } from "@rivus/agent-kit-sessions/public";
-export type { UsageDecoder, UsagePlatform, UsageRecord } from "@rivus/agent-kit-sessions/public";
+export {
+  isUsageRecord,
+  noCacheInputTokens,
+  pairedTokensPerSecond,
+  tokensPerSecond
+} from "@rivus/agent-kit-sessions/public";
+export type { TokensPerSecondSample, UsageDecoder, UsagePlatform, UsageRecord } from "@rivus/agent-kit-sessions/public";
 
 type ScanUsageOptions = ProviderOptions<Parameters<typeof contextScanUsage>[1]>;
 

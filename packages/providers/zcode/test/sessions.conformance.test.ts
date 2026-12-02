@@ -550,6 +550,8 @@ describe("zcode adapter", () => {
         inputTokens: 26,
         outputTokens: 11,
         durationMs: 1400,
+        // 11 output tokens over the 1200 paired ms: the compaction assistant's 200 ms have no output tokens to pair.
+        tokensPerSecond: (11 * 1000) / 1200,
         compactions: 1,
         subagents: 2,
         failedTools: 0,

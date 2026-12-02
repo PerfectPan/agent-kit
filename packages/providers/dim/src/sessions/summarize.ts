@@ -98,9 +98,9 @@ function summarizeDimLane(
       }
       seen.add("requests");
       seen.add("usage");
-      // The billed fields of the request event `translateDimLane` gives the row.
-      addRequest(totals, definedFields({ granularity: "turn" as const, model: row.modelId, usage }));
+      // The billed fields of the request event `translateDimLane` gives the row, with the run's duration.
       const durationMs = dimTakeRunDuration(row.runId, runDurations, consumedRuns);
+      addRequest(totals, definedFields({ granularity: "turn" as const, model: row.modelId, usage, durationMs }));
       if (durationMs !== undefined) {
         seen.add("durations");
         addRequestDuration(totals, durationMs);

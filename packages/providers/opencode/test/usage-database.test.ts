@@ -171,6 +171,7 @@ describe("opencode usage (SQLite)", () => {
       provider: "provider-test",
       costUsd: 0.02104008,
       costSource: "agent",
+      durationMs: 1000,
       usage: {
         inputTokens: 79968,
         outputTokens: 2494,

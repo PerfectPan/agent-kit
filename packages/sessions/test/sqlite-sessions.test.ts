@@ -226,6 +226,8 @@ describe("SQLite session capabilities", () => {
       requests: 3,
       inputTokens: 60,
       outputTokens: 6,
+      // 4 paired output tokens over 12 paired ms; the zero-duration request pairs nothing.
+      tokensPerSecond: 1000 / 3,
       durationMs: 12,
       compactions: 3,
       subagents: 3,

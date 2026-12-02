@@ -7,7 +7,7 @@ description: scanUsage reads token records without building transcripts.
 
 `/transcript/usage` decodes token usage without building transcripts, and imports nothing outside the package, so a host that cannot install dependencies can bundle it alone. It runs anywhere, with a platform.
 
-Exports: `scanUsage`, `isUsageRecord`, `noCacheInputTokens`, `UsageRecord`.
+Exports: `scanUsage`, `isUsageRecord`, `noCacheInputTokens`, `tokensPerSecond`, `pairedTokensPerSecond`, `UsageRecord`.
 
 `/transcript/usage` reads the usage of every Agent in the [Agents table](/docs/agents) except Amp, Cursor (the Grok Build desktop app), and Factory Droid, which have no verified local usage decoder.
 
@@ -41,6 +41,10 @@ A `UsageRecord` is one model request (`granularity: "request"`), or a turn when 
 A loaded Grok transcript still shows one `request` per model call when the session's `events.jsonl` and `chat_history.jsonl` name the calls. Those requests carry no usage of their own: the last call of the turn carries the turn's totals (`granularity: "turn"`), and the scan reports the same turn record.
 
 It carries the Agent's own cost when the log has one (`costUsd`, `costSource: "agent"`) and a `pricingMultiplier` for Codex's priority tier.
+
+A request record whose Agent logs the model's own time carries `durationMs` (Beta): opencode, ZCode, Kilo CLI and Copilot CLI record it per request, dsh reads it from the step's `step/start`, else the first stream chunk, to the last chunk, and an Agent that logs none (Claude Code, Codex, Gemini CLI, …) leaves it absent rather than estimating it from event timestamps.
+
+`tokensPerSecond(outputTokens, durationMs)` is a request's output tokens per second, `outputTokens * 1000 / durationMs`; it is `undefined` when either count is missing or not finite, the tokens are negative or the duration is 0 or less. `pairedTokensPerSecond(records)` is the rate over several records or `requestUsage` entries: the output tokens of the records that pair both counts over their milliseconds, never a mean of rates, skipping `turn` and `session` records; `undefined` when nothing pairs.
 
 A request that several files hold counts once. That includes a Claude Code subagent file that starts with a copy of another's records, and an older Gemini CLI chat migrated into a `.jsonl` file.
 
