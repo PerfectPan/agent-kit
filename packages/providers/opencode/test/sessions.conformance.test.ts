@@ -270,6 +270,8 @@ describe("opencode adapter", () => {
       inputTokens: 26,
       outputTokens: 13,
       durationMs: 1200,
+      // Every request pairs its output tokens (reasoning included) with its duration: 13 over 1200 ms.
+      tokensPerSecond: (13 * 1000) / 1200,
       compactions: 2,
       subagents: 2,
       failedTools: 0,

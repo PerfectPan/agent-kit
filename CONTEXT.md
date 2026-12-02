@@ -62,6 +62,9 @@ The reference to a Session. It carries the CodingAgentId, so later calls reach t
 **SessionHead**:
 The summary of a Session that listing produces from the head and tail of its files, without reading it fully.
 
+**SessionSummary**:
+The totals of a Session: turns, requests, tokens, durations, compactions and subagents, with `requestUsage`, the billed fields of each Request in order. Its shape carries `SESSION_SUMMARY_VERSION`, so a stored summary of another version is recomputed rather than mixed with a new one. `tokensPerSecond` (Beta) is the TokensPerSecond of its Requests, absent when the source lacks the `usage` or the `durations` capability or when no Request pairs.
+
 **Transcript**:
 The ordered TranscriptEvents of a Session, merged from all its files, with the records that were skipped.
 
@@ -98,7 +101,11 @@ A version of an agent's log format. A generation the adapter does not recognize 
 Token counts in the community convention: `inputTokens` includes cache reads and writes, `outputTokens` includes reasoning, and the cache and reasoning counts are subsets. A missing count is absent, never 0.
 
 **UsageRecord**:
-Usage attributed to an agent, a Session and a source, with a granularity: `request` (one model request), `turn` or `session` (an aggregate, with `modelCalls`). An aggregate is never split into invented per-request records.
+Usage attributed to an agent, a Session and a source, with a granularity: `request` (one model request), `turn` or `session` (an aggregate, with `modelCalls`). An aggregate is never split into invented per-request records. A `request` record whose agent logs the model's own time carries `durationMs` (Beta), the request's duration; a Turn's or a Session's wall clock, tool time included, is never one.
+
+**TokensPerSecond**:
+Output tokens per second (Beta): a Request's `outputTokens * 1000 / durationMs`, and over several records their paired output tokens over their paired milliseconds, never a mean of rates. A record pairs only with both counts present and finite, `outputTokens` not negative and `durationMs` above 0; anything else adds to neither sum, and the rate is absent, never 0, `NaN` or Infinity, when nothing pairs. Only a Request's own duration counts: an agent that logs none yields no rate, and a Turn's or Session's duration never stands in for one.
+_Avoid_: tokens/sec over a turn, estimating a request's duration from event timestamps
 
 **UsageSource**:
 A file, directory or database that holds one agent's usage, such as a session file or opencode's database. Usage is decoded one source at a time.
@@ -133,7 +140,7 @@ A UsageRecord priced by model, by the rules a UsageSummary uses: one part per mo
 The last N calendar days up to now, from a midnight in a time zone, over which usage is summarized: 1 is today, 7 is today and the six days before.
 
 **UsageSummary**:
-Usage and cost totals over a CalendarWindow, overall and grouped by agent, model or both.
+Usage and cost totals over a CalendarWindow, overall and grouped by agent, model or both, each with its cost and its TokensPerSecond (Beta) over the records that are one whole request carrying both counts; a record split by model adds its duration to no group.
 
 ## harness
 

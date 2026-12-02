@@ -66,6 +66,7 @@ function copilotUsageLines(file: UsageFile): UsageLineDecoder {
         model: req.model,
         provider: req.provider,
         usage: req.usage,
+        durationMs: req.durationMs,
         modelCalls: req.modelCalls,
         source: sourceOf(record)
       });

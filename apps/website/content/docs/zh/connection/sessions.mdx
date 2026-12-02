@@ -47,7 +47,9 @@ if (summary.ok) {
 ```
 
 - **`prompts: { limit, maxChars }`**：从主分支提取前 `limit` 条用户提示词（自动排除宿主注入文本、去除首尾空白并按 `maxChars` 截断）。范围参数非法时抛出 `AgentKitError`（`code: "invalid-prompts"`）。
-- **`requestUsage: true`**：按序返回每次请求的计费字段（`SessionRequestUsage`：`model`、`usage`、`granularity`、`modelCalls`、`usageByModel`、`pricingMultiplier`），便于配合 `/cost` 精确计价。
+- **`requestUsage: true`**：按序返回每次请求的计费字段（`SessionRequestUsage`：`model`、`usage`、`granularity`、`modelCalls`、`usageByModel`、`pricingMultiplier`、`durationMs`），便于配合 `/cost` 精确计价。
+
+摘要的 `tokensPerSecond`（Beta）是同时具备 `outputTokens` 与请求级 `durationMs > 0` 的请求的每秒输出 Token 数：配对请求的输出 Token 之和除以时长之和，绝不是各组速率的平均。Agent 未记录请求耗时、没有请求配对，或只有回合/会话墙钟时长时，该字段缺省。Qwen Code 的会话日志记录了每次响应的耗时，因此其摘要能给出速率；而它的用量记录读自计费表，不含耗时，`/cost` 汇总不会为它给出速率。
 
 ## 事件结构
 

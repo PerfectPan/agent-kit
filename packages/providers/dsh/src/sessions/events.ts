@@ -30,11 +30,15 @@ import {
   dshHeaderOf,
   dshHookInvokedOf,
   dshHookResultOf,
+  dshForgetStepStart,
   dshMessageDataOf,
+  dshRememberStepStart,
+  dshRequestDurationMs,
   dshRequestHeaderOf,
   dshStepBoundaryOf,
-  dshStreamTimeRange,
+  dshStepStarts,
   dshSubagentCatalogOf,
+  dshTakeStepStart,
   dshTitleOf,
   dshUsageOf,
   dshUserMessageOf
@@ -185,13 +189,6 @@ function userPayload(message: DshMessageValue): MessagePayload {
   };
 }
 
-function stepKey(turn: number | undefined, step: number | undefined): string | undefined {
-  if (turn === undefined || step === undefined || !Number.isFinite(turn) || !Number.isFinite(step)) {
-    return undefined;
-  }
-  return `${turn}:${step}`;
-}
-
 /** One harness session log into transcript events. */
 export function createDshTranslation(options: DshTranslationOptions): DshTranslation {
   const agentId = options.agentId ?? MAIN_LANE_ID;
@@ -199,9 +196,8 @@ export function createDshTranslation(options: DshTranslationOptions): DshTransla
   const seedEndIndex = options.inheritedSeedEndIndex ?? -1;
   const buffer = createTranslationBuffer(options.retain);
   const seqLines = new Map<number, number>();
-  const stepStarts = new Map<string, number>();
+  const stepStarts = dshStepStarts();
   const catalog = new Map<string, DshSubagentCatalogValue>();
-  let unkeyedStepStart: number | undefined;
   let header: ReturnType<typeof dshHeaderOf>;
   let title: string | undefined;
   let systemPrompt: string | undefined;
@@ -256,24 +252,8 @@ export function createDshTranslation(options: DshTranslationOptions): DshTransla
     const assistant = dshAssistantOf(data);
     const message = assistant?.message;
     const usage = dshUsageOf(assistant?.usage);
-    const key = stepKey(assistant?.turn, assistant?.step);
-    let stepStart: number | undefined;
-    if (key !== undefined) {
-      stepStart = stepStarts.get(key);
-      stepStarts.delete(key);
-    } else {
-      stepStart = unkeyedStepStart;
-      unkeyedStepStart = undefined;
-    }
-    const streamRange = dshStreamTimeRange(assistant?.stream);
-    let durationMs: number | undefined;
-    if (streamRange !== undefined) {
-      const start = stepStart ?? streamRange.first;
-      const end = streamRange.last;
-      if (Number.isFinite(start) && Number.isFinite(end) && end >= start) {
-        durationMs = end - start;
-      }
-    }
+    const stepStart = dshTakeStepStart(stepStarts, assistant?.turn, assistant?.step);
+    const durationMs = dshRequestDurationMs(stepStart, assistant);
     const requestId = eventId(record, 0);
     const requestKey = `request:${requestId}`;
     const request: RequestPayload = {
@@ -462,25 +442,13 @@ export function createDshTranslation(options: DshTranslationOptions): DshTransla
       }
       case "step/start": {
         if (event.time !== undefined && Number.isFinite(event.time)) {
-          const boundary = dshStepBoundaryOf(event.data);
-          const key = stepKey(boundary?.turn, boundary?.step);
-          if (key !== undefined) {
-            stepStarts.set(key, event.time);
-          } else {
-            unkeyedStepStart = event.time;
-          }
+          dshRememberStepStart(stepStarts, dshStepBoundaryOf(event.data), event.time);
         }
         buffer.skip(record, event.type);
         break;
       }
       case "step/end": {
-        const boundary = dshStepBoundaryOf(event.data);
-        const key = stepKey(boundary?.turn, boundary?.step);
-        if (key !== undefined) {
-          stepStarts.delete(key);
-        } else {
-          unkeyedStepStart = undefined;
-        }
+        dshForgetStepStart(stepStarts, dshStepBoundaryOf(event.data));
         buffer.skip(record, event.type);
         break;
       }

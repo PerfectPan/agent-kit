@@ -9,6 +9,7 @@ import { capPromptText, isPrompt, mainAgentId, promptStarts, requestUsage } from
 import type { Capability, Transcript } from "../value-objects/transcript.js";
 import type { TranscriptEvent, TranscriptEventBody } from "../value-objects/transcript-event.js";
 import { PayloadText } from "../../../lib/payload-text.js";
+import { pairedTokensPerSecond } from "../../usage/services/tokens-per-second.js";
 
 const CONTEXT_SHAPE_POINTS = 120;
 
@@ -31,7 +32,7 @@ export interface SummaryTotals {
   requests: number;
   compactions: number;
   failedTools: number;
-  /** The billed fields of each request in order; an entry whose fields the record left out stays empty. */
+  /** The billed fields and the duration of each request in order; an entry whose fields the record left out stays empty. */
   usage: SessionRequestUsage[];
   /** The recorded turn durations and the request durations, as `durationMs` prefers them. */
   turnDurations: number[];
@@ -150,7 +151,9 @@ export function emptyPrompts(options?: SessionPromptsOptions): PromptSink {
 
 /**
  * The SessionSummary of filled totals, under the gates the source declares: the same rules `foldTranscript`
- * states, so a fast pass and the folded transcript give the same numbers.
+ * states, so a fast pass and the folded transcript give the same numbers. `tokensPerSecond` sits behind both the
+ * `usage` and the `durations` gates and pairs each request's output tokens with that request's own duration; the
+ * turn durations `durationMs` prefers never enter it.
  */
 function finishTotals(totals: SummaryTotals, gates: SummaryGates, subagents: number): SessionSummary {
   const inputPoints = inputPointsOf(totals);
@@ -159,6 +162,7 @@ function finishTotals(totals: SummaryTotals, gates: SummaryGates, subagents: num
     requests: gated(gates.requests, totals.requests),
     inputTokens: gated(gates.usage, knownSum(totals.usage.map(({ usage }) => usage?.inputTokens))),
     outputTokens: gated(gates.usage, knownSum(totals.usage.map(({ usage }) => usage?.outputTokens))),
+    tokensPerSecond: gates.usage && gates.durations ? pairedTokensPerSecond(totals.usage) : undefined,
     durationMs: gated(gates.durations, durationOf(totals)),
     compactions: gated(gates.compaction, totals.compactions),
     subagents: gated(gates.subagents, subagents),
@@ -266,7 +270,8 @@ export function detectEventCapabilities(events: readonly TranscriptEvent[]): Cap
 /**
  * The SessionSummary of a transcript. A turn is one real prompt record on the main lane. Durations are the
  * recorded turn durations (`system` events with `type: 'turn_duration'`) when the agent records them, otherwise the
- * sum of request durations.
+ * sum of request durations. `tokensPerSecond` reads the request durations alone, each paired with its request's
+ * output tokens, never a turn duration.
  */
 export function foldTranscript(transcript: Transcript): SessionSummary {
   const totals = emptyTotals();

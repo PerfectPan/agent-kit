@@ -43,6 +43,13 @@ export interface UsageRecord {
   /** gen_ai.provider.name, when the agent records it. */
   provider?: string;
   usage: Usage;
+  /**
+   * How long the model request took, in milliseconds: the request's own model time, never a turn's or a session's
+   * wall clock with tool time in it. Only a `request` record whose agent logs that time carries it. With
+   * `usage.outputTokens` it gives the record's tokens per second.
+   * @beta
+   */
+  durationMs?: number;
   /** The same usage split by model. A total takes `usage` or this split, never both added together. */
   usageByModel?: Record<string, ModelUsage>;
   costUsd?: number;

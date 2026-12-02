@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 import { readHookEvent } from "@rivus/agent-kit-harness/public/events";
-import { foldTranscript, sessionPrompts, sessionRequestUsage } from "@rivus/agent-kit-sessions/public";
+import {
+  foldTranscript,
+  isUsageRecord,
+  sessionPrompts,
+  sessionRequestUsage,
+  type UsageRecord
+} from "@rivus/agent-kit-sessions/public";
 import { createMemoryPlatform } from "@rivus/agent-kit-testing/public";
 import { copilotHookDialect } from "../src/hooks.js";
 import { copilotSessionAdapter } from "../src/sessions.js";
@@ -226,6 +232,37 @@ describe("copilot review regressions", () => {
     }
     expect(items).toHaveLength(1);
     expect("error" in items[0]! && items[0].error._tag).toBe("UnknownFormatGeneration");
+  });
+
+  it("carries each usage record's request duration, and leaves it absent when missing, negative or not finite", async () => {
+    const path = `${BASE}/s-tps/events.jsonl`;
+    // Raw lines: a duration beyond a double's range is written as the JSON number that parses to Infinity.
+    const record = (id: string, duration: string): string =>
+      `{"type":"session.usage_record","id":"${id}","timestamp":"2026-11-24T12:00:00.000Z","parentId":null,"data":{"usage":{"model":"gpt-test","apiCallId":"${id}","inputTokens":100,"outputTokens":10${duration}}}}`;
+    const lines = [
+      record("t1", ',"duration":2000'),
+      record("t2", ""),
+      record("t3", ',"duration":-5'),
+      record("t4", ',"duration":"fast"'),
+      record("t5", ',"duration":1e400'),
+      record("t6", ',"duration":null')
+    ].join("\n");
+    const platform = createMemoryPlatform({ files: { [path]: lines } });
+    const records: UsageRecord[] = [];
+    for await (const item of copilotUsageDecoder.decode(platform, { path })) {
+      if (isUsageRecord(item)) {
+        records.push(item);
+      }
+    }
+    expect(records.map((record) => record.requestId)).toEqual(["t1", "t2", "t3", "t4", "t5", "t6"]);
+    expect(records.map((record) => record.durationMs)).toEqual([
+      2000,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined
+    ]);
   });
 
   it("maps SessionEnd hook reasons to distinct lifecycle outcomes", () => {

@@ -48,10 +48,45 @@ function tally(agent?: CodingAgentId, model?: string): Tally {
   });
 }
 
-function totals({ costUsd, ...rest }: Tally): UsageGroup {
+/** The output tokens and the milliseconds of the records that pair both, the two sums a rate divides. */
+interface Paired {
+  outputTokens: number;
+  durationMs: number;
+}
+
+/**
+ * The pair a record adds to a rate: its output tokens with its `durationMs`, when both are counts a rate can use.
+ * `cost` takes only types from `sessions`, so it cannot call `sessions`' `tokensPerSecond`.
+ */
+function pairOf(outputTokens: number | undefined, durationMs: number | undefined): Paired | undefined {
+  return outputTokens !== undefined &&
+    Number.isFinite(outputTokens) &&
+    outputTokens >= 0 &&
+    durationMs !== undefined &&
+    Number.isFinite(durationMs) &&
+    durationMs > 0
+    ? { outputTokens, durationMs }
+    : undefined;
+}
+
+function pair(into: Tally, paired: Paired | undefined): void {
+  if (paired === undefined) {
+    return;
+  }
+  into.paired ??= { outputTokens: 0, durationMs: 0 };
+  into.paired.outputTokens += paired.outputTokens;
+  into.paired.durationMs += paired.durationMs;
+}
+
+function rateOf(paired: Paired | undefined): number | undefined {
+  return paired === undefined || paired.durationMs <= 0 ? undefined : (paired.outputTokens * 1000) / paired.durationMs;
+}
+
+function totals({ costUsd, paired, ...rest }: Tally): UsageGroup {
   return definedFields({
     ...rest,
-    costUsd
+    costUsd,
+    tokensPerSecond: rateOf(paired)
   });
 }
 
@@ -62,6 +97,11 @@ function totals({ costUsd, ...rest }: Tally): UsageGroup {
  * up its sources, and counts each record once. A record split by model (`usageByModel`) adds its split, model by
  * model, and not its aggregate as well, so a turn of several models counts its tokens once and each model's tokens
  * land in that model's group.
+ *
+ * `tokensPerSecond` is the rate over the records that are one whole request (`granularity` `request`, priced as one
+ * part) carrying both output tokens and a positive `durationMs`: each group and the total divide their paired
+ * output tokens by their paired milliseconds, never an average of rates. A split record's duration belongs to no
+ * part, so it adds to no sum.
  */
 export function summarize(
   records: Iterable<UsageRecord>,
@@ -81,14 +121,20 @@ export function summarize(
       continue;
     }
     entries += 1;
+    const parts = priceRecord(record, pricing).parts;
+    const paired =
+      parts.length === 1 && record.granularity === "request"
+        ? pairOf(parts[0]!.usage.outputTokens, record.durationMs)
+        : undefined;
     const touched = new Set<Tally>();
-    for (const part of priceRecord(record, pricing).parts) {
+    for (const part of parts) {
       const agent = byAgent ? record.agent : undefined;
       const model = byModel ? part.model : undefined;
       const key = JSON.stringify([agent ?? null, model ?? null]);
       const group = groups.get(key) ?? tally(agent, model);
       groups.set(key, group);
       add(group, part.usage, part.cost?.costUsd);
+      pair(group, paired);
       if (!touched.has(group)) {
         touched.add(group);
         group.entries += 1;
@@ -98,6 +144,7 @@ export function summarize(
   const total = tally();
   for (const group of groups.values()) {
     add(total, group.usage, group.costUsd);
+    pair(total, group.paired);
   }
   total.entries = entries;
   return { total: totals(total), groups: byAgent || byModel ? [...groups.values()].map(totals) : [] };
@@ -109,4 +156,6 @@ interface Tally {
   entries: number;
   usage: Usage;
   costUsd?: number;
+  /** The output tokens over the milliseconds of the records that paired both; absent until one did. */
+  paired?: Paired;
 }

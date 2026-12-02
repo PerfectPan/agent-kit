@@ -16,7 +16,7 @@ import {
 } from "@rivus/agent-kit-sessions/public";
 import { afterAll, describe, expect, it } from "vite-plus/test";
 import { createNodePlatform } from "@rivus/agent-kit-platform-node/public";
-import { zcodeUsageDecoder } from "../src/usage.js";
+import { zcodeMessageUsage, zcodeUsageDecoder } from "../src/usage.js";
 import { zcode } from "../src/identity.js";
 
 const testUsage = { zcode: zcodeUsageDecoder };
@@ -172,6 +172,7 @@ describe("zcode usage (SQLite)", () => {
       provider: "account:bigmodel-test",
       costUsd: 0,
       costSource: "agent",
+      durationMs: 1000,
       usage: {
         inputTokens: 1000,
         outputTokens: 200,
@@ -183,6 +184,25 @@ describe("zcode usage (SQLite)", () => {
       source: { file: path, offset: 0, length: 0, line: 1 }
     });
     expect(records[1]?.costUsd).toBe(0);
+  });
+
+  it("records the request's duration as completed − created, and leaves it absent without a sound span", () => {
+    const source = { file: "db.sqlite", offset: 0, length: 0, line: 1 };
+    const record = (time: unknown): UsageRecord | "running" | undefined =>
+      zcodeMessageUsage({ role: "assistant", tokens: { input: 1, output: 1 }, time }, { source, settledAt: 5000 });
+    expect(record({ created: 1000, completed: 2500 })).toMatchObject({ durationMs: 1500 });
+    expect(record({ created: 1000, completed: 1000 })).toMatchObject({ durationMs: 0 });
+    // No completion, a completion before the creation, or a time that is not a finite number: no duration.
+    for (const time of [
+      { created: 1000 },
+      { completed: 2000 },
+      { created: 2000, completed: 1000 },
+      { created: "1000", completed: 2000 },
+      { created: Number.NaN, completed: 2000 },
+      { created: Number.NEGATIVE_INFINITY, completed: Number.POSITIVE_INFINITY }
+    ]) {
+      expect(record(time)).not.toHaveProperty("durationMs");
+    }
   });
 
   it("derives the total of a message that reports none, and skips a message without tokens", async () => {

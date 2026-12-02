@@ -134,6 +134,11 @@ export {
   type UsageRecord
 } from "./domain/usage/value-objects/usage-record.js";
 export { noCacheInputTokens } from "./domain/usage/services/no-cache-input.js";
+export {
+  pairedTokensPerSecond,
+  type TokensPerSecondSample,
+  tokensPerSecond
+} from "./domain/usage/services/tokens-per-second.js";
 export { type OtelAttributeOptions, toOtelAttributes } from "./domain/usage/services/to-otel-attributes.js";
 export { type Usage } from "./domain/usage/value-objects/usage.js";
 

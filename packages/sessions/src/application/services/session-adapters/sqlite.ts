@@ -156,7 +156,12 @@ type EntryRow = z.infer<typeof EntryRow>;
 
 const MessageKey = z.object({ rowid: IntegerColumn, id: TextColumn, time_created: IntegerColumn });
 
-function requestDuration(message: SqliteSessionMessage): number | undefined {
+/**
+ * How long a stored assistant message's model request took: `completed − created` when both are finite and the
+ * completion does not precede the creation, else absent. The session reader emits it as the request's `durationMs`
+ * and the usage decoder as the record's.
+ */
+export function requestDuration(message: Pick<SqliteSessionMessage, "created" | "completed">): number | undefined {
   const { created, completed } = message;
   if (
     created === undefined ||
@@ -822,14 +827,10 @@ function summarize(
     seen.add("subagents");
   }
   for (const request of mergeLanes(lanes)) {
-    // The billed fields of the request event the load gives the message.
-    addRequest(
-      totals,
-      requestUsage({
-        payload: definedFields({ granularity: "request" as const, model: request.model, usage: request.usage })
-      })
-    );
-    addRequestDuration(totals, request.durationMs);
+    // The recorded fields of the request event the load gives the message.
+    const { model, usage, durationMs } = request;
+    addRequest(totals, requestUsage({ payload: { granularity: "request", model, usage, durationMs } }));
+    addRequestDuration(totals, durationMs);
   }
   const capabilities = adapterCapabilities(layout).filter((capability) => seen.has(capability));
   return ok(finishPass(totals, capabilities, sessions.length - 1, prompts.list));

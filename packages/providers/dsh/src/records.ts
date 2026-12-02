@@ -207,7 +207,7 @@ export function dshStepBoundaryOf(value: unknown): DshStepBoundaryValue | undefi
 const DshStreamChunk = z.looseObject({ time: z.number() });
 const DshStreamBatched = z.looseObject({ time0: z.number(), dt: z.array(z.number()) });
 
-export interface DshStreamTimeRange {
+interface DshStreamTimeRange {
   first: number;
   last: number;
 }
@@ -217,7 +217,7 @@ export interface DshStreamTimeRange {
  * millisecond `time`; batched chunk records carry `time0` plus a `dt[]` array of signed finite deltas. Records with
  * missing or malformed timestamps/deltas are skipped; returns `undefined` when no valid timed record is present.
  */
-export function dshStreamTimeRange(stream: readonly unknown[] | undefined): DshStreamTimeRange | undefined {
+function dshStreamTimeRange(stream: readonly unknown[] | undefined): DshStreamTimeRange | undefined {
   if (stream === undefined || stream.length === 0) {
     return undefined;
   }
@@ -260,6 +260,89 @@ export function dshStreamTimeRange(stream: readonly unknown[] | undefined): DshS
     return undefined;
   }
   return { first, last };
+}
+
+/** The key a step's `turn` and `step` identify it by; `undefined` when either is not a finite number. */
+function dshStepKey(turn: number | undefined, step: number | undefined): string | undefined {
+  if (turn === undefined || step === undefined || !Number.isFinite(turn) || !Number.isFinite(step)) {
+    return undefined;
+  }
+  return `${turn}:${step}`;
+}
+
+/**
+ * Where a session log's `step/start` times wait for the `assistant/message` of their step: by step key, and the one
+ * `step/start` that names no step. Plain data, so a usage cursor can carry it; the session reader keeps the same.
+ */
+export interface DshStepStarts {
+  readonly keyed: Record<string, number>;
+  unkeyed: number | undefined;
+}
+
+/** Empty step starts for a pass over a session log. */
+export function dshStepStarts(): DshStepStarts {
+  return { keyed: {}, unkeyed: undefined };
+}
+
+/** Remembers a `step/start`'s time for the step its boundary names. */
+export function dshRememberStepStart(
+  starts: DshStepStarts,
+  boundary: DshStepBoundaryValue | undefined,
+  time: number
+): void {
+  const key = dshStepKey(boundary?.turn, boundary?.step);
+  if (key !== undefined) {
+    starts.keyed[key] = time;
+  } else {
+    starts.unkeyed = time;
+  }
+}
+
+/** Forgets a step's remembered start, at its `step/end`. */
+export function dshForgetStepStart(starts: DshStepStarts, boundary: DshStepBoundaryValue | undefined): void {
+  const key = dshStepKey(boundary?.turn, boundary?.step);
+  if (key !== undefined) {
+    delete starts.keyed[key];
+  } else {
+    starts.unkeyed = undefined;
+  }
+}
+
+/** Takes the remembered start of the step an `assistant/message` names, so that a step's start is read once. */
+export function dshTakeStepStart(
+  starts: DshStepStarts,
+  turn: number | undefined,
+  step: number | undefined
+): number | undefined {
+  const key = dshStepKey(turn, step);
+  if (key === undefined) {
+    const unkeyed = starts.unkeyed;
+    starts.unkeyed = undefined;
+    return unkeyed;
+  }
+  const start = starts.keyed[key];
+  delete starts.keyed[key];
+  return start;
+}
+
+/**
+ * How long the model request behind an `assistant/message` took: from the time its step's `step/start` recorded,
+ * else from the first stream chunk, to the last chunk's time. The stream range is the message's own model time, and
+ * the step start moves its beginning back to when the model was asked. `undefined` without a stream range or when
+ * the span is not sound. The session reader and the usage decoder both read it, so a request's duration is one
+ * number in both.
+ */
+export function dshRequestDurationMs(
+  stepStart: number | undefined,
+  assistant: DshAssistantValue | undefined
+): number | undefined {
+  const streamRange = dshStreamTimeRange(assistant?.stream);
+  if (streamRange === undefined) {
+    return undefined;
+  }
+  const start = stepStart ?? streamRange.first;
+  const end = streamRange.last;
+  return Number.isFinite(start) && Number.isFinite(end) && end >= start ? end - start : undefined;
 }
 
 const DshRequestHeader = z.looseObject({

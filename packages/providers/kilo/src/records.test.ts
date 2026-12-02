@@ -80,6 +80,20 @@ describe("Kilo step records", () => {
     });
     expect(missing).not.toHaveProperty("costUsd");
     expect(missing?.usage).not.toHaveProperty("outputTokens");
+    expect(missing).not.toHaveProperty("durationMs");
+  });
+  it("takes the step's active elapsed time, else a sound end − start span, as the request duration", () => {
+    const duration = (time: unknown) => record({ type: "step-finish", tokens: { input: 1 }, time })?.durationMs;
+    expect(duration({ start: 1000, end: 3000, elapsed: 1500 })).toBe(1500);
+    expect(duration({ start: 1000, end: 3000 })).toBe(2000);
+    expect(duration({ elapsed: 0 })).toBe(0);
+    // A span that ends before it starts, or that lacks an end, is no duration; neither is a time Count dropped.
+    expect(duration({ start: 3000, end: 1000 })).toBeUndefined();
+    expect(duration({ start: 1000 })).toBeUndefined();
+    expect(duration({ end: 3000 })).toBeUndefined();
+    expect(duration({ start: -5, end: 3000 })).toBeUndefined();
+    expect(duration({ start: 1000, end: Number.NaN })).toBeUndefined();
+    expect(duration({ elapsed: "12" })).toBeUndefined();
   });
   it("excludes zero-cost history predating a fork while keeping a new free request", () => {
     const value = { type: "step-finish", tokens: { input: 1 }, cost: 0 };
