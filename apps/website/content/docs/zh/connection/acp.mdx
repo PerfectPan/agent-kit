@@ -7,7 +7,7 @@ description: connectAgent 通过 ACP 驱动一个 Agent 会话。
 
 `@rivus/agent-kit/acp` 提供通过 ACP（Agent Client Protocol）连接并驱动本地 Agent 的能力，基于 `effect` 构建，需传入支持拉起子进程的 `Platform`。
 
-`/acp` 为 Claude Code（`claude-agent-acp`）、Codex（`codex-acp`）、Cursor（`cursor-agent acp`，经旧版 Cursor CLI）、DeepSeek Harness（`dsh --profile acp`）、Gemini CLI、Grok Build（`grok agent stdio`；Grok Build 2.0 文档写的是 `grok acp`）、opencode、Pi（`pi-acp`）、Qoder CLI（`qodercli --acp`）、DimCode、Kimi 和 Antigravity CLI（`agy acp`）提供启动配置。配置的 `warnings` 列出尚未对照该 Agent 核对过的事实，包括 Cursor 与 Grok Build 的 ACP 形式在统一后的 Grok Build 2.0 CLI 中是否保留。生成的支持标志见 [支持的 Agent](/docs/agents)。
+`/acp` 为除 Amp 外的全部 20 个内置 Agent 提供启动配置（含 `agy acp`、`auggie --acp`、`claude-agent-acp`、`cline --acp`、`codex-acp`、`copilot --acp`、`cursor-agent acp`（经旧版 Cursor CLI）、`dim acp`、`droid exec --output-format acp`、`dsh --profile acp`、`gemini --experimental-acp`、`goose acp`、`grok agent stdio`、`kilo acp`、`kimi acp`、`opencode acp`、`pi-acp`、`qodercli --acp`、`qwen --acp`、`zcode-acp-server`）。配置的 `warnings` 列出尚未对照该 Agent 核对过的事实，包括 Cursor 与 Grok Build 的 ACP 形式在统一后的 Grok Build 2.0 CLI（文档写的是 `grok acp`）中是否保留。生成的支持标志见 [支持的 Agent](/docs/agents)。
 
 DeepSeek Harness 按 `.credentials.yaml`、继承的环境、`<cwd>/.env`、`$DSH_HOME/.env` 的顺序解析凭据；内置 `agentEnv` 过滤规则不包含用户自定义的 pi-ai `apiKeyEnv` 名称，只有引用的 key 仅存在于调用方环境中时，才需要将它显式加入启动环境。
 

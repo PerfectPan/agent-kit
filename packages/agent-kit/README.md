@@ -299,7 +299,7 @@ if (usage) {
 ```
 
 The decoder's cursor continues a source; `scanUsage` manages those cursors for scans across agents.
-SQLite stores (opencode, ZCode and DimCode) need `platform.sqlite`; without it a scan yields `SqliteUnavailable`.
+SQLite stores (opencode, ZCode, DimCode, Goose and Kilo CLI) need `platform.sqlite`; without it a scan yields `SqliteUnavailable`.
 
 ### Cost
 
@@ -569,7 +569,7 @@ the login state comes only from credential files and environment variables, with
 returning secret values; `authProbe: "commands"` also runs the agents' own status commands, whose side effects each
 recipe lists. Version probes run by default and make an agent `runnable`; `versionProbe: false` runs nothing at all.
 Commands run without a shell and with a time limit; a check that fails is reported in `problems`. `builtinProviders` has an identity for each of them, and a
-home rule for each one except Cursor and Factory Droid.
+home rule for each one except Cursor.
 Configuration evidence comes from agent-owned session stores, application state or credential files. Agent homes
 and shared hook/MCP settings, plugins, extensions and skills do not count: installing hooks alone leaves an
 agent `missing`.

@@ -23,5 +23,5 @@ Import the `Platform` type from `@rivus/agent-kit/platform` to implement a brows
 
 SQLite support (`platform.sqlite`) is optional:
 
-- **Token usage**: Agents backed by SQLite (such as opencode, ZCode, and DimCode) require `platform.sqlite`; when absent, `scanUsage` yields `SqliteUnavailable` (see [Token usage](/docs/connection/token-usage)).
+- **Token usage**: Agents backed by SQLite (opencode, ZCode, DimCode, Goose, and Kilo CLI) require `platform.sqlite`; when absent, `scanUsage` yields `SqliteUnavailable` (see [Token usage](/docs/connection/token-usage)).
 - **Process locks**: `acquireProcessLock` prefers `platform.sqlite` with `platform.process.self` and falls back to lock files when SQLite is unavailable (see [Process locks](/docs/coordination/process-locks)).

@@ -9,7 +9,7 @@ description: scanUsage reads token records without building transcripts.
 
 Exports: `scanUsage`, `isUsageRecord`, `noCacheInputTokens`, `UsageRecord`.
 
-`/transcript/usage` reads the usage of every Agent in the [Agents table](/docs/agents) except Cursor (the Grok Build desktop app), which has no usage decoder.
+`/transcript/usage` reads the usage of every Agent in the [Agents table](/docs/agents) except Amp, Cursor (the Grok Build desktop app), and Factory Droid, which have no verified local usage decoder.
 
 `scanUsage` reads every Agent's usage under its home and returns a state to pass to the next scan, which then reads only what was written since.
 

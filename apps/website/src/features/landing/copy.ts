@@ -140,8 +140,8 @@ export const copy = {
   groupCollab: { en: "Multi-agent coordination", zh: "多 Agent 协作原语" },
   providersTitle: { en: "Built-in Agents", zh: "内置 Agent" },
   providersBody: {
-    en: "17 Agents ready out of the box, verified by a shared conformance suite. Any other Agent plugs in as a provider.",
-    zh: "开箱支持 17 个主流 Agent，由同一套一致性测试保障行为统一；任何其他 Agent 都可以作为自定义 Provider 接入。"
+    en: "21 Agents ready out of the box, verified by a shared conformance suite. Any other Agent plugs in as a provider.",
+    zh: "开箱支持 21 个主流 Agent，由同一套一致性测试保障行为统一；任何其他 Agent 都可以作为自定义 Provider 接入。"
   },
   colDetect: { en: "Detect", zh: "检测" },
   colHooks: { en: "Hooks", zh: "Hooks" },
