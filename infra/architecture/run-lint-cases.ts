@@ -305,8 +305,10 @@ try {
   spiProvider(copy);
   spiProvider(copy, true);
   // Capture the workspace listing once after synthetic providers exist so child `vp lint` processes skip `pnpm ls`.
+  // Each batch lints only a few files, so pin Rayon to 1 thread per process to avoid N×M CPU oversubscription.
   const cachedListEnv: NodeJS.ProcessEnv = {
     ...process.env,
+    RAYON_NUM_THREADS: "1",
     AGENT_KIT_PNPM_LIST_ROOT: copy,
     AGENT_KIT_PNPM_LIST_JSON: pnpmListJson(copy)
   };
@@ -316,7 +318,7 @@ try {
     (a, b) => b.length - a.length
   );
   let nextGroup = 0;
-  const concurrency = Math.max(2, Math.min(availableParallelism(), 6, groups.length));
+  const concurrency = Math.max(2, Math.min(availableParallelism(), 4, groups.length));
   await Promise.all(
     Array.from({ length: concurrency }, async () => {
       while (nextGroup < groups.length) {

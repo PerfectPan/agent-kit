@@ -62,21 +62,39 @@ jobs:
       # Only the published shells' built entries are imported by tests; website build stays in `static`.
       - name: Build shells
         run: pnpm --filter @rivus/agent-kit... --filter @rivus/agent-kit-collab... run build
-      - name: Test
-        run: pnpm run test
+      # Cap workspace concurrency to 2 because Vitest already parallelizes test files across all runner cores.
+      - name: Test packages
+        run: pnpm -r --no-sort --workspace-concurrency=2 --filter '!architecture-boundaries' run test
+
+  # Runs the boundary manifest tests and the 387-case `run-lint-cases.ts` suite on its own runner so its parallel
+  # `vp lint` processes do not contend with Vitest workers for the 4-core CPU.
+  architecture:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    name: architecture
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/setup@v3
+        with:
+          runtime: node
+          require-lockfile: true
+          cache: true
+      - name: Architecture tests
+        run: pnpm --filter architecture-boundaries run test
 
   # Aggregate status check preserving the `check` context name required by branch protection.
   check:
     if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     name: check
-    needs: [static, test]
+    needs: [static, test, architecture]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Verify required jobs succeeded
         run: |
-          if [ "${{ needs.static.result }}" != "success" ] || [ "${{ needs.test.result }}" != "success" ]; then
-            echo "static=${{ needs.static.result }}, test=${{ needs.test.result }}"
+          if [ "${{ needs.static.result }}" != "success" ] || [ "${{ needs.test.result }}" != "success" ] || [ "${{ needs.architecture.result }}" != "success" ]; then
+            echo "static=${{ needs.static.result }}, test=${{ needs.test.result }}, architecture=${{ needs.architecture.result }}"
             exit 1
           fi
 
@@ -102,6 +120,10 @@ jobs:
           cache: true
       # The shell's tests import its built entries, as in the aggregate gate, which builds before it tests.
       - run: pnpm --filter @rivus/agent-kit... run build
-      - run: >-
-          pnpm -r --no-bail --no-sort
-          --filter '!@rivus/agent-kit-collab' test
+      # Run architecture lint-cases separately from Vitest packages so both stages have dedicated CPU without timeouts.
+      - name: Architecture tests
+        run: pnpm --filter architecture-boundaries run test
+      - name: Package tests
+        run: >-
+          pnpm -r --no-bail --no-sort --workspace-concurrency=2
+          --filter '!@rivus/agent-kit-collab' --filter '!architecture-boundaries' test
