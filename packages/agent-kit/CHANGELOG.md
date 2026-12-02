@@ -1,5 +1,37 @@
 # Change Log - @rivus/agent-kit
 
+## 0.30.0
+
+### Minor Changes
+
+- [#394](https://github.com/PerfectPan/agent-kit/pull/394) [`e50524a`](https://github.com/PerfectPan/agent-kit/commit/e50524a1cfe8ee5ace707d844102b0f88ce64353) Thanks [@PerfectPan](https://github.com/PerfectPan)! - Add local session and token usage readers for Kilo CLI.
+
+- [#387](https://github.com/PerfectPan/agent-kit/pull/387) [`e9e2c95`](https://github.com/PerfectPan/agent-kit/commit/e9e2c953bac62377c706e6c08ad7c9451bb8bf9d) Thanks [@PerfectPan](https://github.com/PerfectPan)! - Add Factory Droid discovery, hooks, reversible hook and skill installation, and ACP launch support; leave unverified session and usage readers unavailable.
+
+- [#393](https://github.com/PerfectPan/agent-kit/pull/393) [`9e8f1d4`](https://github.com/PerfectPan/agent-kit/commit/9e8f1d4783860df6f8e1ecc21f4ba37859ff4b06) Thanks [@PerfectPan](https://github.com/PerfectPan)! - Add local session and token usage readers for Cline CLI.
+
+- [#392](https://github.com/PerfectPan/agent-kit/pull/392) [`2a8f109`](https://github.com/PerfectPan/agent-kit/commit/2a8f10991cc6f17e11fc0a24c63b1c6f6daee342) Thanks [@PerfectPan](https://github.com/PerfectPan)! - Add built-in Goose support for discovery, native hooks and skills installation, SQLite sessions and usage, and ACP.
+
+- [#389](https://github.com/PerfectPan/agent-kit/pull/389) [`3fb2282`](https://github.com/PerfectPan/agent-kit/commit/3fb22822b042ce861fb893acf31a9eb963a2c006) Thanks [@PerfectPan](https://github.com/PerfectPan)! - Add Cline CLI discovery, native file hooks, hook and skill installation, and ACP support. Document the verified CLI baseline and limitations of local session and usage support.
+
+- [#397](https://github.com/PerfectPan/agent-kit/pull/397) [`05a2bfc`](https://github.com/PerfectPan/agent-kit/commit/05a2bfc6a8766ebd00ffe1e92a2f0972bf49f0d3) Thanks [@PerfectPan](https://github.com/PerfectPan)! - Add output tokens per second (Beta): `UsageRecord.durationMs` for the agents that log a request's own model time (opencode, ZCode, Kilo CLI, Copilot CLI, dsh), `tokensPerSecond` and `pairedTokensPerSecond` in `/transcript/usage`, `SessionSummary.tokensPerSecond` with each request's `durationMs` in `requestUsage` (summary version 5), and `UsageTotals.tokensPerSecond` in `/cost` summaries, over request-level pairs only and never from a turn's or session's wall clock. Qwen Code's session summaries rate its requests too, since its log records each response's duration, while its usage records, read from the billing table, carry none.
+
+- [#391](https://github.com/PerfectPan/agent-kit/pull/391) [`19c1e4c`](https://github.com/PerfectPan/agent-kit/commit/19c1e4cc8b8c037daee05e2f3d73fa52475d82f2) Thanks [@PerfectPan](https://github.com/PerfectPan)! - Add Auggie CLI identity, discovery, native hooks, skills installation, local sessions and usage, and ACP support.
+
+- [#388](https://github.com/PerfectPan/agent-kit/pull/388) [`3470aa7`](https://github.com/PerfectPan/agent-kit/commit/3470aa71bf1eb3ef7692fa0fb9d9b339ccb7630a) Thanks [@PerfectPan](https://github.com/PerfectPan)! - Add Kilo CLI discovery, native plugin hooks, shared skills installation and ACP support.
+
+- [#386](https://github.com/PerfectPan/agent-kit/pull/386) [`1a39d9d`](https://github.com/PerfectPan/agent-kit/commit/1a39d9daf1e5788ec85ca723bac89fd66d96bf94) Thanks [@PerfectPan](https://github.com/PerfectPan)! - Add the Qwen Code provider with verified discovery, ACP, hooks, installation, ChatRecord sessions and token-ledger usage.
+
+### Patch Changes
+
+- [#383](https://github.com/PerfectPan/agent-kit/pull/383) [`d332bc3`](https://github.com/PerfectPan/agent-kit/commit/d332bc3a3380858ca5018ad6c4320a7c6ab1fb89) Thanks [@PerfectPan](https://github.com/PerfectPan)! - List a Kimi Code `[[hooks]]` entry the legacy scan finds as a hook: `findLegacy` reported an older version's untracked Kimi Code hook without its `event` and `command`, because such an entry sits at `/hooks` with its event in the element itself, and its locator's `member` joins the event and the command. The entry is now listed with the event it names and its bare command, under the locator the ledger holds, which identifies it by both; the hooks of the other agents and non-hook entries such as plugins and extensions are listed as before.
+
+- [#390](https://github.com/PerfectPan/agent-kit/pull/390) [`f4b6387`](https://github.com/PerfectPan/agent-kit/commit/f4b6387314e3861755d5eaf20c26f6065bebefb6) Thanks [@PerfectPan](https://github.com/PerfectPan)! - Align the Cursor and Grok providers with the Cursor → Grok Build rebrand: Grok is displayed as "Grok Build"; the Cursor discovery recipe and ACP profile name `cursor-agent` as the legacy Cursor CLI that `cursor-agent update --channel grok` switches to the Grok Build CLI, whose `status` output is unchecked; both ACP profiles carry Grok Build 2.0's `grok acp` as unverified; the Grok dialect records that Grok 1.0.92 runs only matcher-group entries of Cursor's `hooks.json`; docs cite docs.grok.com.
+
+- [#385](https://github.com/PerfectPan/agent-kit/pull/385) [`4848357`](https://github.com/PerfectPan/agent-kit/commit/48483571169befb17e47180996d1e310c12876f2) Thanks [@PerfectPan](https://github.com/PerfectPan)! - Add Amp discovery, native plugin hooks and reversible hook and skill installation; keep unverified sessions, usage and ACP explicitly unsupported.
+
+- [#381](https://github.com/PerfectPan/agent-kit/pull/381) [`f46c847`](https://github.com/PerfectPan/agent-kit/commit/f46c847a3e4e527d2d15a04e50e33c78394397a2) Thanks [@PerfectPan](https://github.com/PerfectPan)! - Fix first-time Kimi hook installation by creating missing TOML array tables without rewriting existing configuration.
+
 ## 0.29.1
 
 ### Patch Changes
