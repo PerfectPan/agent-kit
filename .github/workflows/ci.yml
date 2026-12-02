@@ -138,10 +138,29 @@ jobs:
           cache: true
       # The shell's tests import its built entries, as in the aggregate gate, which builds before it tests.
       - run: pnpm --filter @rivus/agent-kit... run build
+      # Exclude harness and architecture-boundaries, which run in dedicated parallel Windows jobs so heavy NTFS/icacls
+      # churn does not starve SQLite-based provider tests into 5s timeouts.
       - name: Package tests
         run: >-
           pnpm -r --no-bail --no-sort --workspace-concurrency=2
-          --filter '!@rivus/agent-kit-collab' --filter '!architecture-boundaries' test
+          --filter '!@rivus/agent-kit-collab'
+          --filter '!@rivus/agent-kit-harness'
+          --filter '!architecture-boundaries' test
+
+  windows-harness:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    name: windows-harness
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/setup@v3
+        with:
+          runtime: node
+          require-lockfile: true
+          cache: true
+      - name: Harness tests
+        run: pnpm --filter @rivus/agent-kit-harness run test
 
   windows-architecture:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
