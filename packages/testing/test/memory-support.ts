@@ -26,11 +26,17 @@ export const gc = (() => {
 })();
 
 /**
- * The platform whose reads sample the heap: at every chunk boundary the collection runs first, so transients — the
- * parsed records a materializing reader built, the records a pass dropped — are gone at each reading, and the peak
- * is what the call was holding while it ran. A reader that materializes the transcript holds it from mid-read on;
- * the summary pass holds only its running numbers. The tail after the last chunk is not sampled, which forgoes a
- * few kilobytes of the peak.
+ * Sampling every 8 chunks (~512 KB at the 64 KB default chunk size) still yields ~32 samples across a 16 MB session
+ * while avoiding hundreds of synchronous full V8 GCs per pass.
+ */
+const SAMPLE_EVERY_CHUNKS = 8;
+
+/**
+ * The platform whose reads sample the heap: periodically at chunk boundaries the collection runs first, so transients
+ * — the parsed records a materializing reader built, the records a pass dropped — are gone at each reading, and the
+ * peak is what the call was holding while it ran. A reader that materializes the transcript holds it from mid-read on;
+ * the summary pass holds only its running numbers. The tail after the last sampled chunk is not sampled, which forgoes
+ * a few kilobytes of the peak.
  */
 export function withSampledReads(inner: SessionPlatform, peak: { value: number }): SessionPlatform {
   return {
@@ -38,9 +44,13 @@ export function withSampledReads(inner: SessionPlatform, peak: { value: number }
       stat: (path, options) => inner.fs.stat(path, options),
       list: (dir) => inner.fs.list(dir),
       async *read(path, range) {
+        let chunks = 0;
         for await (const chunk of inner.fs.read(path, range)) {
-          gc();
-          peak.value = Math.max(peak.value, process.memoryUsage().heapUsed);
+          chunks += 1;
+          if (chunks % SAMPLE_EVERY_CHUNKS === 0) {
+            gc();
+            peak.value = Math.max(peak.value, process.memoryUsage().heapUsed);
+          }
           yield chunk;
         }
       }

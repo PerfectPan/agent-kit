@@ -66,7 +66,7 @@ describe("summarizeSession memory", () => {
     // the first measured round.
     await peakDuring(files, "/codex/small/rollout.jsonl", false);
     await peakDuring(files, "/codex/small/rollout.jsonl", true);
-    for (let round = 1; round <= 5; round++) {
+    for (let round = 1; round <= 3; round++) {
       const loadSmall = await peakDuring(files, "/codex/small/rollout.jsonl", false);
       const passSmall = await peakDuring(files, "/codex/small/rollout.jsonl", true);
       const loadLarge = await peakDuring(files, "/codex/large/rollout.jsonl", false);

@@ -14,9 +14,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
+  static:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
-    name: check
+    name: static
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -34,7 +34,51 @@ jobs:
       - uses: PerfectPan/gh-repo-checks@v1
         with:
           check: release-plan
-      - run: pnpm run check
+      - name: Format, docs and duplicates
+        run: pnpm run format:check && pnpm run check:docs && pnpm run duplicates
+      - name: Build
+        run: pnpm run build
+      - name: Lint
+        # Cache the workspace listing once so all 38 package `vp lint` processes skip spawning `pnpm ls`.
+        run: >-
+          AGENT_KIT_PNPM_LIST_ROOT="$(node -p 'fs.realpathSync(process.cwd())')"
+          AGENT_KIT_PNPM_LIST_JSON="$(pnpm ls -r --depth -1 --json)"
+          pnpm run lint
+      - name: Knip, typecheck and package check
+        run: pnpm run knip && pnpm run knip:production && pnpm run typecheck && pnpm run check:package
+
+  test:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    name: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/setup@v3
+        with:
+          runtime: node
+          require-lockfile: true
+          cache: true
+      # Only the published shells' built entries are imported by tests; website build stays in `static`.
+      - name: Build shells
+        run: pnpm --filter @rivus/agent-kit... --filter @rivus/agent-kit-collab... run build
+      - name: Test
+        run: pnpm run test
+
+  # Aggregate status check preserving the `check` context name required by branch protection.
+  check:
+    if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    name: check
+    needs: [static, test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify required jobs succeeded
+        run: |
+          if [ "${{ needs.static.result }}" != "success" ] || [ "${{ needs.test.result }}" != "success" ]; then
+            echo "static=${{ needs.static.result }}, test=${{ needs.test.result }}"
+            exit 1
+          fi
 
   # The tests of every workspace package on Windows, where `\` is a path separator and there are no POSIX signals,
   # file modes or process identity. The aggregate gate stays on Linux.
