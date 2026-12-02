@@ -1,5 +1,12 @@
 # Change Log - @rivus/agent-kit-collab
 
+## 0.30.0
+
+### Patch Changes
+
+- Updated dependencies [[`d332bc3`](https://github.com/PerfectPan/agent-kit/commit/d332bc3a3380858ca5018ad6c4320a7c6ab1fb89), [`e50524a`](https://github.com/PerfectPan/agent-kit/commit/e50524a1cfe8ee5ace707d844102b0f88ce64353), [`e9e2c95`](https://github.com/PerfectPan/agent-kit/commit/e9e2c953bac62377c706e6c08ad7c9451bb8bf9d), [`f4b6387`](https://github.com/PerfectPan/agent-kit/commit/f4b6387314e3861755d5eaf20c26f6065bebefb6), [`9e8f1d4`](https://github.com/PerfectPan/agent-kit/commit/9e8f1d4783860df6f8e1ecc21f4ba37859ff4b06), [`2a8f109`](https://github.com/PerfectPan/agent-kit/commit/2a8f10991cc6f17e11fc0a24c63b1c6f6daee342), [`3fb2282`](https://github.com/PerfectPan/agent-kit/commit/3fb22822b042ce861fb893acf31a9eb963a2c006), [`05a2bfc`](https://github.com/PerfectPan/agent-kit/commit/05a2bfc6a8766ebd00ffe1e92a2f0972bf49f0d3), [`4848357`](https://github.com/PerfectPan/agent-kit/commit/48483571169befb17e47180996d1e310c12876f2), [`19c1e4c`](https://github.com/PerfectPan/agent-kit/commit/19c1e4cc8b8c037daee05e2f3d73fa52475d82f2), [`3470aa7`](https://github.com/PerfectPan/agent-kit/commit/3470aa71bf1eb3ef7692fa0fb9d9b339ccb7630a), [`1a39d9d`](https://github.com/PerfectPan/agent-kit/commit/1a39d9daf1e5788ec85ca723bac89fd66d96bf94), [`f46c847`](https://github.com/PerfectPan/agent-kit/commit/f46c847a3e4e527d2d15a04e50e33c78394397a2)]:
+  - @rivus/agent-kit@0.30.0
+
 ## 0.29.1
 
 ### Patch Changes
