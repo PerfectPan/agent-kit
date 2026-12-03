@@ -1,5 +1,11 @@
 # Change Log - @rivus/agent-kit
 
+## 0.30.1
+
+### Patch Changes
+
+- [#380](https://github.com/PerfectPan/agent-kit/pull/380) [`f7c18a9`](https://github.com/PerfectPan/agent-kit/commit/f7c18a96b0b9df0ab8171fa7a2eb54fdaec00643) Thanks [@github-actions](https://github.com/apps/github-actions)! - Update the LiteLLM price snapshot of `/cost/prices` to `2026-11-28+89813239c4dadc032818ea0567bb13795ad5ee5c+f225ef1714d6`.
+
 ## 0.30.0
 
 ### Minor Changes
