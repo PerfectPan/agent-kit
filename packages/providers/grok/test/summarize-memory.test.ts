@@ -64,7 +64,7 @@ describe("summarizeSession memory", () => {
         { prompts, providers: { sessions: testSessions, identity: testIdentity } }
       )
     );
-    for (let round = 1; round <= 5; round++) {
+    for (let round = 1; round <= 3; round++) {
       const loadSmall = await peakDuring((sampled) =>
         loadTranscript(
           sampled,

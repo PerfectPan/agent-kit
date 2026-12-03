@@ -18,7 +18,7 @@ import {
   writeFileSync
 } from "node:fs";
 import { createRequire } from "node:module";
-import { constants, tmpdir } from "node:os";
+import { availableParallelism, constants, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -26,6 +26,7 @@ import { promisify } from "node:util";
 import { cases } from "./lint-cases.ts";
 import type { Case } from "./case.ts";
 import { workspaceProjects } from "./lint.ts";
+import { pnpmListJson } from "./workspace.ts";
 
 const ROOT = realpathSync(fileURLToPath(new URL("../..", import.meta.url)));
 const run = promisify(execFile);
@@ -68,10 +69,15 @@ function lineOf(diagnostic: Diagnostic): string {
 }
 
 /** `vp lint` in one package of the copy, as `pnpm -r run lint` runs it there. */
-async function lint(copy: string, folder: string, files: readonly string[]): Promise<Diagnostic[]> {
+async function lint(
+  copy: string,
+  folder: string,
+  files: readonly string[],
+  env?: NodeJS.ProcessEnv
+): Promise<Diagnostic[]> {
   const cwd = join(copy, folder);
   const args = ["lint", "--format", "json", ...files];
-  const options = { cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 } as const;
+  const options = { cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, ...(env ? { env } : {}) } as const;
   // vp exits non-zero when it reports errors; the JSON on stdout is the result either way.
   const { stdout } = await run(process.execPath, [vp, ...args], options).catch(
     (error: { stdout?: string; stderr?: string }) => {
@@ -208,7 +214,7 @@ async function nestedProvider(copy: string): Promise<Diagnostic[]> {
 }
 
 /** The generated override must enable the Node boundary rule even when the top-level plugins list omits import. */
-async function restrictedPlugins(copy: string): Promise<Diagnostic[]> {
+async function restrictedPlugins(copy: string, env?: NodeJS.ProcessEnv): Promise<Diagnostic[]> {
   const folder = "packages/sessions";
   const config = join(copy, folder, "vite.config.ts");
   const original = readFileSync(config, "utf8");
@@ -223,14 +229,14 @@ async function restrictedPlugins(copy: string): Promise<Diagnostic[]> {
   writeFileSync(join(copy, folder, "src/plugin-node.ts"), 'export { readFile } from "node:fs/promises";\n');
   writeFileSync(join(copy, folder, "src/plugin-plain.ts"), 'export { ok } from "@rivus/agent-kit-catalog/public";\n');
   try {
-    return await lint(copy, folder, ["src/plugin-node.ts", "src/plugin-plain.ts"]);
+    return await lint(copy, folder, ["src/plugin-node.ts", "src/plugin-plain.ts"], env);
   } finally {
     writeFileSync(config, original);
   }
 }
 
 /** A new provider fact must reach the context rule without updating infrastructure's marker list. */
-async function addedProviderMarker(copy: string): Promise<Diagnostic[]> {
+async function addedProviderMarker(copy: string, env?: NodeJS.ProcessEnv): Promise<Diagnostic[]> {
   const facts = join(copy, "packages/providers/pi/src/facts.ts");
   const original = readFileSync(facts, "utf8");
   const marker = "PROVIDER_MARKER_PROBE";
@@ -244,7 +250,7 @@ async function addedProviderMarker(copy: string): Promise<Diagnostic[]> {
   const file = join(copy, "packages/catalog/src/marker-probe.ts");
   writeFileSync(file, `export const marker = "${marker}";\n`);
   try {
-    return await lint(copy, "packages/catalog", ["src/marker-probe.ts"]);
+    return await lint(copy, "packages/catalog", ["src/marker-probe.ts"], env);
   } finally {
     writeFileSync(facts, original);
     rmSync(file);
@@ -298,34 +304,60 @@ try {
   }
   spiProvider(copy);
   spiProvider(copy, true);
-  for (const batch of batches()) {
-    const undo = batch.map((entry) => apply(copy, entry));
-    try {
-      const pkg = batch[0]?.pkg ?? "";
-      const diagnostics = await lint(
-        copy,
-        `packages/${pkg}`,
-        batch.map(({ path }) => path)
-      );
-      for (const entry of batch) {
-        const own = diagnostics.filter(({ filename }) => filename === entry.path);
-        failures += report(entry.name, `packages/${pkg}/${entry.path}`, entry.expected, own) ? 0 : 1;
+  // Capture the workspace listing once after synthetic providers exist so child `vp lint` processes skip `pnpm ls`.
+  // Each batch lints only a few files, so pin Rayon to 1 thread per process to avoid N×M CPU oversubscription.
+  const cachedListEnv: NodeJS.ProcessEnv = {
+    ...process.env,
+    RAYON_NUM_THREADS: "1",
+    AGENT_KIT_PNPM_LIST_ROOT: copy,
+    AGENT_KIT_PNPM_LIST_JSON: pnpmListJson(copy)
+  };
+  // Different packages mutate disjoint folders, so run package groups concurrently (largest first to avoid a tail)
+  // while keeping batches within the same package sequential.
+  const groups = [...Map.groupBy(batches(), (batch) => batch[0]?.pkg ?? "").values()].toSorted(
+    (a, b) => b.length - a.length
+  );
+  let nextGroup = 0;
+  const concurrency = Math.max(2, Math.min(availableParallelism(), 4, groups.length));
+  await Promise.all(
+    Array.from({ length: concurrency }, async () => {
+      while (nextGroup < groups.length) {
+        const group = groups[nextGroup++];
+        if (group === undefined) {
+          return;
+        }
+        for (const batch of group) {
+          const undo = batch.map((entry) => apply(copy, entry));
+          try {
+            const pkg = batch[0]?.pkg ?? "";
+            const diagnostics = await lint(
+              copy,
+              `packages/${pkg}`,
+              batch.map(({ path }) => path),
+              cachedListEnv
+            );
+            for (const entry of batch) {
+              const own = diagnostics.filter(({ filename }) => filename === entry.path);
+              failures += report(entry.name, `packages/${pkg}/${entry.path}`, entry.expected, own) ? 0 : 1;
+            }
+          } finally {
+            for (const restore of undo.toReversed()) {
+              restore();
+            }
+          }
+        }
       }
-    } finally {
-      for (const restore of undo.toReversed()) {
-        restore();
-      }
-    }
-  }
+    })
+  );
   failures += report(
     "agent marker: added provider fact",
     "packages/catalog/src/marker-probe.ts",
     ["agent-marker"],
-    await addedProviderMarker(copy)
+    await addedProviderMarker(copy, cachedListEnv)
   )
     ? 0
     : 1;
-  const restricted = await restrictedPlugins(copy);
+  const restricted = await restrictedPlugins(copy, cachedListEnv);
   failures += report(
     "typescript-only top-level plugins: Node builtin",
     "packages/sessions/src/plugin-node.ts",
