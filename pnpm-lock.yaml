@@ -196,8 +196,8 @@ catalogs:
       specifier: 0.73.4
       version: 0.73.4
     '@effect/vitest':
-      specifier: 4.1.5
-      version: 4.1.5
+      specifier: 4.2.0
+      version: 4.2.0
     '@fontsource-variable/bricolage-grotesque':
       specifier: 5.3.0
       version: 5.3.0
@@ -253,8 +253,8 @@ catalogs:
       specifier: 2.1.1
       version: 2.1.1
     effect:
-      specifier: 4.1.5
-      version: 4.1.5
+      specifier: 4.2.0
+      version: 4.2.0
     es-toolkit:
       specifier: ^1.53.2
       version: 1.53.2
@@ -520,7 +520,7 @@ importers:
     devDependencies:
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.1.5(@vitest/browser-preview@5.1.0)(@vitest/ui@5.1.0)(@voidzero-dev/vite-plus-core@8.3.8000(@arethetypeswrong/core@0.18.5)(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(yaml@2.9.1))(effect@4.1.5)(vitest@5.1.0)
+        version: 4.2.0(@vitest/browser-preview@5.1.0)(@vitest/ui@5.1.0)(@voidzero-dev/vite-plus-core@8.3.8000(@arethetypeswrong/core@0.18.5)(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(yaml@2.9.1))(effect@4.2.0)(vitest@5.1.0)
       '@perfectpan/lint-config':
         specifier: 'catalog:'
         version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/b007df94b7436e9d2c2f6cd0a7059d036a141ce8(b21c9c68063c7a33f19f71f452fa7c14)
@@ -532,7 +532,7 @@ importers:
         version: 24.19.2
       effect:
         specifier: 'catalog:'
-        version: 4.1.5
+        version: 4.2.0
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -671,7 +671,7 @@ importers:
         version: 24.19.2
       effect:
         specifier: 'catalog:'
-        version: 4.1.5
+        version: 4.2.0
       oxc-parser:
         specifier: 'catalog:'
         version: 0.158.0
@@ -702,7 +702,7 @@ importers:
         version: 0.18.5
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.1.5(@vitest/browser-preview@5.1.0)(@vitest/ui@5.1.0)(@voidzero-dev/vite-plus-core@8.3.8000(@arethetypeswrong/core@0.18.5)(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(yaml@2.9.1))(effect@4.1.5)(vitest@5.1.0)
+        version: 4.2.0(@vitest/browser-preview@5.1.0)(@vitest/ui@5.1.0)(@voidzero-dev/vite-plus-core@8.3.8000(@arethetypeswrong/core@0.18.5)(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(yaml@2.9.1))(effect@4.2.0)(vitest@5.1.0)
       '@perfectpan/lint-config':
         specifier: 'catalog:'
         version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/b007df94b7436e9d2c2f6cd0a7059d036a141ce8(b21c9c68063c7a33f19f71f452fa7c14)
@@ -717,7 +717,7 @@ importers:
         version: 24.19.2
       effect:
         specifier: 'catalog:'
-        version: 4.1.5
+        version: 4.2.0
       publint:
         specifier: 'catalog:'
         version: 0.3.25
@@ -825,7 +825,7 @@ importers:
         version: 0.73.4
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.1.5(@vitest/browser-preview@5.1.0)(@vitest/ui@5.1.0)(@voidzero-dev/vite-plus-core@8.3.8000(@arethetypeswrong/core@0.18.5)(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(yaml@2.9.1))(effect@4.1.5)(vitest@5.1.0)
+        version: 4.2.0(@vitest/browser-preview@5.1.0)(@vitest/ui@5.1.0)(@voidzero-dev/vite-plus-core@8.3.8000(@arethetypeswrong/core@0.18.5)(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(yaml@2.9.1))(effect@4.2.0)(vitest@5.1.0)
       '@perfectpan/lint-config':
         specifier: 'catalog:'
         version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/b007df94b7436e9d2c2f6cd0a7059d036a141ce8(b21c9c68063c7a33f19f71f452fa7c14)
@@ -861,7 +861,7 @@ importers:
         version: 24.19.2
       effect:
         specifier: 'catalog:'
-        version: 4.1.5
+        version: 4.2.0
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -882,7 +882,7 @@ importers:
         version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/b007df94b7436e9d2c2f6cd0a7059d036a141ce8(b21c9c68063c7a33f19f71f452fa7c14)
       effect:
         specifier: 'catalog:'
-        version: 4.1.5
+        version: 4.2.0
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -904,7 +904,7 @@ importers:
         version: 0.73.4
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.1.5(@vitest/browser-preview@5.1.0)(@vitest/ui@5.1.0)(@voidzero-dev/vite-plus-core@8.3.8000(@arethetypeswrong/core@0.18.5)(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(yaml@2.9.1))(effect@4.1.5)(vitest@5.1.0)
+        version: 4.2.0(@vitest/browser-preview@5.1.0)(@vitest/ui@5.1.0)(@voidzero-dev/vite-plus-core@8.3.8000(@arethetypeswrong/core@0.18.5)(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(yaml@2.9.1))(effect@4.2.0)(vitest@5.1.0)
       '@perfectpan/lint-config':
         specifier: 'catalog:'
         version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/b007df94b7436e9d2c2f6cd0a7059d036a141ce8(b21c9c68063c7a33f19f71f452fa7c14)
@@ -913,7 +913,7 @@ importers:
         version: 24.19.2
       effect:
         specifier: 'catalog:'
-        version: 4.1.5
+        version: 4.2.0
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -1840,7 +1840,7 @@ importers:
         version: 24.19.2
       effect:
         specifier: 'catalog:'
-        version: 4.1.5
+        version: 4.2.0
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -1870,7 +1870,7 @@ importers:
     devDependencies:
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.1.5(@vitest/browser-preview@5.1.0)(@vitest/ui@5.1.0)(@voidzero-dev/vite-plus-core@8.3.8000(@arethetypeswrong/core@0.18.5)(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(yaml@2.9.1))(effect@4.1.5)(vitest@5.1.0)
+        version: 4.2.0(@vitest/browser-preview@5.1.0)(@vitest/ui@5.1.0)(@voidzero-dev/vite-plus-core@8.3.8000(@arethetypeswrong/core@0.18.5)(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(yaml@2.9.1))(effect@4.2.0)(vitest@5.1.0)
       '@perfectpan/lint-config':
         specifier: 'catalog:'
         version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/b007df94b7436e9d2c2f6cd0a7059d036a141ce8(b21c9c68063c7a33f19f71f452fa7c14)
@@ -1891,7 +1891,7 @@ importers:
         version: 24.19.2
       effect:
         specifier: 'catalog:'
-        version: 4.1.5
+        version: 4.2.0
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -2147,10 +2147,10 @@ packages:
     resolution: {integrity: sha512-geduC9fV5lEU14M7xo1av2wZx7zNbSslyAAxob3UMGUh3wUGJLme5emsjXULSILBbByt3HpMPaI0HaRFVPJBhg==}
     hasBin: true
 
-  '@effect/vitest@4.1.5':
-    resolution: {integrity: sha512-18u1013wkJtSelk1ZYLc/5aUnluTQyDfi2hAemkJW1GQ9qXw4mtPSiSf0AXZPhesmGCvG1Dk2C4JYD2sz+R72w==}
+  '@effect/vitest@4.2.0':
+    resolution: {integrity: sha512-Aifs7PrGY+6tSYrUjHsnWsdA/DY3RmPiwom0kIbF4U7pf3KwVPe5OllrBhUTQabdFiS4+trc76rPbPEwQBWIfA==}
     peerDependencies:
-      effect: ^4.1.5
+      effect: ^4.2.0
       vitest: '>=5.0.0 <6.0.0'
 
   '@emnapi/core@1.11.2':
@@ -4782,8 +4782,8 @@ packages:
   dom-accessibility-api@0.5.16:
     resolution: {integrity: sha512-X7BJ2yElsnOJ30pZF4uIIDfBEVgF4XEBxL9Bxhy6dnrm5hkzqmsWHGTiHqRiITNhMyFLyAiWndIJP7Z1NTteDg==}
 
-  effect@4.1.5:
-    resolution: {integrity: sha512-xyR20KhQI0vg2gD8ILUSQRTTESEYJ0JKdP+QD8J37xbwPTqXRxFM/l0+vUVD9fuSvoYruoTqyt33C4FZv1s4TQ==}
+  effect@4.2.0:
+    resolution: {integrity: sha512-F5lnrhVrAME4UWzeguo4Wi7PEKzWB9hLWa23FU1ZN5j3mY0EgJkLw0Oi+7Xu06IS+ek6Lyhop1lT3mN0+f6yvQ==}
 
   electron-to-chromium@1.5.478:
     resolution: {integrity: sha512-pftG+ma5Lm8O6/p45bhYT6StBN5ziQymaRzmCZwFl8DwWHKPPD93FdOmP1aqftcepolQYvrcyTLa17kE8Yf+jg==}
@@ -6924,9 +6924,9 @@ snapshots:
       '@effect/tsgo-win32-arm64': 0.73.4
       '@effect/tsgo-win32-x64': 0.73.4
 
-  '@effect/vitest@4.1.5(@vitest/browser-preview@5.1.0)(@vitest/ui@5.1.0)(@voidzero-dev/vite-plus-core@8.3.8000(@arethetypeswrong/core@0.18.5)(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(yaml@2.9.1))(effect@4.1.5)(vitest@5.1.0)':
+  '@effect/vitest@4.2.0(@vitest/browser-preview@5.1.0)(@vitest/ui@5.1.0)(@voidzero-dev/vite-plus-core@8.3.8000(@arethetypeswrong/core@0.18.5)(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(yaml@2.9.1))(effect@4.2.0)(vitest@5.1.0)':
     dependencies:
-      effect: 4.1.5
+      effect: 4.2.0
       vitest: 5.1.0(@types/node@24.19.2)(@vitest/browser-preview@5.1.0)(@vitest/ui@5.1.0)(@voidzero-dev/vite-plus-core@8.3.8000(@arethetypeswrong/core@0.18.5)(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(yaml@2.9.1))
     transitivePeerDependencies:
       - '@vitest/browser-preview'
@@ -9046,7 +9046,7 @@ snapshots:
 
   dom-accessibility-api@0.5.16: {}
 
-  effect@4.1.5: {}
+  effect@4.2.0: {}
 
   electron-to-chromium@1.5.478: {}
 
