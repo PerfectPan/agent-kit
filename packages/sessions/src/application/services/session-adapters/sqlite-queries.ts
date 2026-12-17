@@ -1,33 +1,14 @@
-import { definedFields, err, ok, type Result } from "@rivus/agent-kit-catalog/public";
+import { err, ok, type Result } from "@rivus/agent-kit-catalog/public";
 import * as z from "zod/mini";
 
 import { lenient } from "../../../lib/lenient.js";
 import { type ReadFailed, type SessionNotFound } from "../../../domain/session/errors/session-read-error.js";
-import { type CompactionPayload } from "../../../domain/transcript/value-objects/transcript-event.js";
-import { type Capability } from "../../../domain/transcript/value-objects/transcript.js";
 import type { SessionPlatform } from "../../spi.js";
 import { readFailed, thrown } from "../files/io-failure.js";
-import type { SqliteSessionLayout, SqliteSessionMessage } from "./sqlite.js";
-import { type Compaction } from "./sqlite-parts.js";
+import type { SqliteSessionLayout } from "./sqlite.js";
 
 /** An open SQLite database of the platform. */
 export type SqliteDatabase = ReturnType<NonNullable<SessionPlatform["sqlite"]>["open"]>;
-
-/** Everything a session of this layout can show; each transcript lists the subset its rows show. */
-const CAPABILITIES: readonly Capability[] = [
-  "requests",
-  "usage",
-  "durations",
-  "reasoning",
-  "compaction",
-  "compactionTokens",
-  "subagents"
-];
-
-/** `systemPrompt` joins the list only when the layout reads prompt snapshot entries. */
-export function adapterCapabilities(layout: SqliteSessionLayout): readonly Capability[] {
-  return layout.promptSnapshots === undefined ? CAPABILITIES : [...CAPABILITIES, "systemPrompt"];
-}
 
 /** SQLite hands back `null | number | bigint | string | Uint8Array`; a column of another type reads as 0 or "". */
 const IntegerColumn = z.catch(
@@ -171,51 +152,12 @@ export function parseMessageKey(value: unknown): MessageKey {
   return z.parse(MessageKeySchema, value);
 }
 
-/**
- * How long a stored assistant message's model request took: `completed − created` when both are finite and the
- * completion does not precede the creation, else absent. The session reader emits it as the request's `durationMs`
- * and the usage decoder as the record's.
- */
-export function requestDuration(message: Pick<SqliteSessionMessage, "created" | "completed">): number | undefined {
-  const { created, completed } = message;
-  if (
-    created === undefined ||
-    completed === undefined ||
-    !Number.isFinite(created) ||
-    !Number.isFinite(completed) ||
-    completed < created
-  ) {
-    return undefined;
-  }
-  const duration = completed - created;
-  return Number.isFinite(duration) ? duration : undefined;
-}
-
 export function parseJson(text: string): { ok: true; value: unknown } | { ok: false } {
   try {
     return { ok: true, value: JSON.parse(text) as unknown };
   } catch {
     return { ok: false };
   }
-}
-
-export function compactionSourceKey(table: string, rowid: number): string {
-  return `${table}:${rowid}`;
-}
-
-export function recordMessageCompaction(
-  compactions: Map<string, Compaction>,
-  table: string,
-  rowid: number,
-  compaction: SqliteSessionMessage["compaction"]
-): { readonly sourceKey: string; readonly payload: CompactionPayload } {
-  const sourceKey = compactionSourceKey(table, rowid);
-  const payload: CompactionPayload = definedFields({
-    trigger: compaction?.trigger,
-    preTokens: compaction?.preTokens
-  });
-  compactions.set(`row:${sourceKey}`, { sourceKey, priority: 3, payload });
-  return { sourceKey, payload };
 }
 
 /** Opens the database read-only, or a `ReadFailed` when the platform has no SQLite or the open throws. */

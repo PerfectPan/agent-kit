@@ -19,32 +19,29 @@ import { markOrphanToolResults } from "../../../domain/transcript/services/tool-
 import { promptSnapshot, snapshotHasSystemPrompt } from "../../../domain/transcript/services/prompt-snapshot.js";
 import { MAIN_LANE_ID } from "../../../domain/transcript/services/turns.js";
 import { type SkippedRecord, type SourcePointer } from "../../../domain/transcript/value-objects/source-pointer.js";
-import {
-  type CompactionPayload,
-  type TranscriptEvent
-} from "../../../domain/transcript/value-objects/transcript-event.js";
+import { type TranscriptEvent } from "../../../domain/transcript/value-objects/transcript-event.js";
 import {
   type Capability,
   type Transcript,
   type TranscriptSession
 } from "../../../domain/transcript/value-objects/transcript.js";
-import { type Usage } from "../../../domain/usage/value-objects/usage.js";
 import type { LoadOptions, SessionAdapter, SessionPlatform, SessionReadError } from "../../spi.js";
 import { readFailed, thrown } from "../files/io-failure.js";
 import { statBelowRoot } from "../files/walk.js";
+import { type SqliteSessionMessage, requestDuration } from "../usage-decoders/sqlite.js";
 import { mergeLanes } from "./lane-merge.js";
 import {
   type Compaction,
+  compactionSourceKey,
   partOf,
   partStartTime,
+  recordMessageCompaction,
   rememberCompaction,
   type SqliteSessionPart,
   toolEndTime,
   toolOutputOf
 } from "./sqlite-parts.js";
 import {
-  adapterCapabilities,
-  compactionSourceKey,
   discoverableSessions,
   openDatabase,
   parseJson,
@@ -53,8 +50,6 @@ import {
   type Queries,
   queriesForDatabase,
   readRows,
-  recordMessageCompaction,
-  requestDuration,
   type SessionRow,
   type SessionRows,
   sessionTree,
@@ -63,32 +58,20 @@ import {
 } from "./sqlite-queries.js";
 import { summarizeSqliteSession } from "./sqlite-summarize.js";
 
-/**
- * A stored `message` row's JSON as the shared reader uses it. Each agent parses its own message JSON into this,
- * since the model field's spelling and the meaning of the token counts differ between agents.
- */
-export interface SqliteSessionMessage {
-  readonly role: string;
-  readonly model: string | undefined;
-  readonly finish: string | undefined;
-  /** The message's own creation time; the row's `time_created` stands in when it is absent. */
-  readonly created: number | undefined;
-  readonly completed?: number | undefined;
-  readonly usage: Usage | undefined;
-  /** True when this message was copied from a parent session (e.g. fork/side-chat/workflow seed) and must be skipped when attached as a child lane. */
-  readonly inherited?: boolean | undefined;
-  /** Inline prompt text when a user message stores its text directly on the message row (OpenCode v2). */
-  readonly text?: string | undefined;
-  /** Inline content blocks stored inside the message JSON (OpenCode v2 rows migrated from v1). */
-  readonly content?: readonly unknown[] | undefined;
-  /** Compaction boundary metadata when a message row itself represents a compaction (OpenCode v2). */
-  readonly compaction?:
-    | {
-        readonly status?: string | undefined;
-        readonly trigger?: CompactionPayload["trigger"] | undefined;
-        readonly preTokens?: number | undefined;
-      }
-    | undefined;
+/** Everything a session of this layout can show; each transcript lists the subset its rows show. */
+const CAPABILITIES: readonly Capability[] = [
+  "requests",
+  "usage",
+  "durations",
+  "reasoning",
+  "compaction",
+  "compactionTokens",
+  "subagents"
+];
+
+/** `systemPrompt` joins the list only when the layout reads prompt snapshot entries. */
+function adapterCapabilities(layout: SqliteSessionLayout): readonly Capability[] {
+  return layout.promptSnapshots === undefined ? CAPABILITIES : [...CAPABILITIES, "systemPrompt"];
 }
 
 /**
@@ -295,19 +278,20 @@ function translate(
         )
       );
     } else if (part.type === "compaction") {
+      if (inline) {
+        return;
+      }
       const sourceKey = compactionSourceKey(partSource.sqlite!.table, partSource.sqlite!.rowid);
       const payload = rememberCompaction(compactions, part, role, sourceKey);
       if (payload === undefined) {
-        if (!inline) {
-          skip(partSource, `compaction:${part.timelineStatus}`);
-        }
+        skip(partSource, `compaction:${part.timelineStatus}`);
       } else {
         events.push(
           baseEvent(
             { ...partSource, value: partValue },
             "compaction",
             payload,
-            definedFields({ id: inline ? partId : undefined, ts, requestId: requestKey })
+            definedFields({ ts, requestId: requestKey })
           )
         );
       }
@@ -380,10 +364,11 @@ function translate(
       skip(messageSource, "invalid-message");
       continue;
     }
+    const isMessageCompaction = message.role === "compaction" && message.compaction !== undefined;
     if (
       message.role === "user" ||
       message.role === "assistant" ||
-      message.role === "compaction" ||
+      isMessageCompaction ||
       (skipInherited && message.inherited)
     ) {
       partsByMessage.delete(messageRow.id);
@@ -433,16 +418,16 @@ function translate(
       continue;
     }
 
-    if (message.role === "compaction") {
-      const status = message.compaction?.status;
-      if (status !== undefined && status !== "completed") {
-        skip(messageSource, `compaction:${status}`);
+    if (isMessageCompaction) {
+      const compaction = message.compaction!;
+      if (compaction.status !== "completed") {
+        skip(messageSource, `compaction:${compaction.status ?? "unknown"}`);
       } else {
         const requestKey = message.usage !== undefined ? `request:${messageRow.id}` : undefined;
         if (requestKey !== undefined) {
           emitRequest(messageSource, messageValue, messageRow.id, created, requestKey, message);
         }
-        const { payload } = recordMessageCompaction(compactions, tables.message, messageRow.rowid, message.compaction);
+        const { payload } = recordMessageCompaction(compactions, tables.message, messageRow.rowid, compaction);
         events.push(
           baseEvent(
             { ...messageSource, value: messageValue },
@@ -588,11 +573,13 @@ export function createSqliteSessionAdapter(layout: SqliteSessionLayout): Session
     }
   }
 
+  const capabilities = adapterCapabilities(layout);
+
   return {
     specificationVersion: "sessions-v1",
     agent,
     displayName: agent,
-    capabilities: adapterCapabilities(layout),
+    capabilities,
     roots: (home) => [home.path],
     async *discover(platform, root, options = {}) {
       const path = joinPath(root, layout.databaseFile);
@@ -687,7 +674,7 @@ export function createSqliteSessionAdapter(layout: SqliteSessionLayout): Session
           transcript.events = mergeLanes(lanes);
           markOrphanToolResults(transcript.events);
           assignSeq(transcript.events);
-          transcript.capabilities = capabilitiesOf(transcript.events, sessions.length - 1, adapterCapabilities(layout));
+          transcript.capabilities = capabilitiesOf(transcript.events, sessions.length - 1, capabilities);
           return ok(transcript);
         } catch (error) {
           options.signal?.throwIfAborted();
@@ -698,7 +685,7 @@ export function createSqliteSessionAdapter(layout: SqliteSessionLayout): Session
       withSession(platform, ref, options.signal, (database, queries, sessionId) => {
         try {
           options.signal?.throwIfAborted();
-          return summarizeSqliteSession(layout, queries, database, ref.path, sessionId, options);
+          return summarizeSqliteSession(layout, queries, database, ref.path, sessionId, capabilities, options);
         } catch (error) {
           options.signal?.throwIfAborted();
           return err(thrown(ref.path, error));

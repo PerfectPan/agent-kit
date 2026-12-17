@@ -15,27 +15,26 @@ import { requestUsage } from "../../../domain/transcript/services/turns.js";
 import { type Capability } from "../../../domain/transcript/value-objects/transcript.js";
 import { type Usage } from "../../../domain/usage/value-objects/usage.js";
 import type { SessionReadError } from "../../spi.js";
+import { type SqliteSessionMessage, requestDuration } from "../usage-decoders/sqlite.js";
 import { advanceTime, mergeLanes } from "./lane-merge.js";
 import type { SqliteSessionLayout } from "./sqlite.js";
 import {
   type Compaction,
+  compactionSourceKey,
   partOf,
   partStartTime,
+  recordMessageCompaction,
   rememberCompaction,
   type SqliteSessionPart,
   toolEndTime
 } from "./sqlite-parts.js";
 import {
-  adapterCapabilities,
-  compactionSourceKey,
   parseIntegerColumn,
   parseJson,
   parseMessageKey,
   parseSessionRow,
   parseTextColumn,
   type Queries,
-  recordMessageCompaction,
-  requestDuration,
   sessionTree,
   type SqliteDatabase
 } from "./sqlite-queries.js";
@@ -62,6 +61,7 @@ export function summarizeSqliteSession(
   database: SqliteDatabase,
   path: string,
   sessionId: string,
+  allCapabilities: readonly Capability[],
   options: { signal?: AbortSignal; prompts?: SessionPromptsOptions }
 ): Result<SessionSummaryWithPrompts, SessionReadError> {
   const root = database.prepare(queries.session).get(sessionId);
@@ -82,9 +82,36 @@ export function summarizeSqliteSession(
     // advance the clock of the following request.
     const steps: SummaryStep[] = [];
     let priorTs = -Infinity;
-    const recordAssistantPart = (part: SqliteSessionPart, partTs: number, sourceKey: string, role: string): void => {
+    const recordRequest = (ts: number, message: SqliteSessionMessage): void => {
+      const durationMs = requestDuration(message);
+      seen.add("requests");
+      if (message.usage !== undefined) {
+        seen.add("usage");
+      }
+      if (durationMs !== undefined) {
+        seen.add("durations");
+      }
+      steps.push({ kind: "request", priorTs, ts, model: message.model, usage: message.usage, durationMs });
+      priorTs = -Infinity;
+    };
+    const recordPrompt = (ts: number, text: string): void => {
+      priorTs = advanceTime(priorTs, ts);
+      if (session.id === sessionId) {
+        totals.turns += 1;
+        // Main-lane order is invariant under the merge, so these are already the earliest candidates.
+        if (prompts.list !== undefined && prompts.list.length < (options.prompts?.limit ?? 0)) {
+          prompts.add(text);
+        }
+      }
+    };
+    const recordAssistantPart = (
+      part: SqliteSessionPart,
+      partTs: number,
+      sourceKey: string | undefined,
+      role: string
+    ): void => {
       if (part.type === "compaction") {
-        if (rememberCompaction(compactions, part, role, sourceKey) !== undefined) {
+        if (sourceKey !== undefined && rememberCompaction(compactions, part, role, sourceKey) !== undefined) {
           steps.push({ kind: "compaction", priorTs, ts: partTs, sourceKey });
           priorTs = -Infinity;
         }
@@ -123,65 +150,38 @@ export function summarizeSqliteSession(
       options.signal?.throwIfAborted();
       const json = parseJson(parseTextColumn(messageData.get(key.rowid)?.data));
       const message = json.ok ? layout.message(json.value, key.type) : undefined;
+      const isMessageCompaction = message?.role === "compaction" && message.compaction !== undefined;
       if (
         message === undefined ||
         (session.id !== sessionId && message.inherited) ||
-        (message.role !== "user" && message.role !== "assistant" && message.role !== "compaction")
+        (message.role !== "user" && message.role !== "assistant" && !isMessageCompaction)
       ) {
         continue;
       }
       const ts = message.created ?? key.time_created;
-      if (message.role === "compaction") {
-        const status = message.compaction?.status;
-        if (status !== undefined && status !== "completed") {
+      if (isMessageCompaction) {
+        const compaction = message.compaction!;
+        if (compaction.status !== "completed") {
           continue;
         }
         if (message.usage !== undefined) {
-          const durationMs = requestDuration(message);
-          seen.add("requests");
-          seen.add("usage");
-          if (durationMs !== undefined) {
-            seen.add("durations");
-          }
-          steps.push({ kind: "request", priorTs, ts, model: message.model, usage: message.usage, durationMs });
-          priorTs = -Infinity;
+          recordRequest(ts, message);
         }
-        const { sourceKey } = recordMessageCompaction(
-          compactions,
-          queries.tables.message,
-          key.rowid,
-          message.compaction
-        );
+        const { sourceKey } = recordMessageCompaction(compactions, queries.tables.message, key.rowid, compaction);
         steps.push({ kind: "compaction", priorTs, ts, sourceKey });
         priorTs = -Infinity;
         continue;
       }
       if (message.role === "user" && message.text) {
-        priorTs = advanceTime(priorTs, ts);
-        if (session.id === sessionId) {
-          totals.turns += 1;
-          if (prompts.list !== undefined && prompts.list.length < (options.prompts?.limit ?? 0)) {
-            prompts.add(message.text);
-          }
-        }
+        recordPrompt(ts, message.text);
       }
       if (message.role === "assistant") {
-        const durationMs = requestDuration(message);
-        seen.add("requests");
-        if (message.usage !== undefined) {
-          seen.add("usage");
-        }
-        if (durationMs !== undefined) {
-          seen.add("durations");
-        }
-        steps.push({ kind: "request", priorTs, ts, model: message.model, usage: message.usage, durationMs });
-        priorTs = -Infinity;
+        recordRequest(ts, message);
         if (message.content !== undefined) {
-          const sourceKey = compactionSourceKey(queries.tables.message, key.rowid);
           for (const block of message.content) {
             const part = partOf(block);
             if (part !== undefined) {
-              recordAssistantPart(part, partStartTime(part, ts), sourceKey, message.role);
+              recordAssistantPart(part, partStartTime(part, ts), undefined, message.role);
             }
           }
         }
@@ -201,14 +201,7 @@ export function summarizeSqliteSession(
               priorTs = -Infinity;
             }
           } else if (part.type === "text" && part.text) {
-            priorTs = advanceTime(priorTs, ts);
-            if (session.id === sessionId) {
-              totals.turns += 1;
-              // Main-lane order is invariant under the merge, so these are already the earliest candidates.
-              if (prompts.list !== undefined && prompts.list.length < (options.prompts?.limit ?? 0)) {
-                prompts.add(part.text);
-              }
-            }
+            recordPrompt(ts, part.text);
           }
         } else {
           recordAssistantPart(part, partTs, sourceKey, message.role);
@@ -247,6 +240,6 @@ export function summarizeSqliteSession(
     addRequest(totals, requestUsage({ payload: { granularity: "request", model, usage, durationMs } }));
     addRequestDuration(totals, durationMs);
   }
-  const capabilities = adapterCapabilities(layout).filter((capability) => seen.has(capability));
+  const capabilities = allCapabilities.filter((capability) => seen.has(capability));
   return ok(finishPass(totals, capabilities, sessions.length - 1, prompts.list));
 }

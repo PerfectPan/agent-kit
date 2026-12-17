@@ -137,11 +137,44 @@ describe("opencode message usage", () => {
       })
     );
     for (const type of ["user", "idle", "system", "synthetic"]) {
-      expect(opencodeMessageUsage({ text: "x", time: { created: 1000 } }, { type, source })).toBeUndefined();
+      expect(
+        opencodeMessageUsage(
+          {
+            role: "assistant",
+            time: { created: 1000, completed: 2000 },
+            tokens: { input: 5, output: 2 }
+          },
+          { type, source }
+        )
+      ).toBeUndefined();
     }
+    // Row type wins over a conflicting JSON role, and v1 rows without row.type ignore v2-only fields.
+    expect(
+      opencodeMessageUsage(
+        { role: "user", time: { created: 1000, completed: 2000 }, tokens: { input: 5, output: 2 } },
+        { id: "msg_override", type: "assistant", source }
+      )
+    ).toMatchObject({ requestId: "msg_override", usage: { inputTokens: 5, outputTokens: 2 } });
+    expect(
+      opencodeMessageUsage(
+        { role: "compaction", status: "completed", time: { created: 1000 }, tokens: { input: 5, output: 2 } },
+        row()
+      )
+    ).toBeUndefined();
+    expect(
+      opencodeMessageUsage(
+        {
+          role: "assistant",
+          model: { id: "nested", providerID: "p" },
+          time: { created: 1000, completed: 2000 },
+          tokens: { input: 1, output: 1 }
+        },
+        row()
+      )
+    ).not.toHaveProperty("model");
   });
 
-  it("counts completed v2 compaction rows with tokens and ignores token-less or running ones", () => {
+  it("counts completed or errored v2 compaction rows with tokens and does not settle running ones early", () => {
     expect(
       opencodeMessageUsage(
         {
@@ -171,6 +204,14 @@ describe("opencode message usage", () => {
         }
       })
     );
+    for (const status of ["error", "failed"]) {
+      expect(
+        opencodeMessageUsage(
+          { status, time: { created: 3000 }, tokens: { input: 4, output: 2 } },
+          { id: `msg_cmp_${status}`, type: "compaction", created: 3000, source }
+        )
+      ).toMatchObject({ requestId: `msg_cmp_${status}`, timestamp: 3000, usage: { inputTokens: 4, outputTokens: 2 } });
+    }
     // Migrated v1 compaction rows carry status:"completed" without tokens.
     expect(
       opencodeMessageUsage(
@@ -178,15 +219,15 @@ describe("opencode message usage", () => {
         { id: "msg_cmp_old", sessionId: "ses_v2", type: "compaction", created: 3000, source }
       )
     ).toBeUndefined();
-    // An in-flight compaction waits until it completes or the decode is final.
+    // An in-flight compaction waits even if time.completed is present, settling only when the decode is final.
     const inFlight = {
       status: "running",
-      time: { created: 3000 },
+      time: { created: 3000, completed: 3500 },
       tokens: { input: 1, output: 1 }
     };
     expect(opencodeMessageUsage(inFlight, { id: "msg_cmp_run", type: "compaction", source })).toBe("running");
-    expect(
-      opencodeMessageUsage(inFlight, { id: "msg_cmp_run", type: "compaction", settledAt: 4000, source })
-    ).toMatchObject({ timestamp: 3000 });
+    const settled = opencodeMessageUsage(inFlight, { id: "msg_cmp_run", type: "compaction", settledAt: 4000, source });
+    expect(settled).toMatchObject({ timestamp: 3000 });
+    expect(settled).not.toHaveProperty("durationMs");
   });
 });

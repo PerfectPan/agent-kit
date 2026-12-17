@@ -16,6 +16,13 @@ import {
 } from "@rivus/agent-kit-sessions/public";
 import { sessionAdapterConformance, type ConformanceSession } from "@rivus/agent-kit-testing/public";
 import { opencodeSessionAdapter } from "../src/sessions.js";
+import {
+  createV2SessionTables,
+  guardBoundedSummarize,
+  insertV2Messages,
+  insertV2Parts,
+  insertV2Sessions
+} from "./fixtures/sqlite.js";
 
 const tempRoot = await mkdtemp(posix.join(tmpdir(), "agent-kit-opencode-"));
 afterAll(() => rm(tempRoot, { recursive: true, force: true }));
@@ -319,38 +326,7 @@ describe("opencode adapter", () => {
     if (!loaded.ok) {
       return;
     }
-    const base = platform.sqlite;
-    // The bounded summarize fetches each message's data by rowid through `get`; an `all` that selects the message
-    // table with its `data` column materializes the whole transcript.
-    const guarded: SessionPlatform = {
-      ...platform,
-      sqlite: {
-        open: (path, options) => {
-          const db = base!.open(path, options);
-          const prepare = db.prepare.bind(db);
-          return {
-            exec: (sql) => db.exec(sql),
-            prepare: (sql) => {
-              const statement = prepare(sql);
-              const guard = (): void => {
-                if (/from\s+message(?:\s|$)/i.test(sql) && /\bdata\b/.test(sql)) {
-                  throw new Error(`materialized message data: ${sql}`);
-                }
-              };
-              return {
-                run: (...params: Parameters<typeof statement.run>) => statement.run(...params),
-                get: (...params: Parameters<typeof statement.get>) => statement.get(...params),
-                all: (...params: Parameters<typeof statement.all>) => {
-                  guard();
-                  return statement.all(...params);
-                }
-              };
-            },
-            close: () => db.close()
-          };
-        }
-      }
-    };
+    const guarded = guardBoundedSummarize(platform, { message: "message", part: "part" });
     const summary = await opencodeSessionAdapter.summarize!(guarded, ref);
     expect(summary.ok).toBe(true);
     if (!summary.ok) {
@@ -507,249 +483,193 @@ const v2DbPath = posix.join(v2Root, "opencode.db");
 
 function createV2Database(): { sessions: ConformanceSession[] } {
   const db = new DatabaseSync(v2DbPath);
-  db.exec(`
-    create table session (
-      id text primary key,
-      title text not null,
-      directory text not null,
-      time_created integer not null,
-      time_updated integer not null,
-      version text not null
-    );
-    create table message (
-      id text primary key,
-      session_id text not null,
-      time_created integer not null,
-      data text not null
-    );
-    create table part (
-      id text primary key,
-      message_id text not null,
-      session_id text not null,
-      time_created integer not null,
-      data text not null
-    );
-    create table session_v2 (
-      id text primary key,
-      parent_id text,
-      title text,
-      directory text not null,
-      time_created integer not null,
-      time_updated integer not null,
-      version text not null
-    );
-    create table session_message (
-      id text primary key,
-      session_id text not null,
-      type text not null,
-      seq integer not null,
-      time_created integer not null,
-      time_updated integer not null,
-      data text not null
-    );
-    create table session_part (
-      message_id text not null,
-      session_id text not null,
-      ordinal integer not null,
-      type text not null,
-      call_id text,
-      time_created integer not null,
-      time_updated integer not null,
-      data text not null,
-      primary key (message_id, ordinal)
-    );
-  `);
+  createV2SessionTables(db, { legacy: true });
   // Legacy row that must be ignored once session_v2 / session_message / session_part exist.
   db.prepare(
     "insert into session (id, title, directory, time_created, time_updated, version) values (?, ?, ?, ?, ?, ?)"
   ).run("ses_stale_v1", "Stale", "/u/me/work", 100, 100, "1.18.5");
 
-  const session = db.prepare(
-    "insert into session_v2 (id, parent_id, title, directory, time_created, time_updated, version) values (?, ?, ?, ?, ?, ?, ?)"
-  );
-  const message = db.prepare(
-    "insert into session_message (id, session_id, type, seq, time_created, time_updated, data) values (?, ?, ?, ?, ?, ?, ?)"
-  );
-  const part = db.prepare(
-    "insert into session_part (message_id, session_id, ordinal, type, call_id, time_created, time_updated, data) values (?, ?, ?, ?, ?, ?, ?, ?)"
-  );
-
-  // Native v2 session with session_part rows, tool completion + error, compaction with tokens, control rows and a child lane.
-  session.run("ses_v2_native", null, "Native v2 session", "/u/me/work", 1000, 6000, "2.5.1");
-  message.run(
-    "msg_u1",
-    "ses_v2_native",
-    "user",
-    1,
-    1000,
-    1000,
-    JSON.stringify({ text: "hello v2", time: { created: 1000 } })
-  );
-  message.run(
-    "msg_a1",
-    "ses_v2_native",
-    "assistant",
-    2,
-    2000,
-    3000,
-    JSON.stringify({
-      model: { id: "gemini-4-neon", providerID: "google-ai-plan", variant: "xhigh" },
-      finish: "tool-calls",
-      content: [],
-      time: { created: 2000, completed: 3000 },
-      tokens: { input: 20, output: 10, reasoning: 5, cache: { read: 80, write: 0 } }
-    })
-  );
-  part.run(
-    "msg_a1",
-    "ses_v2_native",
-    0,
-    "reasoning",
-    null,
-    2100,
-    2200,
-    JSON.stringify({ type: "reasoning", text: "plan", time: { created: 2100, completed: 2200 } })
-  );
-  part.run(
-    "msg_a1",
-    "ses_v2_native",
-    1,
-    "tool",
-    "call_ok",
-    2300,
-    2400,
-    JSON.stringify({
+  insertV2Sessions(db, [
+    { id: "ses_v2_native", title: "Native v2 session", time_created: 1000, time_updated: 6000 },
+    { id: "ses_v2_child", parent_id: "ses_v2_native", title: "Review", time_created: 3100, time_updated: 3500 },
+    { id: "ses_v2_migrated", title: "Migrated session", time_created: 7000, time_updated: 8000, version: "1.18.5" }
+  ]);
+  insertV2Messages(db, [
+    // Native v2 session: session_part rows, tool completion + error, compaction with tokens, control row and child lane.
+    {
+      id: "msg_u1",
+      session_id: "ses_v2_native",
+      type: "user",
+      seq: 1,
+      time_created: 1000,
+      data: { text: "hello v2", time: { created: 1000 } }
+    },
+    {
+      id: "msg_a1",
+      session_id: "ses_v2_native",
+      type: "assistant",
+      seq: 2,
+      time_created: 2000,
+      time_updated: 3000,
+      data: {
+        model: { id: "gemini-4-neon", providerID: "google-ai-plan", variant: "xhigh" },
+        finish: "tool-calls",
+        content: [],
+        time: { created: 2000, completed: 3000 },
+        tokens: { input: 20, output: 10, reasoning: 5, cache: { read: 80, write: 0 } }
+      }
+    },
+    {
+      id: "msg_cmp1",
+      session_id: "ses_v2_native",
+      type: "compaction",
+      seq: 3,
+      time_created: 4000,
+      time_updated: 4005,
+      data: {
+        status: "completed",
+        reason: "auto",
+        preCompactTokenCount: 500,
+        model: { id: "gemini-4-neon", providerID: "google-ai-plan" },
+        time: { created: 4000 },
+        tokens: { input: 5, output: 3, reasoning: 2, cache: { read: 45, write: 0 } }
+      }
+    },
+    {
+      id: "msg_idle1",
+      session_id: "ses_v2_native",
+      type: "idle",
+      seq: 4,
+      time_created: 4100,
+      data: { outcome: "succeeded", time: { created: 4100 } }
+    },
+    {
+      id: "msg_cu1",
+      session_id: "ses_v2_child",
+      type: "user",
+      seq: 1,
+      time_created: 3100,
+      data: { text: "subagent prompt", time: { created: 3100 } }
+    },
+    {
+      id: "msg_ca1",
+      session_id: "ses_v2_child",
+      type: "assistant",
+      seq: 2,
+      time_created: 3200,
+      time_updated: 3500,
+      data: {
+        model: { id: "gemini-4-hydrogen", providerID: "google-ai-plan" },
+        finish: "stop",
+        content: [],
+        time: { created: 3200, completed: 3500 },
+        tokens: { input: 10, output: 4, reasoning: 1, cache: { read: 20, write: 0 } }
+      }
+    },
+    // Migrated v1->v2 session: parts live inline in session_message.data.content with no session_part rows.
+    {
+      id: "msg_mu1",
+      session_id: "ses_v2_migrated",
+      type: "user",
+      seq: 1,
+      time_created: 7000,
+      data: { text: "migrated prompt", time: { created: 7000 } }
+    },
+    {
+      id: "msg_ma1",
+      session_id: "ses_v2_migrated",
+      type: "assistant",
+      seq: 2,
+      time_created: 7100,
+      time_updated: 7500,
+      data: {
+        model: { id: "deepseek-v4-pro", providerID: "deepseek" },
+        finish: "stop",
+        time: { created: 7100, completed: 7500 },
+        tokens: { input: 12, output: 6, reasoning: 2, cache: { read: 88, write: 0 } },
+        content: [
+          { type: "reasoning", text: "inline thought", time: { created: 7200, completed: 7250 } },
+          {
+            type: "tool",
+            id: "call_inline",
+            name: "read",
+            time: { created: 7300, completed: 7350 },
+            state: { status: "completed", input: { filePath: "/a" }, content: [{ type: "text", text: "file body" }] }
+          },
+          { type: "text", text: "inline answer" }
+        ]
+      }
+    },
+    {
+      id: "msg_mcmp",
+      session_id: "ses_v2_migrated",
+      type: "compaction",
+      seq: 3,
+      time_created: 7600,
+      data: { status: "completed", reason: "manual", time: { created: 7600 } }
+    }
+  ]);
+  insertV2Parts(db, [
+    {
+      message_id: "msg_a1",
+      session_id: "ses_v2_native",
+      ordinal: 0,
+      type: "reasoning",
+      time_created: 2100,
+      time_updated: 2200,
+      data: { type: "reasoning", text: "plan", time: { created: 2100, completed: 2200 } }
+    },
+    {
+      message_id: "msg_a1",
+      session_id: "ses_v2_native",
+      ordinal: 1,
       type: "tool",
-      id: "call_ok",
-      name: "shell",
-      time: { created: 2300, completed: 2400 },
-      state: { status: "completed", input: { command: "pwd" }, content: [{ type: "text", text: "/u/me/work" }] }
-    })
-  );
-  part.run(
-    "msg_a1",
-    "ses_v2_native",
-    2,
-    "tool",
-    "call_err",
-    2500,
-    2600,
-    JSON.stringify({
+      call_id: "call_ok",
+      time_created: 2300,
+      time_updated: 2400,
+      data: {
+        type: "tool",
+        id: "call_ok",
+        name: "shell",
+        time: { created: 2300, completed: 2400 },
+        state: { status: "completed", input: { command: "pwd" }, content: [{ type: "text", text: "/u/me/work" }] }
+      }
+    },
+    {
+      message_id: "msg_a1",
+      session_id: "ses_v2_native",
+      ordinal: 2,
       type: "tool",
-      id: "call_err",
-      name: "read",
-      time: { created: 2500, completed: 2600 },
-      state: { status: "error", input: { path: "/missing" }, error: { type: "tool.execution", message: "not found" } }
-    })
-  );
-  part.run("msg_a1", "ses_v2_native", 3, "text", null, 2700, 2800, JSON.stringify({ type: "text", text: "done" }));
-  message.run(
-    "msg_cmp1",
-    "ses_v2_native",
-    "compaction",
-    3,
-    4000,
-    4005,
-    JSON.stringify({
-      status: "completed",
-      reason: "auto",
-      preCompactTokenCount: 500,
-      model: { id: "gemini-4-neon", providerID: "google-ai-plan" },
-      time: { created: 4000 },
-      tokens: { input: 5, output: 3, reasoning: 2, cache: { read: 45, write: 0 } }
-    })
-  );
-  message.run(
-    "msg_idle1",
-    "ses_v2_native",
-    "idle",
-    4,
-    4100,
-    4100,
-    JSON.stringify({ outcome: "succeeded", time: { created: 4100 } })
-  );
-
-  session.run("ses_v2_child", "ses_v2_native", "Review", "/u/me/work", 3100, 3500, "2.5.1");
-  message.run(
-    "msg_cu1",
-    "ses_v2_child",
-    "user",
-    1,
-    3100,
-    3100,
-    JSON.stringify({ text: "subagent prompt", time: { created: 3100 } })
-  );
-  message.run(
-    "msg_ca1",
-    "ses_v2_child",
-    "assistant",
-    2,
-    3200,
-    3500,
-    JSON.stringify({
-      model: { id: "gemini-4-hydrogen", providerID: "google-ai-plan" },
-      finish: "stop",
-      content: [],
-      time: { created: 3200, completed: 3500 },
-      tokens: { input: 10, output: 4, reasoning: 1, cache: { read: 20, write: 0 } }
-    })
-  );
-  part.run(
-    "msg_ca1",
-    "ses_v2_child",
-    0,
-    "text",
-    null,
-    3400,
-    3500,
-    JSON.stringify({ type: "text", text: "subagent ok" })
-  );
-
-  // Migrated v1->v2 session: parts live inline in session_message.data.content with no session_part rows.
-  session.run("ses_v2_migrated", null, "Migrated session", "/u/me/work", 7000, 8000, "1.18.5");
-  message.run(
-    "msg_mu1",
-    "ses_v2_migrated",
-    "user",
-    1,
-    7000,
-    7000,
-    JSON.stringify({ text: "migrated prompt", time: { created: 7000 } })
-  );
-  message.run(
-    "msg_ma1",
-    "ses_v2_migrated",
-    "assistant",
-    2,
-    7100,
-    7500,
-    JSON.stringify({
-      model: { id: "deepseek-v4-pro", providerID: "deepseek" },
-      finish: "stop",
-      time: { created: 7100, completed: 7500 },
-      tokens: { input: 12, output: 6, reasoning: 2, cache: { read: 88, write: 0 } },
-      content: [
-        { type: "reasoning", text: "inline thought", time: { created: 7200, completed: 7250 } },
-        {
-          type: "tool",
-          id: "call_inline",
-          name: "read",
-          time: { created: 7300, completed: 7350 },
-          state: { status: "completed", input: { filePath: "/a" }, content: [{ type: "text", text: "file body" }] }
-        },
-        { type: "text", text: "inline answer" }
-      ]
-    })
-  );
-  message.run(
-    "msg_mcmp",
-    "ses_v2_migrated",
-    "compaction",
-    3,
-    7600,
-    7600,
-    JSON.stringify({ status: "completed", reason: "manual", time: { created: 7600 } })
-  );
+      call_id: "call_err",
+      time_created: 2500,
+      time_updated: 2600,
+      data: {
+        type: "tool",
+        id: "call_err",
+        name: "read",
+        time: { created: 2500, completed: 2600 },
+        state: { status: "error", input: { path: "/missing" }, error: { type: "tool.execution", message: "not found" } }
+      }
+    },
+    {
+      message_id: "msg_a1",
+      session_id: "ses_v2_native",
+      ordinal: 3,
+      type: "text",
+      time_created: 2700,
+      time_updated: 2800,
+      data: { type: "text", text: "done" }
+    },
+    {
+      message_id: "msg_ca1",
+      session_id: "ses_v2_child",
+      ordinal: 0,
+      type: "text",
+      time_created: 3400,
+      time_updated: 3500,
+      data: { type: "text", text: "subagent ok" }
+    }
+  ]);
   db.close();
 
   const keys = (count: number): string[] => Array.from({ length: count }, (_, index) => `${v2DbPath}\0${index + 1}`);
@@ -861,33 +781,7 @@ describe("opencode adapter (v2)", () => {
     if (!loaded.ok) {
       return;
     }
-    const base = platform.sqlite!;
-    const guarded: SessionPlatform = {
-      ...platform,
-      sqlite: {
-        open: (path, options) => {
-          const db = base.open(path, options);
-          const prepare = db.prepare.bind(db);
-          return {
-            exec: (sql) => db.exec(sql),
-            prepare: (sql) => {
-              const statement = prepare(sql);
-              return {
-                run: (...params: Parameters<typeof statement.run>) => statement.run(...params),
-                get: (...params: Parameters<typeof statement.get>) => statement.get(...params),
-                all: (...params: Parameters<typeof statement.all>) => {
-                  if (/from\s+session_message(?:\s|$)/i.test(sql) && /\bdata\b/.test(sql)) {
-                    throw new Error(`materialized session_message data: ${sql}`);
-                  }
-                  return statement.all(...params);
-                }
-              };
-            },
-            close: () => db.close()
-          };
-        }
-      }
-    };
+    const guarded = guardBoundedSummarize(platform, { message: "session_message", part: "session_part" });
     const summary = await opencodeSessionAdapter.summarize!(guarded, ref, { prompts: { limit: 5, maxChars: 50 } });
     expect(summary).toStrictEqual({
       ok: true,

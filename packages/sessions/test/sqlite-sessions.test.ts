@@ -27,9 +27,11 @@ function setup(legacy = false, options: Partial<SqliteSessionLayout> = {}) {
     sessionNoun: "a session",
     softDeletes: true,
     messageSequence: true,
-    message: (value) =>
-      sqliteSessionMessageOf(value, (tokens) =>
-        tokens === undefined ? undefined : { inputTokens: tokens.input, outputTokens: tokens.output }
+    message: (value, type) =>
+      sqliteSessionMessageOf(
+        value,
+        (tokens) => (tokens === undefined ? undefined : { inputTokens: tokens.input, outputTokens: tokens.output }),
+        type
       ),
     ...options
   });
@@ -549,5 +551,143 @@ describe("SQLite session capabilities", () => {
         value: { ...foldTranscript(branch.value), requestUsage: sessionRequestUsage(branch.value) }
       });
     }
+  });
+
+  it("ignores v2-only inline fields and compaction role on v1 message rows", async () => {
+    const f = setup();
+    f.session("root");
+    const user = f.message("root", { role: "user", text: "extraneous-inline" });
+    f.part("root", user, { type: "text", text: "real prompt" });
+    const assistant = f.message("root", {
+      role: "assistant",
+      content: [{ type: "text", text: "extraneous-part" }],
+      tokens: { input: 2, output: 1 }
+    });
+    f.part("root", assistant, { type: "text", text: "real answer" });
+    f.message("root", { role: "compaction", status: "completed", reason: "auto" });
+    const transcript = await f.parity();
+    expect(transcript.events.map((event) => [event.kind, event.payload.text])).toEqual([
+      ["user", "real prompt"],
+      ["request", undefined],
+      ["assistant", "real answer"]
+    ]);
+    expect(transcript.skipped.map((skip) => skip.reason)).toContain("message-role:compaction");
+  });
+
+  it("enforces v2 row type precedence, completed-only compactions, inline content filtering and mixed tool output", async () => {
+    const f = setup(false, { v2Tables: true });
+    f.db.exec(`
+      CREATE TABLE session_v2 (
+        id TEXT PRIMARY KEY, parent_id TEXT, title TEXT DEFAULT '', directory TEXT DEFAULT '',
+        time_created INTEGER DEFAULT 1, time_updated INTEGER DEFAULT 10, version TEXT DEFAULT ''
+      );
+      CREATE TABLE session_message (
+        id TEXT PRIMARY KEY, session_id TEXT, type TEXT, seq INTEGER,
+        time_created INTEGER, time_updated INTEGER, data TEXT
+      );
+      CREATE TABLE session_part (
+        message_id TEXT, session_id TEXT, ordinal INTEGER, type TEXT, call_id TEXT,
+        time_created INTEGER, time_updated INTEGER, data TEXT, PRIMARY KEY (message_id, ordinal)
+      );
+    `);
+    f.db.prepare("INSERT INTO session_v2 (id) VALUES (?)").run("root");
+    const insertMessage = f.db.prepare(
+      "INSERT INTO session_message (id, session_id, type, seq, time_created, time_updated, data) VALUES (?, 'root', ?, ?, ?, ?, ?)"
+    );
+    const insertPart = f.db.prepare(
+      "INSERT INTO session_part (message_id, session_id, ordinal, type, call_id, time_created, time_updated, data) VALUES (?, 'root', ?, 'tool', ?, ?, ?, ?)"
+    );
+    insertMessage.run("m1", "user", 1, 10, 10, JSON.stringify({ text: "hi" }));
+    // Conflicting JSON role on a control row must never bill or emit a request.
+    insertMessage.run(
+      "m2",
+      "idle",
+      2,
+      15,
+      15,
+      JSON.stringify({ role: "assistant", tokens: { input: 99, output: 99 }, time: { created: 15, completed: 16 } })
+    );
+    // Row type wins over conflicting JSON role; inline compaction blocks are ignored identically in load and summarize.
+    insertMessage.run(
+      "m3",
+      "assistant",
+      3,
+      20,
+      25,
+      JSON.stringify({
+        role: "user",
+        tokens: { input: 5, output: 2 },
+        time: { created: 20, completed: 25 },
+        content: [
+          { type: "compaction", reason: "auto" },
+          { type: "compaction", reason: "manual" },
+          { type: "text", text: "inline ok" }
+        ]
+      })
+    );
+    const mixedContent = [
+      { type: "text", text: "preview" },
+      { type: "file", mime: "image/png", url: "file:///a.png" }
+    ];
+    insertPart.run(
+      "m3",
+      0,
+      "call_mixed",
+      21,
+      22,
+      JSON.stringify({
+        type: "tool",
+        id: "call_mixed",
+        name: "view",
+        state: { status: "completed", content: mixedContent }
+      })
+    );
+    insertPart.run(
+      "m3",
+      1,
+      "call_err",
+      23,
+      24,
+      JSON.stringify({
+        type: "tool",
+        id: "call_err",
+        name: "shell",
+        state: {
+          status: "error",
+          content: [{ type: "text", text: "partial stdout" }],
+          error: { type: "tool.execution", message: "command failed" }
+        }
+      })
+    );
+    // Only status:"completed" counts as a compaction boundary in Sessions.
+    insertMessage.run("m4", "compaction", 4, 30, 30, JSON.stringify({ reason: "auto" }));
+    insertMessage.run("m5", "compaction", 5, 31, 31, JSON.stringify({ status: "running", reason: "auto" }));
+    insertMessage.run(
+      "m6",
+      "compaction",
+      6,
+      32,
+      32,
+      JSON.stringify({ status: "error", reason: "auto", tokens: { input: 10, output: 5 } })
+    );
+    insertMessage.run("m7", "compaction", 7, 33, 33, JSON.stringify({ status: "completed", reason: "manual" }));
+
+    const transcript = await f.parity();
+    expect(foldTranscript(transcript)).toMatchObject({
+      turns: 1,
+      requests: 1,
+      inputTokens: 5,
+      outputTokens: 2,
+      compactions: 1,
+      failedTools: 1
+    });
+    const toolResults = transcript.events.filter((event) => event.kind === "tool_result").map((event) => event.payload);
+    expect(toolResults).toEqual([
+      { callId: "call_mixed", output: mixedContent },
+      { callId: "call_err", output: "command failed", isError: true }
+    ]);
+    expect(transcript.skipped.map((skip) => skip.reason)).toEqual(
+      expect.arrayContaining(["message-role:idle", "compaction:unknown", "compaction:running", "compaction:error"])
+    );
   });
 });

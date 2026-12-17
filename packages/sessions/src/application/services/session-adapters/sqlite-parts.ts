@@ -11,12 +11,12 @@ const Span = z.looseObject({
   completed: lenient(z.number())
 });
 const TokenCount = z.number().check(z.nonnegative());
-const ToolContentBlock = z.looseObject({
-  type: lenient(z.string()),
-  text: lenient(z.string())
+const ToolTextBlock = z.looseObject({
+  type: z.literal("text"),
+  text: z.string()
 });
 const ToolErrorObject = z.looseObject({
-  message: lenient(z.string())
+  message: z.string()
 });
 
 const PartData = z.looseObject({
@@ -90,23 +90,32 @@ export function toolEndTime(part: SqliteSessionPart, callTs: number): number {
   return part.state?.time?.end ?? part.time?.completed ?? callTs;
 }
 
-/** Tool output across v1 (`state.output`) and v2 (`state.content` blocks or `state.error.message`). */
+/** Tool output across v1 (`state.output`) and v2 (`state.error.message` or `state.content` blocks). */
 export function toolOutputOf(state: NonNullable<SqliteSessionPart["state"]>): unknown {
   if (state.output !== undefined) {
     return state.output;
   }
+  const errorMessage = z.safeParse(ToolErrorObject, state.error).data?.message;
+  if (errorMessage !== undefined) {
+    return errorMessage;
+  }
   if (state.content !== undefined && state.content.length > 0) {
     const texts: string[] = [];
     for (const block of state.content) {
-      const parsed = z.safeParse(ToolContentBlock, block).data;
-      if (parsed?.text !== undefined) {
-        texts.push(parsed.text);
+      const parsed = z.safeParse(ToolTextBlock, block).data;
+      if (parsed === undefined) {
+        return state.content;
       }
+      texts.push(parsed.text);
     }
-    return texts.length > 0 ? texts.join("\n") : state.content;
+    return texts.join("\n");
   }
-  const errorMessage = z.safeParse(ToolErrorObject, state.error).data?.message;
-  return errorMessage;
+  return undefined;
+}
+
+/** Stable source identity for a SQLite row carrying a compaction boundary. */
+export function compactionSourceKey(table: string, rowid: number): string {
+  return `${table}:${rowid}`;
 }
 
 /** One compaction a session names, kept until the walk selects one per operation. */
@@ -152,4 +161,20 @@ export function rememberCompaction(
     compactions.set(key, { sourceKey, priority, payload });
   }
   return payload;
+}
+
+/** Records a message-level compaction row (OpenCode v2 `session_message.type = 'compaction'`). */
+export function recordMessageCompaction(
+  compactions: Map<string, Compaction>,
+  table: string,
+  rowid: number,
+  compaction: { readonly trigger?: CompactionPayload["trigger"] | undefined; readonly preTokens?: number | undefined }
+): { readonly sourceKey: string; readonly payload: CompactionPayload } {
+  const sourceKey = compactionSourceKey(table, rowid);
+  const payload: CompactionPayload = definedFields({
+    trigger: compaction.trigger,
+    preTokens: compaction.preTokens
+  });
+  compactions.set(`row:${sourceKey}`, { sourceKey, priority: 3, payload });
+  return { sourceKey, payload };
 }

@@ -125,13 +125,22 @@ describe("opencode settlement", () => {
     expect(second.push([row("2", 12, 12)])).toHaveLength(1);
   });
 
-  it("drops an old table's rowid cursor when switching to session_message while keeping the watermark", () => {
-    const first = createOpencodeSettlement("opencode.db", { final: false });
-    first.push([row("1", 10, 10)]);
-    const savedV1 = first.save();
-    expect(savedV1).not.toHaveProperty("table");
+  it("keeps the watermark when switching tables after the initial pass, and restarts if switched mid-pass", () => {
+    const midPass = createOpencodeSettlement("opencode.db", { final: false });
+    midPass.push([row("1", 10, 10)]);
+    const savedMidPass = midPass.save();
+    expect(savedMidPass).not.toHaveProperty("table");
+    const restarted = createOpencodeSettlement("opencode.db", {
+      state: savedMidPass,
+      final: false,
+      table: "session_message"
+    });
+    expect(restarted.position()).toEqual({ row: 0, updated: 0, id: "" });
+    expect(restarted.save()).toMatchObject({ table: "session_message", row: 0, updated: 0, id: "" });
+
+    midPass.endByRow();
     const switched = createOpencodeSettlement("opencode.db", {
-      state: savedV1,
+      state: midPass.save(),
       final: false,
       table: "session_message"
     });

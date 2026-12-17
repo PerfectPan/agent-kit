@@ -34,7 +34,6 @@ export {
 } from "./application/services/files/walk.js";
 export {
   type SqliteSessionLayout,
-  type SqliteSessionMessage,
   createSqliteSessionAdapter,
   sqliteSource
 } from "./application/services/session-adapters/sqlite.js";
@@ -54,6 +53,7 @@ export {
   type SqliteMessageDecode,
   type SqliteMessageRow,
   type SqliteMessageTokens,
+  type SqliteSessionMessage,
   type SqliteAppendColumns,
   type SqliteAppendDecode,
   type SqliteAppendLogRequest,

@@ -97,5 +97,24 @@ it("reads OpenCode v2 user, assistant, compaction and control rows from row type
     trigger: "manual",
     preTokens: 250
   });
-  expect(opencodeMessageOf({ outcome: "succeeded", time: { created: 700 } }, "idle")?.role).toBe("idle");
+  expect(opencodeMessageOf({ outcome: "succeeded", role: "assistant", time: { created: 700 } }, "idle")?.role).toBe(
+    "idle"
+  );
+  // v1 rows (no rowType) ignore v2-only fields so extraneous JSON properties cannot duplicate parts.
+  expect(
+    opencodeMessageOf({
+      role: "user",
+      text: "ignored-in-v1",
+      content: [{ type: "text", text: "ignored" }],
+      model: { id: "ignored" }
+    })
+  ).toEqual({
+    role: "user",
+    model: undefined,
+    finish: undefined,
+    created: undefined,
+    completed: undefined,
+    usage: undefined
+  });
+  expect(opencodeMessageOf({ role: "compaction", status: "completed" })).not.toHaveProperty("compaction");
 });
