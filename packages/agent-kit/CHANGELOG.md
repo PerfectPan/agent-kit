@@ -1,5 +1,18 @@
 # Change Log - @rivus/agent-kit
 
+## 0.31.0
+
+### Minor Changes
+
+- [#407](https://github.com/PerfectPan/agent-kit/pull/407) [`fee4ac3`](https://github.com/PerfectPan/agent-kit/commit/fee4ac323315646e374ae67ab839351a668fe061) Thanks [@PerfectPan](https://github.com/PerfectPan)! - Support OpenCode v2 SQLite tables (`session_v2`, `session_message`, `session_part`) in OpenCode usage decoding and session/transcript reading, while keeping fallback compatibility with v1 (`session`, `message`, `part`) and legacy JSON message files.
+  
+  - Usage decoding prefers `session_message` when present, reads row-level `type` (`assistant` and terminal `compaction` rows with tokens) and nested `model.id` / `model.providerID`, resumes cleanly from completed v1 timestamp cursors without replaying migrated rows, and emits `SourceChanged` if a table upgrade occurs mid-initial-pass.
+  - Session discovery, loading and bounded summarization read `session_v2`, `session_message` and `session_part`, handling inline v2 user text, v1-migrated assistant `data.content` blocks, v2 tool `state.content` / `state.error.message` payloads, and `compaction` rows.
+
+### Patch Changes
+
+- [#380](https://github.com/PerfectPan/agent-kit/pull/380) [`f7c18a9`](https://github.com/PerfectPan/agent-kit/commit/f7c18a96b0b9df0ab8171fa7a2eb54fdaec00643) Thanks [@github-actions](https://github.com/apps/github-actions)! - Update the LiteLLM price snapshot of `/cost/prices` to `2026-11-28+89813239c4dadc032818ea0567bb13795ad5ee5c+f225ef1714d6`.
+
 ## 0.30.0
 
 ### Minor Changes
