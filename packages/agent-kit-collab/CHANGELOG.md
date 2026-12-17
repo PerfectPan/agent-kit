@@ -1,5 +1,12 @@
 # Change Log - @rivus/agent-kit-collab
 
+## 0.31.0
+
+### Patch Changes
+
+- Updated dependencies [[`fee4ac3`](https://github.com/PerfectPan/agent-kit/commit/fee4ac323315646e374ae67ab839351a668fe061), [`f7c18a9`](https://github.com/PerfectPan/agent-kit/commit/f7c18a96b0b9df0ab8171fa7a2eb54fdaec00643)]:
+  - @rivus/agent-kit@0.31.0
+
 ## 0.30.0
 
 ### Patch Changes
