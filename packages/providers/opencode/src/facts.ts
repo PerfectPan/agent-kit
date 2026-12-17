@@ -20,6 +20,7 @@ export const OPENCODE_PLUGIN_SUFFIXES: readonly string[] = [OPENCODE_PLUGIN_SUFF
 export const OPENCODE_MESSAGE_SUFFIX = ".json";
 export const OPENCODE_DATABASE_SUFFIX = ".db";
 export const OPENCODE_WAL_SUFFIX = "-wal";
+export const OPENCODE_V2_MESSAGE_TABLE = "session_message";
 export const OPENCODE_ACP_ARGS: readonly string[] = ["acp"];
 export const OPENCODE_ACP_ENV: readonly string[] = [
   "OPENCODE_*",

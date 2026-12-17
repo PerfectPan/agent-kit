@@ -8,7 +8,7 @@ import { decodeIsFinal } from "../../../domain/usage/services/quiet.js";
 import { type ReadFailed } from "../../../domain/session/errors/session-read-error.js";
 import { type UsageRecord } from "../../../domain/usage/value-objects/usage-record.js";
 import { type Usage } from "../../../domain/usage/value-objects/usage.js";
-import { type SqliteSessionMessage, requestDuration } from "../session-adapters/sqlite.js";
+import { type CompactionPayload } from "../../../domain/transcript/value-objects/transcript-event.js";
 import { type SourcePointer } from "../../../domain/transcript/value-objects/source-pointer.js";
 import { guardIo } from "../files/io-failure.js";
 import { drain, usageStreamOf } from "./files.js";
@@ -31,6 +31,10 @@ export interface SqliteMessageRow {
   /** The message id, which becomes the record's request id. */
   readonly id?: string;
   readonly sessionId?: string;
+  /** Row-level message type when stored beside `data`, such as OpenCode v2's `session_message.type`. */
+  readonly type?: string;
+  /** The row's `time_created` as a number when read from SQLite. */
+  readonly created?: number;
   readonly source: SourcePointer;
   /**
    * Set when the message cannot run any more: the store is complete. An assistant message without a completion time
@@ -39,7 +43,7 @@ export interface SqliteMessageRow {
   readonly settledAt?: number;
 }
 
-/** One row of an agent's `message` table, as the settlement rules read it. */
+/** One row of an agent's message table, as the settlement rules read it. */
 export interface SqliteTableRow {
   readonly id: string;
   /** The row's position in the table, which a record's source line keeps. */
@@ -49,6 +53,8 @@ export interface SqliteTableRow {
   /** The row's `time_created` as a number; a final decode reports an unfinished message at it. */
   readonly created: number;
   readonly sessionId?: string;
+  /** Row-level message type when the table stores one beside `data`. */
+  readonly type?: string;
   /** The row's `data` column; a message whose data is not JSON is skipped. */
   readonly data: string;
 }
@@ -63,6 +69,8 @@ export interface SqliteSettlementState {
   id: string;
   /** While the first read goes by row id: the last row id read. */
   row?: number;
+  /** Non-default message table this cursor belongs to, so a table upgrade does not reuse an incompatible rowid. */
+  table?: string;
   /** Assistant messages that were running when read; a final decode reports those that never finished. */
   running: string[];
   /** Messages reported last, newest last: a message that changes after it finished is read again. */
@@ -74,20 +82,30 @@ const SqliteSavedSettlement = z.looseObject({
   updated: lenient(z.number()),
   id: lenient(z.string()),
   row: lenient(z.number()),
+  table: lenient(z.string()),
   running: lenient(z.array(lenient(z.string()))),
   reported: lenient(z.array(lenient(z.string())))
 });
 
+const DEFAULT_MESSAGE_TABLE = "message";
+
+const activeMessageTable = (table: string | undefined): string | undefined =>
+  table !== undefined && table !== DEFAULT_MESSAGE_TABLE ? table : undefined;
+
 /** Restores the settlement state a cursor carries, reading only the fields it understands. */
-function restoreSqliteSettlement(saved: unknown): SqliteSettlementState {
+function restoreSqliteSettlement(saved: unknown, table: string | undefined): SqliteSettlementState {
   const state = z.safeParse(SqliteSavedSettlement, saved).data;
   const ids = (value: readonly (string | undefined)[] | undefined): string[] =>
     value?.filter((id): id is string => id !== undefined) ?? [];
-  const row = state?.row;
+  const activeTable = activeMessageTable(table);
+  // A rowid only indexes the table that issued it, and a mid-initial-pass `(updated, id)` is only a partial maximum
+  // over rows seen so far; switching tables mid-pass restarts from row 0 rather than skipping older rows.
+  const switchedMidPass = state !== undefined && state.row !== undefined && state.table !== activeTable;
   return definedFields({
-    updated: state?.updated ?? 0,
-    id: state?.id ?? "",
-    row,
+    updated: switchedMidPass ? 0 : (state?.updated ?? 0),
+    id: switchedMidPass ? "" : (state?.id ?? ""),
+    row: switchedMidPass ? 0 : state?.row,
+    table: activeTable,
     running: ids(state?.running),
     reported: ids(state?.reported)
   });
@@ -138,9 +156,9 @@ export function sqliteQueryFloor(since: number | undefined): number {
  */
 export function createSqliteSettlement(
   decode: SqliteMessageDecode,
-  options: { readonly path: string; readonly state?: unknown; readonly final: boolean }
+  options: { readonly path: string; readonly state?: unknown; readonly final: boolean; readonly table?: string }
 ): SqliteSettlement {
-  const state = restoreSqliteSettlement(options.state);
+  const state = restoreSqliteSettlement(options.state, options.table);
   if (state.updated === 0 && state.id === "") {
     state.row ??= 0;
   }
@@ -156,6 +174,8 @@ export function createSqliteSettlement(
       definedFields({
         id: row.id,
         sessionId: row.sessionId,
+        type: row.type,
+        created: row.created,
         source: { file: options.path, offset: 0, length: 0, line: row.row },
         settledAt: options.final ? row.created : undefined
       })
@@ -213,38 +233,32 @@ export function createSqliteSettlement(
   };
 }
 
-/**
- * The `message` rows after a row id, a page at a time, for the first read of a database: the row id is indexed, so the
- * read is one pass. It finds the rows in the order they were inserted.
- */
-const SQLITE_MESSAGES_BY_ROW: string =
-  "SELECT rowid AS row, id, session_id, time_created, time_updated, data FROM message " +
-  "WHERE rowid > ? AND time_created >= ? ORDER BY rowid LIMIT ?";
+const quoteIdentifier = (name: string): string => `"${name.replaceAll('"', '""')}"`;
 
 /**
- * The `message` rows changed after a position, by the time they were last updated and then by id, a page at a time.
- * Row ids are no position: the agents delete messages after a reverted one, and SQLite gives the next inserted row a
- * deleted row's id. A message changes again when it finishes, so an update moves it after the position. No index
- * covers the order, so each page sorts the rows changed since; a decode that continues finds few of them.
+ * Queries for one message table: by rowid for the first pass, by `(time_updated, id)` for continuing scans, and by
+ * id list to settle messages that were still running when a decode stopped.
  */
-const SQLITE_MESSAGE_PAGE: string =
-  "SELECT rowid AS row, id, session_id, time_created, time_updated, data FROM message " +
-  "WHERE (time_updated > ? OR (time_updated = ? AND id > ?)) AND time_created >= ? " +
-  "ORDER BY time_updated, id LIMIT ?";
-
-/** Message rows by id, to look again at messages that were still running when a decode stopped. */
-function sqliteMessagesById(count: number): string {
-  return `SELECT rowid AS row, id, session_id, time_created, time_updated, data FROM message WHERE id IN (${Array.from(
-    { length: count },
-    () => "?"
-  ).join(", ")})`;
+function sqliteMessageQueries(table: { readonly name: string; readonly typeColumn?: string }) {
+  const tableName = table.name === DEFAULT_MESSAGE_TABLE ? DEFAULT_MESSAGE_TABLE : quoteIdentifier(table.name);
+  const typeSelect = table.typeColumn === undefined ? "" : `, ${quoteIdentifier(table.typeColumn)} AS type`;
+  const columns = `rowid AS row, id, session_id, time_created, time_updated${typeSelect}, data`;
+  return {
+    byRow: `SELECT ${columns} FROM ${tableName} WHERE rowid > ? AND time_created >= ? ORDER BY rowid LIMIT ?`,
+    page:
+      `SELECT ${columns} FROM ${tableName} ` +
+      "WHERE (time_updated > ? OR (time_updated = ? AND id > ?)) AND time_created >= ? " +
+      "ORDER BY time_updated, id LIMIT ?",
+    byId: (count: number): string =>
+      `SELECT ${columns} FROM ${tableName} WHERE id IN (${Array.from({ length: count }, () => "?").join(", ")})`
+  };
 }
 
 /** Rows read per query, so a large database is not loaded whole. */
 const SQLITE_PAGE_ROWS = 500;
 
-/** A `message` page row; only `session_id` is read by type, the other columns are coerced in `toRows`. */
-const messageRow = z.looseObject({ session_id: lenient(z.string()) });
+/** A message page row; only optional string columns are read by type, the others are coerced in `toRows`. */
+const messageRow = z.looseObject({ session_id: lenient(z.string()), type: lenient(z.string()) });
 
 /**
  * The database's source when the file exists: the newer of the database's and its WAL's mtimes, so a change in either
@@ -355,6 +369,14 @@ export function sqliteMessageTokensOf(value: unknown): SqliteMessageTokens | und
   return z.safeParse(SqliteTokens, value).data;
 }
 
+const SqliteNestedModel = z.looseObject({
+  id: lenient(z.string()),
+  providerID: lenient(z.string()),
+  providerId: lenient(z.string())
+});
+
+const NonNegativeTokens = z.number().check(z.nonnegative());
+
 const SqliteStoredMessage = z.looseObject({
   id: lenient(z.string()),
   role: lenient(z.string()),
@@ -363,34 +385,113 @@ const SqliteStoredMessage = z.looseObject({
   modelID: lenient(z.string()),
   providerId: lenient(z.string()),
   providerID: lenient(z.string()),
+  model: lenient(SqliteNestedModel),
   finish: lenient(z.string()),
+  text: lenient(z.string()),
+  content: lenient(z.array(z.unknown())),
+  status: lenient(z.string()),
+  reason: lenient(z.string()),
+  preCompactTokenCount: lenient(NonNegativeTokens),
   cost: lenient(z.number()),
   time: lenient(z.looseObject({ created: lenient(z.number()), completed: lenient(z.number()) })),
   tokens: lenient(z.unknown())
 });
 
-/** A stored `message` row's JSON as the shared SQLite session reader reads it. */
-export function sqliteSessionMessageOf(
-  value: unknown,
-  usageOf: (tokens: SqliteMessageTokens | undefined) => Usage | undefined
-): SqliteSessionMessage | undefined {
-  const message = z.safeParse(SqliteStoredMessage, value).data;
-  if (message?.role === undefined) {
+/**
+ * A stored `message` row's JSON as the shared reader uses it. Each agent parses its own message JSON into this,
+ * since the model field's spelling and the meaning of the token counts differ between agents.
+ */
+export interface SqliteSessionMessage {
+  readonly role: string;
+  readonly model: string | undefined;
+  readonly finish: string | undefined;
+  /** The message's own creation time; the row's `time_created` stands in when it is absent. */
+  readonly created: number | undefined;
+  readonly completed?: number | undefined;
+  readonly usage: Usage | undefined;
+  /** True when this message was copied from a parent session (e.g. fork/side-chat/workflow seed) and must be skipped when attached as a child lane. */
+  readonly inherited?: boolean | undefined;
+  /** Inline prompt text when a user message stores its text directly on the message row (OpenCode v2). */
+  readonly text?: string | undefined;
+  /** Inline content blocks stored inside the message JSON (OpenCode v2 rows migrated from v1). */
+  readonly content?: readonly unknown[] | undefined;
+  /** Compaction boundary metadata when a message row itself represents a compaction (OpenCode v2). */
+  readonly compaction?:
+    | {
+        readonly status?: string | undefined;
+        readonly trigger?: CompactionPayload["trigger"] | undefined;
+        readonly preTokens?: number | undefined;
+      }
+    | undefined;
+}
+
+/**
+ * How long a stored assistant message's model request took: `completed − created` when both are finite and the
+ * completion does not precede the creation, else absent. The session reader emits it as the request's `durationMs`
+ * and the usage decoder as the record's.
+ */
+export function requestDuration(message: Pick<SqliteSessionMessage, "created" | "completed">): number | undefined {
+  const { created, completed } = message;
+  if (
+    created === undefined ||
+    completed === undefined ||
+    !Number.isFinite(created) ||
+    !Number.isFinite(completed) ||
+    completed < created
+  ) {
     return undefined;
   }
+  const duration = completed - created;
+  return Number.isFinite(duration) ? duration : undefined;
+}
+
+function compactionTriggerOf(reason: string | undefined): CompactionPayload["trigger"] {
+  if (reason === "auto" || reason === "reactive") {
+    return "auto";
+  }
+  if (reason === "manual") {
+    return "manual";
+  }
+  return undefined;
+}
+
+/** A stored message row's JSON as the shared SQLite session reader reads it. */
+export function sqliteSessionMessageOf(
+  value: unknown,
+  usageOf: (tokens: SqliteMessageTokens | undefined) => Usage | undefined,
+  rowType?: string
+): SqliteSessionMessage | undefined {
+  const message = z.safeParse(SqliteStoredMessage, value).data;
+  const role = rowType ?? message?.role;
+  if (message === undefined || role === undefined) {
+    return undefined;
+  }
+  const isV2 = rowType !== undefined;
   return {
-    role: message.role,
-    model: message.modelId ?? message.modelID,
+    role,
+    model: message.modelId || message.modelID || (isV2 ? message.model?.id : undefined) || undefined,
     finish: message.finish,
     created: message.time?.created,
     completed: message.time?.completed,
-    usage: usageOf(sqliteMessageTokensOf(message.tokens))
+    usage: usageOf(sqliteMessageTokensOf(message.tokens)),
+    ...definedFields({
+      text: isV2 ? message.text : undefined,
+      content: isV2 ? message.content : undefined,
+      compaction:
+        isV2 && role === "compaction"
+          ? {
+              status: message.status,
+              trigger: compactionTriggerOf(message.reason),
+              preTokens: message.preCompactTokenCount
+            }
+          : undefined
+    })
   };
 }
 
 /**
- * The usage of one stored message of the opencode family: `undefined` for a message that is not an assistant's or has
- * no token counts, and `running` for an assistant message without a completion time while the store is not settled.
+ * The usage of one stored message of the opencode family: `undefined` for a message that is neither an assistant nor a
+ * compaction message or has no token counts, and `running` for an unfinished message while the store is not settled.
  * A settled one counts at its creation time. `usageOf` turns the parsed `tokens` into the kit's counts; with
  * `messageIds` the message's own `id` and `sessionID` win over the row's columns. The record's `durationMs` is the
  * request's own time, `completed − created` when the message records a sound span (`requestDuration`).
@@ -405,11 +506,30 @@ export function sqliteStoredMessageUsage(
   }
 ): UsageRecord | "running" | undefined {
   const message = z.safeParse(SqliteStoredMessage, value).data;
-  if (message?.role !== "assistant") {
+  if (message === undefined) {
     return undefined;
   }
-  const timestamp =
-    message.time?.completed ?? (row.settledAt === undefined ? undefined : (message.time?.created ?? row.settledAt));
+  const isV2 = row.type !== undefined;
+  const role = row.type ?? message.role;
+  const isCompaction = isV2 && role === "compaction";
+  if (role !== "assistant" && !isCompaction) {
+    return undefined;
+  }
+  // OpenCode v2 compaction rows mark completion via `status` without setting `time.completed`; an explicitly
+  // in-progress status must not settle early even when a completion time is also present.
+  const terminalCompaction =
+    isCompaction && (message.status === "completed" || message.status === "error" || message.status === "failed");
+  const inProgressCompaction = isCompaction && message.status !== undefined && !terminalCompaction;
+  const timestamp = inProgressCompaction
+    ? row.settledAt === undefined
+      ? undefined
+      : (message.time?.created ?? row.created ?? row.settledAt)
+    : (message.time?.completed ??
+      (terminalCompaction
+        ? (message.time?.created ?? row.created ?? row.settledAt)
+        : row.settledAt === undefined
+          ? undefined
+          : (message.time?.created ?? row.settledAt)));
   if (timestamp === undefined) {
     return "running";
   }
@@ -419,7 +539,9 @@ export function sqliteStoredMessageUsage(
   }
   const id = (options.messageIds ? message.id : undefined) ?? row.id;
   const sessionId = (options.messageIds ? message.sessionID : undefined) ?? row.sessionId ?? "unknown";
-  const durationMs = requestDuration({ created: message.time?.created, completed: message.time?.completed });
+  const durationMs = inProgressCompaction
+    ? undefined
+    : requestDuration({ created: message.time?.created, completed: message.time?.completed });
   const record: UsageRecord = {
     agent,
     sessionId,
@@ -431,8 +553,11 @@ export function sqliteStoredMessageUsage(
     source: row.source
   };
   return applyUsageRecordMeta(record, {
-    model: message.modelId ?? message.modelID,
-    provider: message.providerId ?? message.providerID,
+    model: message.modelId || message.modelID || (isV2 ? message.model?.id : undefined) || undefined,
+    provider:
+      message.providerId ||
+      message.providerID ||
+      (isV2 ? message.model?.providerID || message.model?.providerId : undefined),
     cost: message.cost
   });
 }
@@ -444,6 +569,14 @@ export interface SqliteMessagesRequest {
   /** The database file's path; its WAL file is it plus `walSuffix`. */
   readonly path: string;
   readonly walSuffix: string;
+  /**
+   * Newer message table to prefer over `message` when present in the database, such as OpenCode v2's
+   * `session_message` with its `type` column.
+   */
+  readonly preferredTable?: {
+    readonly name: string;
+    readonly typeColumn?: string;
+  };
   readonly options: DecodeUsageOptions;
 }
 
@@ -452,6 +585,7 @@ interface SqliteStreamContext {
   readonly queue: UsageRecord[];
   readonly query: (sql: string, ...params: SqliteValue[]) => Record<string, SqliteValue>[];
   readonly setSaveState: (save: () => unknown) => void;
+  readonly clearCursor: () => void;
 }
 
 /** Runs a provider's paged SQLite queries with shared source, cursor, queue and read-failure handling. */
@@ -523,6 +657,9 @@ export function sqliteUsageStream(
         query,
         setSaveState: (save) => {
           saveState = save;
+        },
+        clearCursor: () => {
+          position.cursor = () => undefined;
         }
       });
     } catch (error) {
@@ -545,16 +682,34 @@ export function sqliteUsageStream(
  * table; a continuing one reads the rows changed after the newest change the previous decode saw.
  */
 export function decodeSqliteMessages(decode: SqliteMessageDecode, request: SqliteMessagesRequest): UsageStream {
-  const { path, options } = request;
+  const { agent, path, preferredTable, options } = request;
   const { from, signal } = options;
-  return sqliteUsageStream(request, async function* ({ source, queue, query, setSaveState }) {
+  return sqliteUsageStream(request, async function* ({ source, queue, query, setSaveState, clearCursor }) {
+    const table =
+      preferredTable !== undefined &&
+      query("SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = ?", preferredTable.name).length > 0
+        ? preferredTable
+        : { name: DEFAULT_MESSAGE_TABLE };
+    const saved = z.safeParse(SqliteSavedSettlement, from?.state).data;
+    if (saved !== undefined && saved.row !== undefined && saved.table !== activeMessageTable(table.name)) {
+      // Mid-initial-pass `(updated, id)` only covers rows seen so far; force a clean rescan from row 0.
+      clearCursor();
+      yield {
+        agent,
+        path,
+        error: { _tag: "SourceChanged", source: { file: path, offset: 0, length: 0, line: saved.row } }
+      };
+      return;
+    }
+    const queries = sqliteMessageQueries(table);
     const final = decodeIsFinal(options, source.mtimeMs);
     const settlement = createSqliteSettlement(
       decode,
       definedFields({
         path,
         state: from?.state,
-        final
+        final,
+        table: table.name
       })
     );
     setSaveState(() => settlement.save());
@@ -562,13 +717,14 @@ export function decodeSqliteMessages(decode: SqliteMessageDecode, request: Sqlit
     const earliest = sqliteQueryFloor(options.since);
     const toRows = (rows: Record<string, SqliteValue>[]): SqliteTableRow[] =>
       rows.map((row) => {
-        const sessionId = z.safeParse(messageRow, row).data?.session_id;
+        const parsed = z.safeParse(messageRow, row).data;
         return definedFields({
           id: String(row.id),
           row: Number(row.row),
           updated: Number(row.time_updated),
           created: Number(row.time_created),
-          sessionId,
+          sessionId: parsed?.session_id,
+          type: parsed?.type,
           data: String(row.data)
         });
       });
@@ -577,7 +733,7 @@ export function decodeSqliteMessages(decode: SqliteMessageDecode, request: Sqlit
     while (settlement.position().row !== undefined) {
       signal?.throwIfAborted();
       const at = settlement.position().row!;
-      const rows = query(SQLITE_MESSAGES_BY_ROW, at, earliest, SQLITE_PAGE_ROWS);
+      const rows = query(queries.byRow, at, earliest, SQLITE_PAGE_ROWS);
       queue.push(...settlement.push(toRows(rows)));
       yield* drain(queue);
       if (rows.length < SQLITE_PAGE_ROWS) {
@@ -587,7 +743,7 @@ export function decodeSqliteMessages(decode: SqliteMessageDecode, request: Sqlit
     for (;;) {
       signal?.throwIfAborted();
       const at = settlement.position();
-      const rows = query(SQLITE_MESSAGE_PAGE, at.updated, at.updated, at.id, earliest, SQLITE_PAGE_ROWS);
+      const rows = query(queries.page, at.updated, at.updated, at.id, earliest, SQLITE_PAGE_ROWS);
       queue.push(...settlement.push(toRows(rows)));
       yield* drain(queue);
       if (rows.length < SQLITE_PAGE_ROWS) {
@@ -596,7 +752,7 @@ export function decodeSqliteMessages(decode: SqliteMessageDecode, request: Sqlit
     }
     const running = settlement.runningIds();
     if (final && running.length > 0) {
-      const rows = query(sqliteMessagesById(running.length), ...running);
+      const rows = query(queries.byId(running.length), ...running);
       queue.push(...settlement.end(toRows(rows)));
       yield* drain(queue);
     }
@@ -648,24 +804,23 @@ export interface SqliteAppendLogRequest {
 
 /** The `SELECT` list of one ledger page, from the columns the agent declares. */
 function sqliteAppendPage(columns: SqliteAppendColumns, count: number): string {
-  const quote = (name: string): string => `"${name.replaceAll('"', '""')}"`;
-  const list = [`${quote(columns.id)} AS id`, "rowid AS row"];
+  const list = [`${quoteIdentifier(columns.id)} AS id`, "rowid AS row"];
   if (columns.sessionId !== undefined) {
-    list.push(`${quote(columns.sessionId)} AS session_id`);
+    list.push(`${quoteIdentifier(columns.sessionId)} AS session_id`);
   }
   if (columns.created !== undefined) {
-    list.push(`${quote(columns.created)} AS created`);
+    list.push(`${quoteIdentifier(columns.created)} AS created`);
   }
   const reserved = new Set(["row", "id", "session_id", "created", "data", columns.id]);
   for (const extra of columns.extras ?? []) {
     if (!reserved.has(extra)) {
-      list.push(quote(extra));
+      list.push(quoteIdentifier(extra));
     }
   }
   if (columns.data !== undefined) {
-    list.push(`${quote(columns.data)} AS data`);
+    list.push(`${quoteIdentifier(columns.data)} AS data`);
   }
-  return `SELECT ${list.join(", ")} FROM ${quote(columns.table)} WHERE rowid > ? ORDER BY rowid LIMIT ${count}`;
+  return `SELECT ${list.join(", ")} FROM ${quoteIdentifier(columns.table)} WHERE rowid > ? ORDER BY rowid LIMIT ${count}`;
 }
 
 /** A ledger page row; only `session_id` is read by type, the other columns are coerced in the loop. */

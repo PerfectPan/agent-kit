@@ -33,13 +33,11 @@ export {
   walkFiles
 } from "./application/services/files/walk.js";
 export {
-  type SqliteDatabase,
   type SqliteSessionLayout,
-  type SqliteSessionMessage,
   createSqliteSessionAdapter,
-  openDatabase,
   sqliteSource
 } from "./application/services/session-adapters/sqlite.js";
+export { type SqliteDatabase, openDatabase } from "./application/services/session-adapters/sqlite-queries.js";
 export {
   type JsonlUsageLayout,
   decodeJsonlUsage,
@@ -55,6 +53,7 @@ export {
   type SqliteMessageDecode,
   type SqliteMessageRow,
   type SqliteMessageTokens,
+  type SqliteSessionMessage,
   type SqliteAppendColumns,
   type SqliteAppendDecode,
   type SqliteAppendLogRequest,

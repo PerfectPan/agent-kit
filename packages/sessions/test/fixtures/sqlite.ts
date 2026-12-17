@@ -95,7 +95,7 @@ export function sqliteFixture(legacy = false) {
               run: (...params) => statement.run(...params),
               get: (...params) => statement.get(...params),
               all(...params) {
-                if (/FROM message/i.test(sql) && /\bdata\b/.test(sql)) {
+                if (/FROM (?:session_)?message/i.test(sql) && /\bdata\b/.test(sql)) {
                   fixture.materializedMessages = true;
                 }
                 return statement.all(...params);
