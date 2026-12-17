@@ -4,11 +4,25 @@ import * as z from "zod/mini";
 import { lenient } from "../../../lib/lenient.js";
 import { type CompactionPayload } from "../../../domain/transcript/value-objects/transcript-event.js";
 
-const Span = z.looseObject({ start: lenient(z.number()), end: lenient(z.number()) });
+const Span = z.looseObject({
+  start: lenient(z.number()),
+  end: lenient(z.number()),
+  created: lenient(z.number()),
+  completed: lenient(z.number())
+});
 const TokenCount = z.number().check(z.nonnegative());
+const ToolContentBlock = z.looseObject({
+  type: lenient(z.string()),
+  text: lenient(z.string())
+});
+const ToolErrorObject = z.looseObject({
+  message: lenient(z.string())
+});
 
 const PartData = z.looseObject({
   type: z.string(),
+  id: lenient(z.string()),
+  name: lenient(z.string()),
   text: lenient(z.string()),
   tool: lenient(z.string()),
   callID: lenient(z.string()),
@@ -28,6 +42,7 @@ const PartData = z.looseObject({
       status: lenient(z.string()),
       input: lenient(z.unknown()),
       output: lenient(z.unknown()),
+      content: lenient(z.array(z.unknown())),
       error: lenient(z.unknown()),
       time: lenient(Span)
     })
@@ -35,9 +50,11 @@ const PartData = z.looseObject({
   time: lenient(Span)
 });
 
-/** A stored `part` row's JSON as the reader uses it; every agent of this layout writes the same shape. */
+/** A stored `part` / `session_part` row or inline content block's JSON as the reader uses it. */
 export interface SqliteSessionPart {
   type: string;
+  id?: string;
+  name?: string;
   text?: string;
   tool?: string;
   callID?: string;
@@ -51,10 +68,11 @@ export interface SqliteSessionPart {
     status?: string;
     input?: unknown;
     output?: unknown;
+    content?: readonly unknown[];
     error?: unknown;
-    time?: { start?: number; end?: number };
+    time?: { start?: number; end?: number; created?: number; completed?: number };
   };
-  time?: { start?: number; end?: number };
+  time?: { start?: number; end?: number; created?: number; completed?: number };
 }
 
 /** The part row's JSON `value`, or `undefined` when it is not a part record. */
@@ -62,9 +80,38 @@ export function partOf(value: unknown): SqliteSessionPart | undefined {
   return z.safeParse(PartData, value).data;
 }
 
-/** One compaction a session's parts name, kept until the walk selects one per operation. */
+/** The start timestamp of a v1 (`time.start`) or v2 (`time.created`) part, falling back to `fallback`. */
+export function partStartTime(part: SqliteSessionPart, fallback: number): number {
+  return part.time?.start ?? part.time?.created ?? fallback;
+}
+
+/** The end timestamp of a tool result in v1 (`state.time.end`) or v2 (`part.time.completed`), falling back to `callTs`. */
+export function toolEndTime(part: SqliteSessionPart, callTs: number): number {
+  return part.state?.time?.end ?? part.time?.completed ?? callTs;
+}
+
+/** Tool output across v1 (`state.output`) and v2 (`state.content` blocks or `state.error.message`). */
+export function toolOutputOf(state: NonNullable<SqliteSessionPart["state"]>): unknown {
+  if (state.output !== undefined) {
+    return state.output;
+  }
+  if (state.content !== undefined && state.content.length > 0) {
+    const texts: string[] = [];
+    for (const block of state.content) {
+      const parsed = z.safeParse(ToolContentBlock, block).data;
+      if (parsed?.text !== undefined) {
+        texts.push(parsed.text);
+      }
+    }
+    return texts.length > 0 ? texts.join("\n") : state.content;
+  }
+  const errorMessage = z.safeParse(ToolErrorObject, state.error).data?.message;
+  return errorMessage;
+}
+
+/** One compaction a session names, kept until the walk selects one per operation. */
 export interface Compaction {
-  rowid: number;
+  sourceKey: string;
   priority: number;
   payload: CompactionPayload;
 }
@@ -88,7 +135,7 @@ export function rememberCompaction(
   compactions: Map<string, Compaction>,
   part: SqliteSessionPart,
   role: string,
-  rowid: number
+  sourceKey: string
 ): CompactionPayload | undefined {
   if (part.timelineStatus !== undefined && part.timelineStatus !== "completed") {
     return undefined;
@@ -97,12 +144,12 @@ export function rememberCompaction(
     trigger: compactionTrigger(part),
     preTokens: part.compactBoundary?.preCompactTokenCount ?? part.preCompactTokenCount
   });
-  const key = part.operationId ? `operation:${part.operationId}` : `row:${rowid}`;
+  const key = part.operationId ? `operation:${part.operationId}` : `row:${sourceKey}`;
   const priority =
     part.compactBoundary !== undefined ? 3 : role === "user" ? 2 : part.timelineStatus === undefined ? 1 : 0;
   const previous = compactions.get(key);
   if (previous === undefined || priority > previous.priority) {
-    compactions.set(key, { rowid, priority, payload });
+    compactions.set(key, { sourceKey, priority, payload });
   }
   return payload;
 }

@@ -104,4 +104,89 @@ describe("opencode message usage", () => {
       opencodeMessageUsage({ role: "assistant", tokens: { input: 1, output: 1 } }, row({ settledAt: 5000 }))
     ).toMatchObject({ sessionId: "unknown" });
   });
+
+  it("reads OpenCode v2 session_message rows using row.type and nested model metadata", () => {
+    expect(
+      opencodeMessageUsage(
+        {
+          model: { id: "gemini-4-neon", providerID: "google-ai-plan", variant: "xhigh" },
+          cost: 0,
+          time: { created: 1000, completed: 2500 },
+          tokens: { input: 100, output: 20, reasoning: 30, cache: { read: 400, write: 0 } }
+        },
+        { id: "msg_v2", sessionId: "ses_v2", type: "assistant", created: 1000, source }
+      )
+    ).toEqual(
+      expect.objectContaining({
+        requestId: "msg_v2",
+        sessionId: "ses_v2",
+        model: "gemini-4-neon",
+        provider: "google-ai-plan",
+        costUsd: 0,
+        costSource: "agent",
+        timestamp: 2500,
+        durationMs: 1500,
+        usage: {
+          inputTokens: 500,
+          outputTokens: 50,
+          totalTokens: 550,
+          cacheReadTokens: 400,
+          cacheWriteTokens: 0,
+          reasoningTokens: 30
+        }
+      })
+    );
+    for (const type of ["user", "idle", "system", "synthetic"]) {
+      expect(opencodeMessageUsage({ text: "x", time: { created: 1000 } }, { type, source })).toBeUndefined();
+    }
+  });
+
+  it("counts completed v2 compaction rows with tokens and ignores token-less or running ones", () => {
+    expect(
+      opencodeMessageUsage(
+        {
+          status: "completed",
+          reason: "auto",
+          model: { id: "gemini-4-neon", providerID: "google-ai-plan" },
+          cost: 0,
+          time: { created: 3000 },
+          tokens: { input: 10, output: 5, reasoning: 2, cache: { read: 80, write: 0 } }
+        },
+        { id: "msg_cmp", sessionId: "ses_v2", type: "compaction", created: 3000, source }
+      )
+    ).toEqual(
+      expect.objectContaining({
+        requestId: "msg_cmp",
+        sessionId: "ses_v2",
+        model: "gemini-4-neon",
+        provider: "google-ai-plan",
+        timestamp: 3000,
+        usage: {
+          inputTokens: 90,
+          outputTokens: 7,
+          totalTokens: 97,
+          cacheReadTokens: 80,
+          cacheWriteTokens: 0,
+          reasoningTokens: 2
+        }
+      })
+    );
+    // Migrated v1 compaction rows carry status:"completed" without tokens.
+    expect(
+      opencodeMessageUsage(
+        { status: "completed", reason: "manual", time: { created: 3000 } },
+        { id: "msg_cmp_old", sessionId: "ses_v2", type: "compaction", created: 3000, source }
+      )
+    ).toBeUndefined();
+    // An in-flight compaction waits until it completes or the decode is final.
+    const inFlight = {
+      status: "running",
+      time: { created: 3000 },
+      tokens: { input: 1, output: 1 }
+    };
+    expect(opencodeMessageUsage(inFlight, { id: "msg_cmp_run", type: "compaction", source })).toBe("running");
+    expect(
+      opencodeMessageUsage(inFlight, { id: "msg_cmp_run", type: "compaction", settledAt: 4000, source })
+    ).toMatchObject({ timestamp: 3000 });
+  });
 });

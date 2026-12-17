@@ -1,12 +1,10 @@
 import {
   type SqliteMessageTokens,
   type SqliteSessionMessage,
-  sqliteMessageTokensOf,
+  sqliteSessionMessageOf,
   type Usage,
-  compactUsage,
-  lenient
+  compactUsage
 } from "@rivus/agent-kit-sessions/spi";
-import * as z from "zod/mini";
 
 /** OpenCode counts the cache beside `input`; the kit counts cache reads and writes inside `inputTokens`. */
 function opencodeUsageOf(tokens: SqliteMessageTokens | undefined): Usage | undefined {
@@ -26,27 +24,7 @@ function opencodeUsageOf(tokens: SqliteMessageTokens | undefined): Usage | undef
   });
 }
 
-const MessageData = z.looseObject({
-  role: z.string(),
-  tokens: lenient(z.unknown()),
-  modelID: lenient(z.string()),
-  providerID: lenient(z.string()),
-  finish: lenient(z.string()),
-  time: lenient(z.looseObject({ created: lenient(z.number()), completed: lenient(z.number()) }))
-});
-
-/** A stored message's JSON as the shared SQLite session reader reads it, with OpenCode's token counting. */
-export function opencodeMessageOf(value: unknown): SqliteSessionMessage | undefined {
-  const message = z.safeParse(MessageData, value).data;
-  if (message === undefined) {
-    return undefined;
-  }
-  return {
-    role: message.role,
-    model: message.modelID,
-    finish: message.finish,
-    created: message.time?.created,
-    completed: message.time?.completed,
-    usage: opencodeUsageOf(sqliteMessageTokensOf(message.tokens))
-  };
+/** A stored message's JSON (v1 `message` or v2 `session_message`) as the shared SQLite session reader reads it. */
+export function opencodeMessageOf(value: unknown, type?: string): SqliteSessionMessage | undefined {
+  return sqliteSessionMessageOf(value, opencodeUsageOf, type);
 }

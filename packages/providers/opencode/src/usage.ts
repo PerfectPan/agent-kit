@@ -35,7 +35,8 @@ import {
   OPENCODE_ID as AGENT,
   OPENCODE_MESSAGE_SUFFIX,
   OPENCODE_DATABASE_SUFFIX,
-  OPENCODE_WAL_SUFFIX
+  OPENCODE_WAL_SUFFIX,
+  OPENCODE_V2_MESSAGE_TABLE
 } from "./facts.js";
 import { opencodeDatabasePath, opencodeLegacyMessageRoot } from "./layout.js";
 
@@ -80,7 +81,7 @@ export type OpencodeTableRow = SqliteTableRow;
  */
 export function createOpencodeSettlement(
   path: string,
-  options: { readonly state?: unknown; readonly final: boolean }
+  options: { readonly state?: unknown; readonly final: boolean; readonly table?: string }
 ): SqliteSettlement {
   return createSqliteSettlement(opencodeMessageUsage, { path, ...options });
 }
@@ -127,6 +128,7 @@ function decodeDatabase(platform: UsagePlatform, path: string, options: DecodeUs
     platform,
     path,
     walSuffix: OPENCODE_WAL_SUFFIX,
+    preferredTable: { name: OPENCODE_V2_MESSAGE_TABLE, typeColumn: "type" },
     options
   });
 }

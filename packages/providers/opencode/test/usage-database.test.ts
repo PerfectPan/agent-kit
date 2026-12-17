@@ -378,3 +378,248 @@ describe("opencode SQLite usage conformance", () => {
     });
   }
 });
+
+interface V2MessageRow {
+  id: string;
+  session_id: string;
+  type: string;
+  seq: number;
+  time_created: number;
+  time_updated?: number;
+  data: Record<string, unknown>;
+}
+
+const v2Seed: readonly V2MessageRow[] = [
+  {
+    id: "msg_v2_u1",
+    session_id: "ses_v2",
+    type: "user",
+    seq: 1,
+    time_created: 1796800000000,
+    data: { text: "hello", time: { created: 1796800000000 } }
+  },
+  {
+    id: "msg_v2_a1",
+    session_id: "ses_v2",
+    type: "assistant",
+    seq: 2,
+    time_created: 1796800001000,
+    time_updated: 1796800002000,
+    data: {
+      model: { id: "gemini-4-neon", providerID: "google-ai-plan", variant: "xhigh" },
+      cost: 0,
+      time: { created: 1796800001000, completed: 1796800002000 },
+      tokens: { input: 200, output: 40, reasoning: 60, cache: { read: 800, write: 0 } }
+    }
+  },
+  {
+    id: "msg_v2_cmp",
+    session_id: "ses_v2",
+    type: "compaction",
+    seq: 3,
+    time_created: 1796800003000,
+    time_updated: 1796800003005,
+    data: {
+      status: "completed",
+      reason: "auto",
+      model: { id: "gemini-4-neon", providerID: "google-ai-plan" },
+      cost: 0,
+      time: { created: 1796800003000 },
+      tokens: { input: 10, output: 5, reasoning: 3, cache: { read: 90, write: 0 } }
+    }
+  },
+  {
+    id: "msg_v2_cmp_legacy",
+    session_id: "ses_v2",
+    type: "compaction",
+    seq: 4,
+    time_created: 1796800004000,
+    data: { status: "completed", reason: "manual", time: { created: 1796800004000 } }
+  },
+  {
+    id: "msg_v2_idle",
+    session_id: "ses_v2",
+    type: "idle",
+    seq: 5,
+    time_created: 1796800005000,
+    data: { outcome: "succeeded", time: { created: 1796800005000 } }
+  },
+  {
+    id: "msg_v2_running",
+    session_id: "ses_v2",
+    type: "assistant",
+    seq: 6,
+    time_created: 1796800006000,
+    data: {
+      model: { id: "gemini-4-hydrogen", providerID: "google-ai-plan" },
+      cost: 0,
+      time: { created: 1796800006000 },
+      tokens: { input: 50, output: 10, reasoning: 5, cache: { read: 100, write: 0 } }
+    }
+  }
+];
+
+async function databaseV2(
+  seed: readonly V2MessageRow[] = v2Seed,
+  legacyRows: readonly MessageRow[] = []
+): Promise<{ dataHome: string; path: string }> {
+  const dataHome = posix.join(work, `data-v2-${databases++}`);
+  await mkdir(posix.join(dataHome, "opencode"), { recursive: true });
+  const path = posix.join(dataHome, "opencode", "opencode.db");
+  const db = sqlite.open(path);
+  db.exec(
+    "CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, type TEXT NOT NULL, " +
+      "seq INTEGER NOT NULL, time_created INTEGER NOT NULL, time_updated INTEGER NOT NULL, data TEXT NOT NULL)"
+  );
+  const insertV2 = db.prepare("INSERT INTO session_message VALUES (?, ?, ?, ?, ?, ?, ?)");
+  for (const row of seed) {
+    insertV2.run(
+      row.id,
+      row.session_id,
+      row.type,
+      row.seq,
+      row.time_created,
+      row.time_updated ?? row.time_created,
+      JSON.stringify(row.data)
+    );
+  }
+  if (legacyRows.length > 0) {
+    db.exec(
+      "CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, time_created INTEGER NOT NULL, " +
+        "time_updated INTEGER NOT NULL, data TEXT NOT NULL)"
+    );
+    const insertLegacy = db.prepare("INSERT INTO message VALUES (?, ?, ?, ?, ?)");
+    for (const row of legacyRows) {
+      insertLegacy.run(row.id, row.session_id, row.time_created, row.time_created, JSON.stringify(row.data));
+    }
+  }
+  db.close();
+  return { dataHome, path };
+}
+
+describe("opencode usage (SQLite v2)", () => {
+  it("prefers session_message over legacy message and decodes v2 assistant and compaction rows", async () => {
+    const { path } = await databaseV2(v2Seed, rows);
+    const first = await decode(path);
+    expect(first.records).toEqual([
+      {
+        agent: "opencode",
+        sessionId: "ses_v2",
+        granularity: "request",
+        requestId: "msg_v2_a1",
+        timestamp: 1796800002000,
+        model: "gemini-4-neon",
+        provider: "google-ai-plan",
+        costUsd: 0,
+        costSource: "agent",
+        durationMs: 1000,
+        usage: {
+          inputTokens: 1000,
+          outputTokens: 100,
+          totalTokens: 1100,
+          cacheReadTokens: 800,
+          cacheWriteTokens: 0,
+          reasoningTokens: 60
+        },
+        source: { file: path, offset: 0, length: 0, line: 2 }
+      },
+      {
+        agent: "opencode",
+        sessionId: "ses_v2",
+        granularity: "request",
+        requestId: "msg_v2_cmp",
+        timestamp: 1796800003000,
+        model: "gemini-4-neon",
+        provider: "google-ai-plan",
+        costUsd: 0,
+        costSource: "agent",
+        usage: {
+          inputTokens: 100,
+          outputTokens: 8,
+          totalTokens: 108,
+          cacheReadTokens: 90,
+          cacheWriteTokens: 0,
+          reasoningTokens: 3
+        },
+        source: { file: path, offset: 0, length: 0, line: 3 }
+      }
+    ]);
+    expect(first.cursor?.state).toMatchObject({ table: "session_message", running: ["msg_v2_running"] });
+    const finalized = await decode(path, { ...(first.cursor ? { from: first.cursor } : {}), final: true });
+    expect(finalized.records.map((record) => [record.requestId, record.model, record.timestamp])).toEqual([
+      ["msg_v2_running", "gemini-4-hydrogen", 1796800006000]
+    ]);
+  });
+
+  it("resumes without replaying migrated v1 rows when a database upgrades from message to session_message", async () => {
+    const completedV1 = rows.filter((row) => row.id !== "msg_5");
+    const { path } = await database(completedV1);
+    const beforeUpgrade = await decode(path);
+    expect(beforeUpgrade.records.map((record) => record.requestId)).toEqual(["msg_1", "msg_3", "msg_4"]);
+
+    // Simulate OpenCode v2 migration: copy legacy rows with original timestamps into session_message and add a new v2 row.
+    const db = sqlite.open(path);
+    db.exec(
+      "CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, type TEXT NOT NULL, " +
+        "seq INTEGER NOT NULL, time_created INTEGER NOT NULL, time_updated INTEGER NOT NULL, data TEXT NOT NULL)"
+    );
+    const insertV2 = db.prepare("INSERT INTO session_message VALUES (?, ?, ?, ?, ?, ?, ?)");
+    let seq = 1;
+    for (const row of completedV1) {
+      const role = typeof row.data.role === "string" ? row.data.role : "assistant";
+      insertV2.run(
+        row.id,
+        row.session_id,
+        role,
+        seq++,
+        row.time_created,
+        row.time_created,
+        JSON.stringify({
+          model: { id: row.data.modelID, providerID: row.data.providerID },
+          cost: row.data.cost,
+          time: row.data.time,
+          tokens: row.data.tokens
+        })
+      );
+    }
+    insertV2.run(
+      "msg_v2_new",
+      "ses_v2",
+      "assistant",
+      seq++,
+      1796800010000,
+      1796800011000,
+      JSON.stringify({
+        model: { id: "gemini-4-neon", providerID: "google-ai-plan" },
+        cost: 0,
+        time: { created: 1796800010000, completed: 1796800011000 },
+        tokens: { input: 30, output: 10, reasoning: 5, cache: { read: 70, write: 0 } }
+      })
+    );
+    db.close();
+
+    const afterUpgrade = await decode(path, beforeUpgrade.cursor ? { from: beforeUpgrade.cursor } : {});
+    expect(afterUpgrade.records.map((record) => [record.requestId, record.model, record.usage.inputTokens])).toEqual([
+      ["msg_v2_new", "gemini-4-neon", 100]
+    ]);
+    expect(afterUpgrade.cursor?.state).toMatchObject({ table: "session_message" });
+    const steady = await decode(path, afterUpgrade.cursor ? { from: afterUpgrade.cursor } : {});
+    expect(steady.records).toEqual([]);
+  });
+});
+
+const conformanceDatabaseV2 = await databaseV2();
+describe("opencode SQLite v2 usage conformance", () => {
+  for (const { name, run } of usageDecoderConformance(opencodeUsageDecoder, {
+    platform,
+    home: homeFromRule("opencode", opencode.home, {
+      home: work,
+      env: { XDG_DATA_HOME: conformanceDatabaseV2.dataHome }
+    }),
+    sources: [{ path: conformanceDatabaseV2.path, records: 3 }]
+  })) {
+    it(`${name}`, async () => {
+      await expect(run()).resolves.toBeUndefined();
+    });
+  }
+});

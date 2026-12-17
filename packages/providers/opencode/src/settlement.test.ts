@@ -124,4 +124,18 @@ describe("opencode settlement", () => {
     expect(second.push([row("1", 11, 11)])).toHaveLength(0);
     expect(second.push([row("2", 12, 12)])).toHaveLength(1);
   });
+
+  it("drops an old table's rowid cursor when switching to session_message while keeping the watermark", () => {
+    const first = createOpencodeSettlement("opencode.db", { final: false });
+    first.push([row("1", 10, 10)]);
+    const savedV1 = first.save();
+    expect(savedV1).not.toHaveProperty("table");
+    const switched = createOpencodeSettlement("opencode.db", {
+      state: savedV1,
+      final: false,
+      table: "session_message"
+    });
+    expect(switched.position()).toEqual({ updated: 10, id: "1" });
+    expect(switched.save()).toMatchObject({ table: "session_message", updated: 10, id: "1" });
+  });
 });
