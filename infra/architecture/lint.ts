@@ -644,6 +644,7 @@ export function packageViteConfig(
   options: {
     readonly ignoreFixtures?: boolean;
     readonly effectTestBlocks?: readonly string[];
+    readonly windowsTestTimeout?: number;
   } = {}
 ): UserConfig {
   const lintConfig: OxlintConfig =
@@ -658,7 +659,10 @@ export function packageViteConfig(
         };
   return defineConfig({
     fmt: options.ignoreFixtures ? { ...sharedFmt, ignorePatterns: ["test/fixtures/**"] } : sharedFmt,
-    lint: withBoundaryLint(lintConfig, configUrl)
+    lint: withBoundaryLint(lintConfig, configUrl),
+    ...(options.windowsTestTimeout === undefined
+      ? {}
+      : { test: { testTimeout: process.platform === "win32" ? options.windowsTestTimeout : 5_000 } })
   });
 }
 

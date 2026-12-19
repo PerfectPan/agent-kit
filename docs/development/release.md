@@ -200,9 +200,9 @@ are not published either.
   `ignorePaths` excludes only `node_modules`, so the smoke-test workspace is included.
 
   The catch-all groups separate minor/patch updates from majors. Later rules give `size-limit` and
-  `@size-limit/*` their own group, `vite-plus` its own Vite+ toolchain group (with `vitest`, `@vitest/**`,
-  `@voidzero-dev/vite-plus-core` and `oxlint-plugin-eslint` disabled from standalone updates so they move only when
-  `vite-plus` moves), `effect` and `@effect/vitest` an effect group, and the root `packageManager` pin a pnpm group.
+  `@size-limit/*` their own group, `effect` and `@effect/vitest` an effect group, and the root `packageManager` pin
+  a pnpm group. The entire `vite-plus` toolchain (`vite-plus`, `vite`, `vitest`, `@vitest/**`,
+  `@voidzero-dev/vite-plus-core` and `oxlint-plugin-eslint`) is disabled for bot PRs.
   `peerDependencies` updates are disabled so Renovate does not tighten published peer ranges.
   `@effect/vitest` requires a minimum `effect` version, so they must move together to satisfy strict peer checks;
   `@effect/tsgo` has no effect peer and stays in the catch-all group. Renovate updates both size-limit catalog
@@ -215,19 +215,13 @@ are not published either.
   from workflow inputs, and major `@types/node` updates are disabled. `@perfectpan/lint-config` stays disabled because it is a Git dependency whose upgrades
   need accompanying code fixes.
 
-  `vitest`, the `vite` alias (`npm:@voidzero-dev/vite-plus-core`) and `oxlint-plugin-eslint` must equal `vite-plus`'s
-  exact dependencies. The `vite@*` override supplies the core alias to Vitest's `vite` peer; a different `vitest` gives
+  `vite-plus`, `vitest`, the `vite` alias (`npm:@voidzero-dev/vite-plus-core`) and `oxlint-plugin-eslint` form one
+  release unit. The `vite@*` override supplies the core alias to Vitest's `vite` peer; a different `vitest` gives
   `@effect/vitest` a second copy whose runner never starts ("Cannot read properties of undefined (reading 'config')").
-  Standalone bot updates for those companions are disabled in `renovate.json`, and `scripts/toolchain.test.ts`, part of
-  `pnpm run check`, verifies that installed `vite-plus` matches the catalog and checks all three companions.
-
-  When a `vite-plus` upgrade PR opens, check out its branch, then:
-
-  1. Change the `vitest`, `vite` alias, and `oxlint-plugin-eslint` entries to the versions the new `vite-plus` requires
-     (`npm view vite-plus@<version> dependencies`).
-  2. Run `pnpm install`.
-  3. Commit the catalog, manifest and lockfile changes.
-  4. Push the branch.
+  Bot updates for the whole `vite-plus` toolchain are disabled in `renovate.json`, and `scripts/toolchain.test.ts`,
+  part of `pnpm run check`, verifies that installed `vite-plus` matches the catalog and checks all three companions.
+  Upgrade the toolchain deliberately with `vp migrate` and align the three companion pins with
+  `npm view vite-plus@<version> dependencies`, then run `pnpm install`.
 
   **Lock-file maintenance** runs on the first day of each month from 00:00 to 06:59 in Asia/Shanghai. Review the
   regenerated lockfile, confirm it retains both documents and `packageManagerDependencies`, and run
@@ -238,8 +232,9 @@ are not published either.
   list proves coverage of this repository's two-document pnpm lockfile. Renovate's existing OSV checks
   (`osvVulnerabilityAlerts: true`) are experimental and cover direct dependencies; they do not prove that the
   installed app can read GitHub Dependabot alerts. `vulnerabilityAlerts.rangeStrategy: "bump"` keeps security fixes
-  on the tested `pnpm install` path, including in-range fixes. Security PRs can bypass release-age and schedule
-  limits and update a toolchain member alone, so apply the same alignment checks and repair procedure.
+  on the tested `pnpm install` path, including in-range fixes, and `vulnerabilityAlerts.minimumReleaseAge: "2 days"`
+  stays above `pnpm-workspace.yaml`'s one-day install policy so Renovate's lockfile update does not fail with
+  `ERR_PNPM_NO_MATURE_MATCHING_VERSION`. Security PRs still bypass the weekly schedule.
 
   Before assigning security-fix PRs to Renovate, verify its installed app can read this repository's Dependabot
   alerts and inspect a real hosted run that reads those alerts and handles an actionable finding. Record the

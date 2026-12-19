@@ -29,8 +29,15 @@ afterAll(() => rm(tempRoot, { recursive: true, force: true }));
 
 const dbPath = posix.join(tempRoot, "opencode.db");
 
+function openWritableDb(file: string): DatabaseSync {
+  const db = new DatabaseSync(file);
+  // Fixtures issue many autocommit inserts; synchronous=OFF skips per-statement NTFS FlushFileBuffers on Windows CI.
+  db.exec("PRAGMA synchronous = OFF");
+  return db;
+}
+
 function createDatabase(): { sessions: ConformanceSession[]; ghostPartRowid: number } {
-  const db = new DatabaseSync(dbPath);
+  const db = openWritableDb(dbPath);
   db.exec(`
     create table session (
       rowid integer primary key,
@@ -216,7 +223,7 @@ describe("opencode adapter", () => {
   it("reads automatic/manual compactions and nested sessions using upstream parent_id and completion times", async () => {
     const treePath = posix.join(tempRoot, "tree.db");
     await copyFile(dbPath, treePath);
-    const db = new DatabaseSync(treePath);
+    const db = openWritableDb(treePath);
     const session = db.prepare(
       "INSERT INTO session (id, parent_id, title, directory, time_created, time_updated, version) VALUES (?, ?, ?, '', 1, 6000, '')"
     );
@@ -482,7 +489,7 @@ await mkdir(v2Root, { recursive: true });
 const v2DbPath = posix.join(v2Root, "opencode.db");
 
 function createV2Database(): { sessions: ConformanceSession[] } {
-  const db = new DatabaseSync(v2DbPath);
+  const db = openWritableDb(v2DbPath);
   createV2SessionTables(db, { legacy: true });
   // Legacy row that must be ignored once session_v2 / session_message / session_part exist.
   db.prepare(

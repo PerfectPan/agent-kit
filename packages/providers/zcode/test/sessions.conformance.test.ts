@@ -27,9 +27,16 @@ afterAll(() => rm(tempRoot, { recursive: true, force: true }));
 // The real layout: the database lives at `<home>/cli/db/db.sqlite`.
 const dbPath = posix.join(tempRoot, "cli", "db", "db.sqlite");
 
+function openWritableDb(file: string): DatabaseSync {
+  const db = new DatabaseSync(file);
+  // Fixtures issue many autocommit inserts; synchronous=OFF skips per-statement NTFS FlushFileBuffers on Windows CI.
+  db.exec("PRAGMA synchronous = OFF");
+  return db;
+}
+
 function createDatabase(): { sessions: ConformanceSession[]; ghostPartRowid: number } {
   mkdirSync(posix.join(tempRoot, "cli", "db"), { recursive: true });
-  const db = new DatabaseSync(dbPath);
+  const db = openWritableDb(dbPath);
   // The columns the adapter selects, with the real schema's shape: soft deletion through `time_deleted` and the
   // app's per-session `sequence` order.
   db.exec(`
@@ -433,7 +440,7 @@ describe("zcode adapter", () => {
     async (boundaryFirst) => {
       const treePath = posix.join(tempRoot, `tree-${boundaryFirst}.sqlite`);
       await copyFile(dbPath, treePath);
-      const db = new DatabaseSync(treePath);
+      const db = openWritableDb(treePath);
       const session = db.prepare(
         "INSERT INTO session (id, parent_id, title, directory, time_created, time_updated, version, time_deleted) VALUES (?, ?, ?, '', 1, 6000, '', ?)"
       );
@@ -717,7 +724,7 @@ describe("zcode adapter", () => {
     try {
       mkdirSync(posix.join(legacyRoot, "cli", "db"), { recursive: true });
       const legacyDbPath = posix.join(legacyRoot, "cli", "db", "db.sqlite");
-      const db = new DatabaseSync(legacyDbPath);
+      const db = openWritableDb(legacyDbPath);
       db.exec(`
         create table session (
           rowid integer primary key,
@@ -853,7 +860,7 @@ describe("zcode adapter", () => {
     try {
       const sideDbPath = posix.join(sideRoot, "cli", "db", "db.sqlite");
       mkdirSync(posix.join(sideRoot, "cli", "db"), { recursive: true });
-      const db = new DatabaseSync(sideDbPath);
+      const db = openWritableDb(sideDbPath);
       db.exec(`
         CREATE TABLE session (
           id TEXT PRIMARY KEY,

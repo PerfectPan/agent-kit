@@ -26,12 +26,19 @@ afterEach(async () => {
     await rm(path, { recursive: true, force: true });
   }
 });
+function openWritable(platform: ReturnType<typeof createNodePlatform>, file: string) {
+  const db = platform.sqlite!.open(file);
+  // Fixtures issue many autocommit inserts; synchronous=OFF skips per-statement NTFS FlushFileBuffers on Windows CI.
+  db.exec("PRAGMA synchronous = OFF");
+  return db;
+}
+
 async function setup() {
   const root = await mkdtemp(posix.join(tmpdir(), "goose-storage-"));
   directories.push(root);
   const platform = createNodePlatform({ home: root, env: {} });
   const path = `${root}/sessions.db`;
-  const db = platform.sqlite!.open(path);
+  const db = openWritable(platform, path);
   createGooseFixture(db);
   db.close();
   return { platform, path, root, ref: { agent: "goose", path, sessionId: "s1" } };
@@ -39,7 +46,7 @@ async function setup() {
 
 it("excludes assistant-only annotations and hidden context from human prompts, preserving attachments", async () => {
   const { platform, path, ref } = await setup();
-  const db = platform.sqlite!.open(path);
+  const db = openWritable(platform, path);
   db.prepare(
     "INSERT INTO messages (session_id, role, content_json, created_timestamp) VALUES ('s1', 'user', ?, ?)"
   ).run(
@@ -119,7 +126,7 @@ it("resumes after partial consumption and new inserts without recounting metadat
   }
   expect(records).toHaveLength(4);
   expect(new Set(records.map((record) => record.requestId)).size).toBe(4);
-  const db = platform.sqlite!.open(path);
+  const db = openWritable(platform, path);
   db.prepare(
     "INSERT INTO usage_ledger (session_id, created_timestamp, model, input_tokens, output_tokens) VALUES ('s1', ?, 'next', 3, 1)"
   ).run(1795651210);
@@ -144,7 +151,7 @@ it("reports absent SQLite, malformed databases, missing sessions, and cancellati
     error: { _tag: "SessionNotFound" }
   });
   const broken = `${root}/broken.db`;
-  const db = platform.sqlite!.open(broken);
+  const db = openWritable(platform, broken);
   db.exec("CREATE TABLE wrong (id TEXT)");
   db.close();
   expect(await gooseSessionAdapter.load(platform, { ...ref, path: broken })).toMatchObject({
@@ -158,7 +165,7 @@ it("reports absent SQLite, malformed databases, missing sessions, and cancellati
 
 it("keeps source row order, reads millisecond messages and follows WAL activity", async () => {
   const { platform, ref, path, root } = await setup();
-  const db = platform.sqlite!.open(path);
+  const db = openWritable(platform, path);
   db.exec("PRAGMA journal_mode=WAL");
   db.prepare(
     "INSERT INTO messages (session_id, role, content_json, created_timestamp) VALUES ('s1', 'user', ?, ?)"
@@ -175,7 +182,7 @@ it("keeps source row order, reads millisecond messages and follows WAL activity"
 
 it("does not infer per-message replacement from snapshot visibility flags", async () => {
   const { platform, path, ref } = await setup();
-  const db = platform.sqlite!.open(path);
+  const db = openWritable(platform, path);
   db.prepare(
     "INSERT INTO messages (session_id, role, content_json, created_timestamp, metadata_json) VALUES ('s1', 'assistant', ?, ?, ?)"
   ).run(

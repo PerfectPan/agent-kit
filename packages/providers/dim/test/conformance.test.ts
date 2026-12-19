@@ -30,9 +30,15 @@ const samples = {
 const work = await mkdtemp(posix.join(tmpdir(), "agent-kit-dim-conformance-"));
 afterAll(() => rm(work, { recursive: true, force: true }));
 const node = createNodePlatform({ home: work, env: {} });
+function openWritable(file: string) {
+  const database = node.sqlite!.open(file);
+  // Fixtures issue many autocommit inserts; synchronous=OFF skips per-statement NTFS FlushFileBuffers on Windows CI.
+  database.exec("PRAGMA synchronous = OFF");
+  return database;
+}
 await mkdir(posix.join(work, "dimcode", "v2"), { recursive: true });
 const database = posix.join(work, "dimcode", "v2", "dimcode.sqlite");
-const db = node.sqlite!.open(database);
+const db = openWritable(database);
 db.exec(
   "CREATE TABLE sessions (sessionId text primary key, cwd text not null default '', title text, status text not null, " +
     "tags text, heldBy text, heldAt text, createdAt text not null, updatedAt text not null, version integer not null)"
@@ -253,7 +259,7 @@ describe("dim session root and lastActiveAt", () => {
     const isolated = await mkdtemp(posix.join(tmpdir(), "agent-kit-dim-last-active-"));
     try {
       const isolatedDbPath = posix.join(isolated, "dimcode.sqlite");
-      const isolatedDb = node.sqlite!.open(isolatedDbPath);
+      const isolatedDb = openWritable(isolatedDbPath);
       isolatedDb.exec(
         "CREATE TABLE sessions (sessionId text primary key, cwd text not null default '', title text, status text not null, " +
           "createdAt text not null, updatedAt text not null)"
@@ -351,7 +357,7 @@ describe("dim session root and lastActiveAt", () => {
     const isolated = await mkdtemp(posix.join(tmpdir(), "agent-kit-dim-durations-"));
     try {
       const dbPath = posix.join(isolated, "dimcode.sqlite");
-      const isolatedDb = node.sqlite!.open(dbPath);
+      const isolatedDb = openWritable(dbPath);
       isolatedDb.exec(
         "CREATE TABLE sessions (sessionId text primary key, cwd text not null default '', title text, status text not null, " +
           "createdAt text not null, updatedAt text not null)"
@@ -421,7 +427,7 @@ describe("dim session root and lastActiveAt", () => {
       }
 
       // Drop usage_run_stats to verify older schemas keep working without durations.
-      const legacyDb = node.sqlite!.open(dbPath);
+      const legacyDb = openWritable(dbPath);
       legacyDb.exec("DROP TABLE usage_run_stats");
       legacyDb.close();
       const legacyLoaded = await dimSessionAdapter.load(p, ref);
@@ -458,7 +464,7 @@ describe("dim session root and lastActiveAt", () => {
     const isolated = await mkdtemp(posix.join(tmpdir(), "agent-kit-dim-subagents-"));
     try {
       const dbPath = posix.join(isolated, "dimcode.sqlite");
-      const isolatedDb = node.sqlite!.open(dbPath);
+      const isolatedDb = openWritable(dbPath);
       isolatedDb.exec(
         "CREATE TABLE sessions (sessionId text primary key, cwd text not null default '', title text, status text not null, " +
           "createdAt text not null, updatedAt text not null)"
@@ -653,7 +659,7 @@ describe("dim session root and lastActiveAt", () => {
     const isolated = await mkdtemp(posix.join(tmpdir(), "agent-kit-dim-fork-subagent-"));
     try {
       const dbPath = posix.join(isolated, "dimcode.sqlite");
-      const isolatedDb = node.sqlite!.open(dbPath);
+      const isolatedDb = openWritable(dbPath);
       isolatedDb.exec(
         "CREATE TABLE sessions (sessionId text primary key, cwd text not null default '', title text, status text not null, " +
           "createdAt text not null, updatedAt text not null)"
