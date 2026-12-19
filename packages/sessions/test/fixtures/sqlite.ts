@@ -10,6 +10,8 @@ export function sqliteFixture(legacy = false) {
   const root = mkdtempSync(join(tmpdir(), "session-sqlite-"));
   const path = join(root, "sessions.db");
   const db = new DatabaseSync(path);
+  // Fixtures issue many autocommit inserts; synchronous=OFF skips per-statement NTFS FlushFileBuffers on Windows CI.
+  db.exec("PRAGMA synchronous = OFF");
   db.exec(`
     CREATE TABLE session (
       id TEXT PRIMARY KEY, title TEXT DEFAULT '', directory TEXT DEFAULT '',
