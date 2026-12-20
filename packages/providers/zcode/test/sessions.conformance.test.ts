@@ -91,7 +91,7 @@ function createDatabase(): { sessions: ConformanceSession[]; ghostPartRowid: num
   const promptSnapshotData = (system: unknown): string =>
     JSON.stringify({
       model: { providerId: "test", modelId: "test-model" },
-      ...(system === undefined ? {} : { system })
+      system
     });
 
   session.run("ses_plain", "Plain session", "/u/me/work", 1000, 3000, "3.17.2", null);

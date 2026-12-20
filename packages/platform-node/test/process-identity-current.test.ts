@@ -2,7 +2,7 @@ import { hostname } from "node:os";
 
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { createIdentify } from "./process-identity.js";
+import { createIdentify } from "../src/process-identity.js";
 
 // Own file so the module-level probe cache starts empty. The other identity tests share one boot id and do not count
 // reads, so they stay valid once a boot id is reused across closures.

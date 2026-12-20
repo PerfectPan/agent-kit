@@ -6,12 +6,10 @@ interface Entry extends ScanSourceEntry {
   readonly cursor?: number;
 }
 
-const entry = (agent: string, path: string, mtimeMs: number, cursor?: number): Entry => ({
-  agent: agent as Entry["agent"],
-  path,
-  mtimeMs,
-  ...(cursor === undefined ? {} : { cursor })
-});
+const entry = (agent: string, path: string, mtimeMs: number, cursor?: number): Entry =>
+  cursor === undefined
+    ? { agent: agent as Entry["agent"], path, mtimeMs }
+    : { agent: agent as Entry["agent"], path, mtimeMs, cursor };
 
 describe("scan sources", () => {
   it("keeps a source's entry when its agent moves the file, and gives a copy its own key", () => {

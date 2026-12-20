@@ -35,7 +35,7 @@ async function loadCodex(
   }
   const { records, skipped } = read.value;
   const translated = translateCodexRecords(mergeByTime([records.map(timedRecord)]), {
-    ...(ref.sessionId === undefined ? {} : { sessionId: ref.sessionId }),
+    sessionId: ref.sessionId,
     path: ref.path
   });
   if (!translated.ok) {

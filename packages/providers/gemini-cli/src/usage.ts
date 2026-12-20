@@ -1,4 +1,4 @@
-import { ok } from "@rivus/agent-kit-catalog/spi";
+import { definedFields, ok } from "@rivus/agent-kit-catalog/spi";
 import * as z from "zod/mini";
 import {
   type SourcePointer,
@@ -93,11 +93,12 @@ const GeminiCliSavedState = z.looseObject({
 /** A saved state is the decoder's own output, passed back through a cursor; a missing field starts empty. */
 function restore(saved: unknown): GeminiCliUsageState {
   const state = z.safeParse(GeminiCliSavedState, saved).data;
-  return {
-    ...(state?.sessionId === undefined ? {} : { sessionId: state.sessionId }),
-    ...(state?.lastTime === undefined ? {} : { lastTime: state.lastTime }),
-    ...(state?.lastId === undefined ? {} : { lastId: state.lastId, lastReported: state.lastReported === true })
-  };
+  return definedFields({
+    sessionId: state?.sessionId,
+    lastTime: state?.lastTime,
+    lastId: state?.lastId,
+    lastReported: state?.lastId === undefined ? undefined : state.lastReported === true
+  });
 }
 
 /**

@@ -4,7 +4,7 @@ import {
   createSqliteSessionAdapter,
   type SqliteSessionLayout
 } from "../src/application/services/session-adapters/sqlite.js";
-import { sqliteSessionMessageOf } from "../src/application/services/usage-decoders/sqlite.js";
+import { sqliteSessionMessageOf } from "../src/application/services/usage-decoders/sqlite-messages.js";
 import { foldTranscript } from "../src/domain/transcript/services/fold-transcript.js";
 import { sessionPrompts, sessionRequestUsage } from "../src/domain/transcript/services/turns.js";
 import * as turns from "../src/domain/transcript/services/turns.js";

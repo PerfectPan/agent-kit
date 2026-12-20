@@ -192,7 +192,9 @@ export async function summarizeSession(
   const summary: SessionSummaryWithPrompts = foldTranscript(transcript.value);
   return ok({
     ...summary,
-    ...(prompts === undefined ? {} : { prompts: sessionPrompts(transcript.value, prompts) }),
-    ...(options.requestUsage === true ? { requestUsage: sessionRequestUsage(transcript.value) } : {})
+    ...definedFields({
+      prompts: prompts === undefined ? undefined : sessionPrompts(transcript.value, prompts),
+      requestUsage: options.requestUsage === true ? sessionRequestUsage(transcript.value) : undefined
+    })
   });
 }

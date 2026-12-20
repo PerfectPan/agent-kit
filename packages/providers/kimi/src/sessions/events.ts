@@ -48,6 +48,145 @@ function definedRequestFields(ts: number, requestId: string | undefined) {
   return requestId === undefined ? { ts } : { ts, requestId };
 }
 
+function placeKimiStepRequest(events: TranscriptEvent[], event: TranscriptEvent): void {
+  // The request sits before the step's own output: past the previous request and the outputs it
+  // already owns, so an earlier step's events stay its own.
+  let anchor = 0;
+  for (let index = events.length - 1; index >= 0; index--) {
+    if (events[index]!.kind === "request") {
+      anchor = index + 1;
+      break;
+    }
+  }
+  while (anchor < events.length && OUTPUT_KINDS.has(events[anchor]!.kind)) {
+    anchor += 1;
+  }
+  placeRequest(events, anchor, event);
+  // The skip moved `from` past this step's own outputs, so `placeRequest` stamped none of them; stamp
+  // the output run the request closes, back to the previous request or the turn's start.
+  if (event.requestId === undefined) {
+    return;
+  }
+  const at = events.lastIndexOf(event);
+  for (let index = at - 1; index >= 0 && OUTPUT_KINDS.has(events[index]!.kind); index--) {
+    if (events[index]!.requestId === undefined) {
+      events[index]!.requestId = event.requestId;
+    }
+  }
+}
+
+function translateKimiAppendMessage(
+  value: unknown,
+  record: SourcedRecord,
+  retain: boolean,
+  skipped: ParsedTranscript["skipped"],
+  emitOne: (body: TranscriptEventBody) => { readonly parts: TranscriptEventBody[] }
+): StepResult {
+  const appended = kimiAppendMessageOf(value);
+  const message = appended?.message;
+  if (message === undefined) {
+    if (retain) {
+      skipRecord(skipped, record, "invalid-message");
+    }
+    return { parts: [] };
+  }
+  const text = kimiContentText(message.content);
+  if (message.origin?.kind === "hook_result") {
+    // A hook's verdict rides an appended message; the kit models it as the hook event, not as model output.
+    return emitOne({
+      kind: "hook",
+      payload: definedFields({
+        type: "hook_result",
+        event: message.origin.event,
+        blocked: message.origin.blocked === true ? true : undefined
+      })
+    });
+  }
+  if (message.role === "user") {
+    if (text === undefined && message.origin?.kind !== "injection") {
+      return { parts: [] };
+    }
+    return emitOne({
+      kind: "user",
+      payload: definedFields({
+        text,
+        injected: message.origin?.kind === "injection" ? true : undefined
+      })
+    });
+  }
+  if (message.role === "assistant" && text !== undefined) {
+    return emitOne({ kind: "assistant", payload: { text } });
+  }
+  return { parts: [] };
+}
+
+function translateKimiLoopEvent(
+  rawEvent: unknown,
+  record: SourcedRecord,
+  ts: number,
+  retain: boolean,
+  events: TranscriptEvent[],
+  skipped: ParsedTranscript["skipped"],
+  turnPrompts: ReadonlyMap<string, string>,
+  emitOne: (body: TranscriptEventBody) => { readonly parts: TranscriptEventBody[] }
+): StepResult {
+  const loop = kimiLoopEventOf(rawEvent);
+  if (loop === undefined) {
+    if (retain) {
+      skipRecord(skipped, record, "invalid-loop-event");
+    }
+    return { parts: [] };
+  }
+  switch (loop.type) {
+    case "content.part": {
+      if (loop.part?.type === "think") {
+        const think = loop.part.think;
+        return think === undefined || think === ""
+          ? { parts: [] }
+          : emitOne({ kind: "reasoning", payload: { text: think } });
+      }
+      const text = loop.part?.type === "text" ? loop.part.text : undefined;
+      return text === undefined || text === "" ? { parts: [] } : emitOne({ kind: "assistant", payload: { text } });
+    }
+    case "tool.call":
+      return loop.toolCallId === undefined || loop.name === undefined
+        ? { parts: [] }
+        : emitOne({ kind: "tool_call", payload: { callId: loop.toolCallId, name: loop.name, args: loop.args } });
+    case "tool.result":
+      return loop.toolCallId === undefined
+        ? { parts: [] }
+        : emitOne({
+            kind: "tool_result",
+            payload: { callId: loop.toolCallId, output: loop.result?.output, isError: loop.result?.isError === true }
+          });
+    case "step.end": {
+      const usage = kimiUsageOf(loop.usage ?? {});
+      if (usage === undefined) {
+        return { parts: [] };
+      }
+      // One model call, one id: the step's own uuid, with the turn's prompt id kept beside it in the payload.
+      const promptId = loop.turnId === undefined ? undefined : turnPrompts.get(String(loop.turnId));
+      const requestId = loop.uuid ?? promptId;
+      const body: TranscriptEventBody = {
+        kind: "request",
+        payload: definedFields({
+          responseId: loop.messageId,
+          finishReason: loop.finishReason,
+          promptId: requestId !== undefined ? promptId : undefined,
+          usage,
+          granularity: "request" as const
+        })
+      };
+      if (retain) {
+        placeKimiStepRequest(events, baseEvent(record, body.kind, body.payload, definedRequestFields(ts, requestId)));
+      }
+      return { parts: [body] };
+    }
+    default:
+      return { parts: [] };
+  }
+}
+
 function createKimiTranslationInner({ retain }: { readonly retain: boolean }) {
   const events: TranscriptEvent[] = [];
   const skipped: ParsedTranscript["skipped"] = [];
@@ -93,137 +232,19 @@ function createKimiTranslationInner({ retain }: { readonly retain: boolean }) {
         turnPrompts.set(String(prompt.turnId), prompt.promptId);
         return { parts: [] };
       }
-      case "context.append_message": {
-        const appended = kimiAppendMessageOf(value);
-        const message = appended?.message;
-        if (message === undefined) {
-          if (retain) {
-            skipRecord(skipped, record, "invalid-message");
-          }
-          return { parts: [] };
-        }
-        const text = kimiContentText(message.content);
-        if (message.origin?.kind === "hook_result") {
-          // A hook's verdict rides an appended message; the kit models it as the hook event, not as model output.
-          return emitOne({
-            kind: "hook",
-            payload: definedFields({
-              type: "hook_result",
-              ...(message.origin.event !== undefined ? { event: message.origin.event } : {}),
-              ...(message.origin.blocked === true ? { blocked: true } : {})
-            })
-          });
-        }
-        if (message.role === "user") {
-          if (text === undefined && message.origin?.kind !== "injection") {
-            return { parts: [] };
-          }
-          return emitOne({
-            kind: "user",
-            payload: {
-              ...(text !== undefined ? { text } : {}),
-              ...(message.origin?.kind === "injection" ? { injected: true } : {})
-            }
-          });
-        }
-        if (message.role === "assistant" && text !== undefined) {
-          return emitOne({ kind: "assistant", payload: { text } });
-        }
-        return { parts: [] };
-      }
-      case "context.append_loop_event": {
-        const loop = kimiLoopEventOf((value as Record<string, unknown>)["event"]);
-        if (loop === undefined) {
-          if (retain) {
-            skipRecord(skipped, record, "invalid-loop-event");
-          }
-          return { parts: [] };
-        }
-        switch (loop.type) {
-          case "content.part": {
-            if (loop.part?.type === "think") {
-              const think = loop.part.think;
-              if (think === undefined || think === "") {
-                return { parts: [] };
-              }
-              return emitOne({ kind: "reasoning", payload: { text: think } });
-            }
-            const text = loop.part?.type === "text" ? loop.part.text : undefined;
-            if (text === undefined || text === "") {
-              return { parts: [] };
-            }
-            return emitOne({ kind: "assistant", payload: { text } });
-          }
-          case "tool.call": {
-            if (loop.toolCallId === undefined || loop.name === undefined) {
-              return { parts: [] };
-            }
-            return emitOne({
-              kind: "tool_call",
-              payload: { callId: loop.toolCallId, name: loop.name, args: loop.args }
-            });
-          }
-          case "tool.result": {
-            if (loop.toolCallId === undefined) {
-              return { parts: [] };
-            }
-            return emitOne({
-              kind: "tool_result",
-              payload: { callId: loop.toolCallId, output: loop.result?.output, isError: loop.result?.isError === true }
-            });
-          }
-          case "step.end": {
-            const usage = kimiUsageOf(loop.usage ?? {});
-            if (usage === undefined) {
-              return { parts: [] };
-            }
-            // One model call, one id: the step's own uuid, with the turn's prompt id kept beside it in the payload.
-            const requestId =
-              loop.uuid ?? (loop.turnId === undefined ? undefined : turnPrompts.get(String(loop.turnId)));
-            const body: TranscriptEventBody = {
-              kind: "request",
-              payload: {
-                ...(loop.messageId !== undefined ? { responseId: loop.messageId } : {}),
-                ...(loop.finishReason !== undefined ? { finishReason: loop.finishReason } : {}),
-                ...(requestId !== undefined && turnPrompts.has(String(loop.turnId))
-                  ? { promptId: turnPrompts.get(String(loop.turnId)) }
-                  : {}),
-                usage,
-                granularity: "request"
-              }
-            };
-            if (retain) {
-              const event = baseEvent(record, body.kind, body.payload, definedRequestFields(ts, requestId));
-              // The request sits before the step's own output: past the previous request and the outputs it
-              // already owns, so an earlier step's events stay its own.
-              let anchor = 0;
-              for (let index = events.length - 1; index >= 0; index--) {
-                if (events[index]!.kind === "request") {
-                  anchor = index + 1;
-                  break;
-                }
-              }
-              while (anchor < events.length && OUTPUT_KINDS.has(events[anchor]!.kind)) {
-                anchor += 1;
-              }
-              placeRequest(events, anchor, event);
-              // The skip moved `from` past this step's own outputs, so `placeRequest` stamped none of them; stamp
-              // the output run the request closes, back to the previous request or the turn's start.
-              if (event.requestId !== undefined) {
-                const at = events.lastIndexOf(event);
-                for (let index = at - 1; index >= 0 && OUTPUT_KINDS.has(events[index]!.kind); index--) {
-                  if (events[index]!.requestId === undefined) {
-                    events[index]!.requestId = event.requestId;
-                  }
-                }
-              }
-            }
-            return { parts: [body] };
-          }
-          default:
-            return { parts: [] };
-        }
-      }
+      case "context.append_message":
+        return translateKimiAppendMessage(value, record, retain, skipped, emitOne);
+      case "context.append_loop_event":
+        return translateKimiLoopEvent(
+          (value as Record<string, unknown>)["event"],
+          record,
+          ts,
+          retain,
+          events,
+          skipped,
+          turnPrompts,
+          emitOne
+        );
       case "context.apply_compaction": {
         const compaction = kimiApplyCompactionOf(value);
         if (compaction === undefined) {
@@ -236,9 +257,9 @@ function createKimiTranslationInner({ retain }: { readonly retain: boolean }) {
         return emitOne({
           kind: "compaction",
           payload: definedFields({
-            ...(compaction.tokensBefore !== undefined ? { preTokens: compaction.tokensBefore } : {}),
-            ...(compaction.tokensAfter !== undefined ? { postTokens: compaction.tokensAfter } : {}),
-            ...(summary !== undefined ? { summary } : {})
+            preTokens: compaction.tokensBefore,
+            postTokens: compaction.tokensAfter,
+            summary
           })
         });
       }
@@ -256,8 +277,8 @@ function createKimiTranslationInner({ retain }: { readonly retain: boolean }) {
             type: "subagent",
             agentId: spawned.subagentId,
             name: spawned.subagentName,
-            ...(spawned.description !== undefined ? { description: spawned.description } : {}),
-            ...(spawned.runInBackground === true ? { runInBackground: true } : {})
+            description: spawned.description,
+            runInBackground: spawned.runInBackground === true ? true : undefined
           })
         };
         if (retain) {
@@ -316,8 +337,8 @@ function createKimiTranslationInner({ retain }: { readonly retain: boolean }) {
         skipped,
         session: definedFields({
           ...session,
-          ...(tools !== undefined ? { tools } : {}),
-          ...(systemPrompt !== undefined ? { systemPrompt } : {})
+          tools: tools ?? session.tools,
+          systemPrompt: systemPrompt ?? session.systemPrompt
         }),
         agents: agents.length > 0 ? agents : [{ id: KIMI_ID }]
       };

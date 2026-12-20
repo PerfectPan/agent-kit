@@ -1,0 +1,227 @@
+import { definedFields } from "@rivus/agent-kit-catalog/spi";
+import {
+  type Capability,
+  type HookPayload,
+  type MessagePayload,
+  type ParsedTranscript,
+  type RequestPayload,
+  type SourcedRecord,
+  type TranscriptEvent,
+  type TranscriptEventBody,
+  baseEvent,
+  detectEventCapabilities,
+  joinedPartText
+} from "@rivus/agent-kit-sessions/spi";
+
+import {
+  type DshMessageValue,
+  type DshSubagentCatalogValue,
+  dshAssistantOf,
+  dshContentParts,
+  dshEndSeedOf,
+  dshEventOf,
+  dshHeaderOf,
+  dshHookInvokedOf,
+  dshHookResultOf,
+  dshRequestDurationMs,
+  dshSubagentCatalogOf,
+  dshTakeStepStart,
+  dshUsageOf
+} from "../records.js";
+
+/** Everything a DeepSeek Harness session can record. A transcript lists the subset its own log shows. */
+export const DSH_CAPABILITIES: readonly Capability[] = [
+  "requests",
+  "usage",
+  "durations",
+  "reasoning",
+  "compaction",
+  "compactionTokens",
+  "subagents",
+  "hooks",
+  "systemPrompt",
+  "toolSchemas"
+];
+
+/** What one translated session can show, from the events and session fields it produced. */
+export function dshCapabilities(parsed: ParsedTranscript): Capability[] {
+  const out = detectEventCapabilities(parsed.events);
+  if (parsed.events.some((event) => event.kind === "request" && event.payload.durationMs !== undefined)) {
+    out.push("durations");
+  }
+  if (parsed.agents.some((lane) => lane.parentId !== undefined)) {
+    out.push("subagents");
+  }
+  if (parsed.events.some((event) => event.kind === "hook")) {
+    out.push("hooks");
+  }
+  if (parsed.session.systemPrompt !== undefined || parsed.agents.some((lane) => Boolean(lane.systemPrompt))) {
+    out.push("systemPrompt");
+  }
+  if (parsed.session.tools !== undefined) {
+    out.push("toolSchemas");
+  }
+  return out;
+}
+
+/**
+ * The inclusive record index ending a seeded session's inherited prefix, or `-1` when the session is not seeded or has
+ * no inherited prefix. Prefers the last `session/end-seed` carrying `{ inherited: true }` (which covers nested fork
+ * ancestors while ignoring non-inherited resume markers and same-millisecond timestamps), then falls back to an
+ * unmarked `session/end-seed` at or before `header.createdAt`, and finally to a leading `time < createdAt` prefix.
+ */
+export function dshInheritedSeedEndIndex(records: readonly SourcedRecord[]): number {
+  const firstRecord = records[0];
+  if (firstRecord === undefined) {
+    return -1;
+  }
+  const header = dshHeaderOf(firstRecord.value);
+  if (header?.isSeeded !== true) {
+    return -1;
+  }
+  const createdAt = header.createdAt;
+  let lastInheritedEndSeed = -1;
+  let lastLegacyEndSeed = -1;
+  for (let i = 1; i < records.length; i += 1) {
+    const event = dshEventOf(records[i]?.value);
+    if (event?.type !== "session/end-seed") {
+      continue;
+    }
+    const endSeed = dshEndSeedOf(event.data);
+    if (endSeed?.inherited === true) {
+      lastInheritedEndSeed = i;
+    } else if (
+      endSeed?.inherited !== false &&
+      (createdAt === undefined || event.time === undefined || event.time <= createdAt)
+    ) {
+      lastLegacyEndSeed = i;
+    }
+  }
+  if (lastInheritedEndSeed !== -1) {
+    return lastInheritedEndSeed;
+  }
+  if (lastLegacyEndSeed !== -1) {
+    return lastLegacyEndSeed;
+  }
+  if (createdAt === undefined) {
+    return -1;
+  }
+  let end = -1;
+  for (let i = 1; i < records.length; i += 1) {
+    const event = dshEventOf(records[i]?.value);
+    if (event?.time === undefined || event.time >= createdAt) {
+      break;
+    }
+    end = i;
+  }
+  return end;
+}
+
+function hasImage(parts: readonly { kind: string }[]): boolean {
+  return parts.some((part) => part.kind === "image");
+}
+
+/** A user message's payload: human prompts stay prompts, injected context and compaction checkpoints are flagged. */
+export function dshUserPayload(message: DshMessageValue): MessagePayload {
+  const parts = dshContentParts(message.content);
+  const text = joinedPartText(parts);
+  const source = message.source?.kind;
+  return definedFields({
+    text: text || undefined,
+    image: hasImage(parts) ? true : undefined,
+    injected: source === "compact-checkpoint" ? false : source === undefined || source === "user" ? undefined : true,
+    compactSummary: source === "compact-checkpoint" ? true : undefined
+  });
+}
+
+export function dshHookInvokedPayload(data: unknown): HookPayload {
+  const invoked = dshHookInvokedOf(data);
+  return definedFields({
+    type: "hook/invoked",
+    event: invoked?.point,
+    name: invoked?.handlerId,
+    dialect: invoked?.dialect,
+    matcher: invoked?.matcher
+  });
+}
+
+export function dshHookResultPayload(data: unknown): HookPayload {
+  const result = dshHookResultOf(data);
+  return definedFields({
+    type: "hook/result",
+    event: result?.point,
+    name: result?.handlerId,
+    exitCode: result?.exitCode,
+    decision: result?.decision,
+    stderrSummary: result?.stderrSummary,
+    durationMs: result?.durationMs
+  });
+}
+
+export function mergeDshSubagentCatalog(catalog: Map<string, DshSubagentCatalogValue>, data: unknown): void {
+  const entry = dshSubagentCatalogOf(data);
+  if (entry === undefined) {
+    return;
+  }
+  const prev = catalog.get(entry.childId);
+  catalog.set(
+    entry.childId,
+    definedFields({
+      childId: entry.childId,
+      childCreatedAt: entry.childCreatedAt ?? prev?.childCreatedAt,
+      mode: entry.mode ?? prev?.mode,
+      label: entry.label ?? prev?.label
+    })
+  );
+}
+
+export type DshEventFieldsFn = (
+  record: SourcedRecord,
+  ts: number,
+  part?: number,
+  requestId?: string
+) => { id: string; ts: number; agentId?: string; requestId?: string };
+
+export function emitDshAssistant(
+  record: SourcedRecord,
+  ts: number,
+  data: unknown,
+  model: string | undefined,
+  stepStarts: Parameters<typeof dshTakeStepStart>[0],
+  eventId: (record: SourcedRecord, part?: number) => string,
+  eventFields: DshEventFieldsFn,
+  emit: (event: TranscriptEvent) => TranscriptEvent
+): void {
+  const assistant = dshAssistantOf(data);
+  const message = assistant?.message;
+  const usage = dshUsageOf(assistant?.usage);
+  const stepStart = dshTakeStepStart(stepStarts, assistant?.turn, assistant?.step);
+  const durationMs = dshRequestDurationMs(stepStart, assistant);
+  const requestId = eventId(record, 0);
+  const requestKey = `request:${requestId}`;
+  const request: RequestPayload = definedFields({
+    granularity: "request" as const,
+    model: message?.source?.model ?? model,
+    responseId: message?.id,
+    usage,
+    durationMs
+  });
+  emit(baseEvent(record, "request", request, eventFields(record, ts, 0, requestKey)));
+  let index = 1;
+  const emitPart = (body: TranscriptEventBody): void => {
+    emit(baseEvent(record, body.kind, body.payload, eventFields(record, ts, index++, requestKey)));
+  };
+  for (const part of dshContentParts(message?.content)) {
+    if (part.kind === "text") {
+      emitPart({ kind: "assistant", payload: { text: part.text } });
+    } else if (part.kind === "reasoning") {
+      emitPart({ kind: "reasoning", payload: { text: part.text } });
+    } else if (part.kind === "tool_call") {
+      emitPart({ kind: "tool_call", payload: { callId: part.id, name: part.name, args: part.args } });
+    } else if (part.kind === "image") {
+      emitPart({ kind: "assistant", payload: { image: true } });
+    } else {
+      emitPart({ kind: "unknown", payload: { type: part.type } });
+    }
+  }
+}

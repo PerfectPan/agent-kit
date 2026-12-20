@@ -1,9 +1,9 @@
 import { isAgentKitError } from "@rivus/agent-kit-catalog/public";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { HookDialect, HookDialects } from "../spi/hook-dialect.js";
-import { builtinHookDialects } from "../../../../test/support/providers.js";
-import { readHookEvent } from "./read-hook-event.js";
+import type { HookDialect, HookDialects } from "../src/domain/lifecycle/spi/hook-dialect.js";
+import { builtinHookDialects } from "./support/providers.js";
+import { readHookEvent } from "../src/domain/lifecycle/adapters/read-hook-event.js";
 
 const { grok, ...otherHooks } = builtinHookDialects;
 const testHooks = { grok, ...otherHooks };

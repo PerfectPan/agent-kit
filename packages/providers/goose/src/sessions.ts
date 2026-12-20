@@ -175,19 +175,22 @@ export const gooseSessionAdapter: SessionAdapter = {
       const prompts = emptyPrompts(options.prompts);
       const seen = new Set<Capability>();
       for (const row of tree) {
+        const isMain = row.id === session.id;
         for (const record of gooseLaneRecords(database, ref.path, row.id, undefined, options.signal)) {
           const texts: string[] = [];
           let starts = false;
           for (const event of record.events) {
-            if (event.kind === "user") {
-              if (row.id === session.id && isPrompt(event)) {
-                starts = true;
-                if (event.payload.text?.trim()) {
-                  texts.push(event.payload.text.trim());
-                }
-              }
-            } else {
+            if (event.kind !== "user") {
               tallyTranscriptPart(event, totals, prompts, seen);
+              continue;
+            }
+            if (!isMain || !isPrompt(event)) {
+              continue;
+            }
+            starts = true;
+            const text = event.payload.text?.trim();
+            if (text) {
+              texts.push(text);
             }
           }
           if (starts) {

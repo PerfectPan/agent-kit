@@ -282,7 +282,7 @@ export function kimiUsageOf(usage: KimiUsageValue): Usage | undefined {
   return compactUsage({
     inputTokens: usage.inputOther + (usage.inputCacheRead ?? 0) + (usage.inputCacheCreation ?? 0),
     outputTokens: usage.output,
-    ...(usage.inputCacheRead !== undefined ? { cacheReadTokens: usage.inputCacheRead } : {}),
-    ...(usage.inputCacheCreation !== undefined ? { cacheWriteTokens: usage.inputCacheCreation } : {})
+    cacheReadTokens: usage.inputCacheRead,
+    cacheWriteTokens: usage.inputCacheCreation
   });
 }

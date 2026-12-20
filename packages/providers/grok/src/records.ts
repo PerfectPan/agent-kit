@@ -1,5 +1,5 @@
 import { GROK_ID } from "./facts.js";
-import { err, ok } from "@rivus/agent-kit-catalog/spi";
+import { definedFields, err, ok } from "@rivus/agent-kit-catalog/spi";
 import * as z from "zod/mini";
 
 import {
@@ -352,13 +352,13 @@ const GrokSavedState = z.looseObject({
 function restore(saved: unknown): GrokUsageState {
   const state = z.safeParse(GrokSavedState, saved).data;
   const turn = state?.turn;
-  return {
-    turn: {
-      ...(turn?.prompt === undefined ? {} : { prompt: turn.prompt }),
-      ...(turn?.model === undefined ? {} : { model: turn.model })
-    },
-    ...(state?.lastTime === undefined ? {} : { lastTime: state.lastTime })
-  };
+  return definedFields({
+    turn: definedFields({
+      prompt: turn?.prompt,
+      model: turn?.model
+    }),
+    lastTime: state?.lastTime
+  });
 }
 
 /** Per-model detail with the cost each model's ticks price; entries with no token counts are left out. */

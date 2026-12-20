@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import type { ArtifactLocatorSnapshot } from "../../domain/install-plan/value-objects/artifact-locator.js";
-import type { JsonValue } from "../../lib/json.js";
-import { entryEdits, entryValue, listEntries } from "../services/config-entries.js";
-import { editJsonc, parseJsonc } from "./jsonc-editor.js";
-import { editToml, parseToml } from "./toml-editor.js";
+import type { ArtifactLocatorSnapshot } from "../src/domain/install-plan/value-objects/artifact-locator.js";
+import type { JsonValue } from "../src/lib/json.js";
+import { entryEdits, entryValue, listEntries } from "../src/infra/services/config-entries.js";
+import { editJsonc, parseJsonc } from "../src/infra/adapters/jsonc-editor.js";
+import { editToml, parseToml } from "../src/infra/adapters/toml-editor.js";
 
 const hook = (event: string, command: string): ArtifactLocatorSnapshot => ({
   kind: "json-entry",

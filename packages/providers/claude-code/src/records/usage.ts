@@ -1,5 +1,5 @@
 import { CLAUDE_CODE_ID } from "../facts.js";
-import { err, ok } from "@rivus/agent-kit-catalog/spi";
+import { definedFields, err, ok } from "@rivus/agent-kit-catalog/spi";
 import * as z from "zod/mini";
 
 import { timeOf, unknownFormatGeneration } from "@rivus/agent-kit-sessions/spi";
@@ -192,11 +192,11 @@ function restore(saved: unknown): ClaudeCodeUsageState {
   }
   const sessionId = state?.sessionId;
   const lastTime = state?.lastTime;
-  return {
+  return definedFields({
     lanes,
-    ...(sessionId ? { sessionId } : {}),
-    ...(lastTime === undefined ? {} : { lastTime })
-  };
+    sessionId: sessionId || undefined,
+    lastTime
+  });
 }
 
 /**

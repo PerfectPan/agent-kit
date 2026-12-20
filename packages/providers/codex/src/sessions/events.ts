@@ -1,5 +1,5 @@
 import { CODEX_ID } from "../facts.js";
-import { err, ok, type Result } from "@rivus/agent-kit-catalog/spi";
+import { definedFields, err, ok, type Result } from "@rivus/agent-kit-catalog/spi";
 import {
   lenient,
   assignSeq,
@@ -310,10 +310,10 @@ export function translateCodexRecords(
     });
     emitted.set(event, {
       ids: part.itemIds,
-      ...(part.callId === undefined ? {} : { callId: part.callId }),
-      ...(part.output === undefined ? {} : { output: part.output }),
-      ...(part.text === undefined ? {} : { text: part.text }),
-      ...(part.history === undefined ? {} : { history: part.history })
+      callId: part.callId,
+      output: part.output,
+      text: part.text,
+      history: part.history
     });
     return event;
   });
@@ -329,16 +329,16 @@ export function translateCodexRecords(
       tools = snapshot.tools;
     }
   }
-  const session: TranscriptSession = {
+  const session: TranscriptSession = definedFields({
     id:
       sessionId ?? (options.path === undefined ? undefined : codexSessionStem(options.path) || "unknown") ?? "unknown",
-    ...(title ? { title } : {}),
-    ...(cwd ? { cwd } : {}),
-    ...(startedAt === undefined ? {} : { startedAt }),
-    ...(endedAt === undefined ? {} : { endedAt }),
-    ...(systemPrompt ? { systemPrompt } : {}),
-    ...(tools !== undefined ? { tools } : {})
-  };
+    title: title || undefined,
+    cwd: cwd || undefined,
+    startedAt,
+    endedAt,
+    systemPrompt: systemPrompt || undefined,
+    tools
+  });
   markOrphanToolResults(events);
   assignSeq(events);
   return ok({

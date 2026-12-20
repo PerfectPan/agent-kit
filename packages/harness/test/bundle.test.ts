@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { builtinHookDialects } from "../../../test/support/providers.js";
-import { buildInstallPlan } from "../../application/services/build-install-plan.js";
-import { Ledger } from "../ledger/aggregates/ledger.js";
-import { isLegacyArtifact } from "../../application/services/legacy-artifact.js";
-import { placeHooks } from "./services/hook-placement.js";
-import { hookRegistrations, runnersOf } from "./services/hook-registrations.js";
-import type { HookSpec } from "./value-objects/artifact-spec.js";
-import { type BundleSnapshot, Bundle } from "./value-objects/bundle.js";
+import { builtinHookDialects } from "./support/providers.js";
+import { buildInstallPlan } from "../src/application/services/build-install-plan.js";
+import { Ledger } from "../src/domain/ledger/aggregates/ledger.js";
+import { isLegacyArtifact } from "../src/application/services/legacy-artifact.js";
+import { placeHooks } from "../src/domain/bundle/services/hook-placement.js";
+import { hookRegistrations, runnersOf } from "../src/domain/bundle/services/hook-registrations.js";
+import type { HookSpec } from "../src/domain/bundle/value-objects/artifact-spec.js";
+import { type BundleSnapshot, Bundle } from "../src/domain/bundle/value-objects/bundle.js";
 
 const bundle = (overrides: Partial<BundleSnapshot>): BundleSnapshot => ({
   owner: "agent-presence",
@@ -135,7 +135,7 @@ describe("hookRegistrations", () => {
     type: "hooks",
     command: "/u/me/.local/bin/presence-hook",
     events,
-    ...(timeoutSeconds === undefined ? {} : { timeoutSeconds })
+    timeoutSeconds
   });
 
   it("converts the timeout into each dialect's unit (agent-presence#85)", () => {

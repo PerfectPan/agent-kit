@@ -15,12 +15,12 @@ function opencodeUsageOf(tokens: SqliteMessageTokens | undefined): Usage | undef
   const write = tokens.cache?.write ?? 0;
   const hasInput = tokens.input !== undefined || read > 0 || write > 0;
   return compactUsage({
-    ...(hasInput ? { inputTokens: (tokens.input ?? 0) + read + write } : {}),
-    ...(tokens.output === undefined ? {} : { outputTokens: tokens.output + (tokens.reasoning ?? 0) }),
-    ...(tokens.reasoning === undefined ? {} : { reasoningTokens: tokens.reasoning }),
-    ...(tokens.cache?.read === undefined ? {} : { cacheReadTokens: tokens.cache.read }),
-    ...(tokens.cache?.write === undefined ? {} : { cacheWriteTokens: tokens.cache.write }),
-    ...(tokens.total === undefined ? {} : { totalTokens: tokens.total })
+    inputTokens: hasInput ? (tokens.input ?? 0) + read + write : undefined,
+    outputTokens: tokens.output === undefined ? undefined : tokens.output + (tokens.reasoning ?? 0),
+    reasoningTokens: tokens.reasoning,
+    cacheReadTokens: tokens.cache?.read,
+    cacheWriteTokens: tokens.cache?.write,
+    totalTokens: tokens.total
   });
 }
 

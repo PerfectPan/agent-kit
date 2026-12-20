@@ -83,7 +83,7 @@ export const piSessionAdapter: SessionAdapter = {
     const times = inheritTimes(records.map(recordTime));
     const translation = createPiTranslation({
       retain: true,
-      ...(ref.sessionId === undefined ? {} : { sessionId: ref.sessionId })
+      sessionId: ref.sessionId
     });
     for (const [index, record] of records.entries()) {
       const step = translation.step(record, times[index]!);

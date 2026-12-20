@@ -117,7 +117,7 @@ async function loadClaudeCode(
   const translated = translateClaudeCodeRecords(
     mergeByTime([main.records, ...nested.groups].map((records) => records.map(timedRecord))),
     {
-      ...(ref.sessionId === undefined ? {} : { sessionId: ref.sessionId }),
+      sessionId: ref.sessionId,
       path: ref.path,
       agentForFile: (file) => nested.agentForFile.get(file),
       agentMeta: nested.metas
@@ -219,7 +219,7 @@ function summarizeClaudeCode(
     );
     const summarized = await summarizeClaudeCodeRecords(mergeByTimeStream(groups), {
       agentForFile: (file) => lanes.get(file)?.agentId,
-      ...(prompts === undefined ? {} : { prompts })
+      prompts
     });
     signal?.throwIfAborted();
     return summarized;

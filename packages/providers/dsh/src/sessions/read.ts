@@ -1,3 +1,4 @@
+import { definedFields } from "@rivus/agent-kit-catalog/spi";
 import type { SkippedRecord, SourcedRecord } from "@rivus/agent-kit-sessions/spi";
 
 const encoder = new TextEncoder();
@@ -20,13 +21,13 @@ export function splitDshRecords(text: string, file: string, codec: "zstd" | unde
     const line = lines[index]!;
     const length = encoder.encode(line).byteLength;
     if (line.trim().length > 0) {
-      const source = {
+      const source = definedFields({
         file,
         offset,
         length,
         line: index + 1,
-        ...(codec === undefined ? {} : { codec })
-      };
+        codec
+      });
       try {
         records.push({ ...source, value: JSON.parse(line) as unknown });
       } catch {

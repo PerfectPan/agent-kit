@@ -1,5 +1,5 @@
 import * as z from "zod/mini";
-import { ok } from "@rivus/agent-kit-catalog/spi";
+import { definedFields, ok } from "@rivus/agent-kit-catalog/spi";
 import {
   sourceOf,
   timeOf,
@@ -73,11 +73,11 @@ const PiSavedState = z.looseObject({
 /** A saved state is the decoder's own output, passed back through a cursor; a missing field starts empty. */
 function restore(saved: unknown): PiUsageState {
   const state = z.safeParse(PiSavedState, saved).data;
-  return {
-    ...(state?.sessionId === undefined ? {} : { sessionId: state.sessionId }),
-    ...(state?.forkTime === undefined ? {} : { forkTime: state.forkTime }),
-    ...(state?.lastTime === undefined ? {} : { lastTime: state.lastTime })
-  };
+  return definedFields({
+    sessionId: state?.sessionId,
+    forkTime: state?.forkTime,
+    lastTime: state?.lastTime
+  });
 }
 
 /**

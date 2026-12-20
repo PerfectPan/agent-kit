@@ -127,14 +127,23 @@ function entryOf(entry: z.output<typeof Entry>): SnapshotEntry {
   const cacheWrite1h = optional(entry.cache_creation_input_token_cost_above_1hr);
   const cacheRead = optional(entry.cache_read_input_token_cost);
   const tier = tierOf(entry);
-  return {
+  const result: SnapshotEntry = {
     input_cost_per_token: rounded(entry.input_cost_per_token),
-    output_cost_per_token: rounded(entry.output_cost_per_token),
-    ...(cacheWrite === undefined ? {} : { cache_creation_input_token_cost: cacheWrite }),
-    ...(cacheWrite1h === undefined ? {} : { cache_creation_input_token_cost_above_1hr: cacheWrite1h }),
-    ...(cacheRead === undefined ? {} : { cache_read_input_token_cost: cacheRead }),
-    ...(tier === undefined ? {} : { long_context: tier })
+    output_cost_per_token: rounded(entry.output_cost_per_token)
   };
+  if (cacheWrite !== undefined) {
+    result.cache_creation_input_token_cost = cacheWrite;
+  }
+  if (cacheWrite1h !== undefined) {
+    result.cache_creation_input_token_cost_above_1hr = cacheWrite1h;
+  }
+  if (cacheRead !== undefined) {
+    result.cache_read_input_token_cost = cacheRead;
+  }
+  if (tier !== undefined) {
+    result.long_context = tier;
+  }
+  return result;
 }
 
 /**

@@ -62,11 +62,14 @@ export const zcodeInstallAdapter: InstallAdapter = {
     const hooks: Record<string, JsonValue[]> = {};
     for (const registration of registrations) {
       // commandHook/groupedHooksFile write timeout, which ZCode counts in seconds rather than the dialect's ms.
-      const command = {
-        type: "command",
-        command: registration.command,
-        ...(registration.timeout === undefined ? {} : { timeoutMs: Math.max(1, Math.round(registration.timeout)) })
-      };
+      const command: JsonValue =
+        registration.timeout === undefined
+          ? { type: "command", command: registration.command }
+          : {
+              type: "command",
+              command: registration.command,
+              timeoutMs: Math.max(1, Math.round(registration.timeout))
+            };
       hooks[registration.event] = [...(hooks[registration.event] ?? []), { hooks: [command] }];
     }
     const agents = agentsOf(registrations);

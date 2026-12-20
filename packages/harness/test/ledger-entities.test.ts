@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { locatorKey } from "../../install-plan/value-objects/artifact-locator.js";
-import { Ledger, type LedgerSnapshot } from "../aggregates/ledger.js";
-import type { ContentHash } from "../value-objects/content-hash.js";
-import { KeptArtifact } from "./kept-artifact.js";
-import { LedgerEntry, type LedgerEntrySnapshot } from "./ledger-entry.js";
-import { PendingOperation } from "./pending-operation.js";
+import { locatorKey } from "../src/domain/install-plan/value-objects/artifact-locator.js";
+import { Ledger, type LedgerSnapshot } from "../src/domain/ledger/aggregates/ledger.js";
+import type { ContentHash } from "../src/domain/ledger/value-objects/content-hash.js";
+import { KeptArtifact } from "../src/domain/ledger/entities/kept-artifact.js";
+import { LedgerEntry, type LedgerEntrySnapshot } from "../src/domain/ledger/entities/ledger-entry.js";
+import { PendingOperation } from "../src/domain/ledger/entities/pending-operation.js";
 
 const hash = (n: number): ContentHash => `sha256:${n.toString(16).padStart(64, "0")}`;
 const locator = { kind: "file", path: "/fixture/skill" } as const;

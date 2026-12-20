@@ -13,9 +13,9 @@ Private TanStack Start and Fumadocs site. Source is organized by responsibility:
 Business state lives in feature components using `useReducer` with a pure reducer beside the component.
 Generic state and effects live in hooks. Language is the only cross-tree state; only features read its
 context. Fumadocs integration stays in the docs and i18n features. The router entry, generated route
-tree, ambient declarations, and architecture test remain at the source root.
+tree, and ambient declarations remain at the source root; the architecture test lives under `test/`.
 
-`src/architecture.test.ts` scans imports, re-exports, dynamic imports, and TypeScript import types using
+`test/architecture.test.ts` scans imports, re-exports, dynamic imports, and TypeScript import types using
 the parser already exposed by Vite. Failures name the rule:
 
 - `components-pure-ui` / `components-no-state`: UI cannot import features, hooks, routes, or virtual
@@ -29,8 +29,7 @@ the parser already exposed by Vite. Failures name the rule:
 Tests live beside their modules. Build-time code lives with its feature: `features/docs/write-search-index.ts` writes the search indexes and
 `features/landing/facts-plugin.ts` provides the landing page's build-time facts; generated output stays in
 `dist/`.
-The base-path helper test lives at `src/site.test.ts`, outside the pure lib boundary, so lib does not
-import the test runner.
+The base-path helper test lives beside `src/lib/site.ts` at `src/lib/site.test.ts`.
 
 ## Styling
 
@@ -45,7 +44,7 @@ variant; it does not hold state for styling. The stylesheets live in `src/compon
 
 Keeping one Tailwind stylesheet avoids cascade collisions between unlayered utilities and responsive utilities during client-side navigation between the landing and docs routes. Each remaining CSS rule carries a comment saying why it is not a utility. Tailwind's scanner reads class names literally: write complete class strings, and pick between them in code rather than building them from fragments.
 
-`src/architecture.test.ts` enforces this (`styles-in-tailwind`): a stylesheet outside the two above fails, and so does a selector naming a class other than the ones that come from outside the markup (`dark`, `prose`, `shiki`, …). A stylesheet rule that needs a hook in the site's own markup selects a `data-*` attribute instead: `app.css` styles `<body>` from `data-landing`, and `reveal` reads the `data-in-view` that `useInView` sets.
+`test/architecture.test.ts` enforces this (`styles-in-tailwind`): a stylesheet outside the two above fails, and so does a selector naming a class other than the ones that come from outside the markup (`dark`, `prose`, `shiki`, …). A stylesheet rule that needs a hook in the site's own markup selects a `data-*` attribute instead: `app.css` styles `<body>` from `data-landing`, and `reveal` reads the `data-in-view` that `useInView` sets.
 
 Controls come from [shadcn/ui](https://ui.shadcn.com) (`components.json`): `src/components/ui/` holds `Button`,
 `ToggleGroup` and `Tabs`, built on Radix primitives. Site looks are variants in those files (`Button`'s `card`,

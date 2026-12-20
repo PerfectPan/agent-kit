@@ -1,5 +1,5 @@
 import { CLAUDE_CODE_ID } from "../facts.js";
-import { err, ok, type Result } from "@rivus/agent-kit-catalog/spi";
+import { definedFields, err, ok, type Result } from "@rivus/agent-kit-catalog/spi";
 
 import {
   assignSeq,
@@ -349,13 +349,13 @@ export function translateClaudeCodeRecords(
 
   const agents = agentLanes(events, options.agentMeta, parsed);
   const fallbackId = options.path === undefined ? undefined : claudeCodeSessionStem(options.path) || "unknown";
-  const session: TranscriptSession = {
+  const session: TranscriptSession = definedFields({
     id: sessionId ?? fallbackId ?? "unknown",
-    ...(title ? { title } : {}),
-    ...(cwd ? { cwd } : {}),
-    ...(startedAt === undefined ? {} : { startedAt }),
-    ...(endedAt === undefined ? {} : { endedAt })
-  };
+    title: title || undefined,
+    cwd: cwd || undefined,
+    startedAt,
+    endedAt
+  });
   applySnapshots(events, agents, session);
   return ok({ events, skipped, session, agents, ...(agentVersion ? { agentVersion } : {}) });
 }

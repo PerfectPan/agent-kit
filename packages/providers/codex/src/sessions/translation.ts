@@ -1,3 +1,4 @@
+import { definedFields } from "@rivus/agent-kit-catalog/spi";
 import {
   MAIN_LANE_ID,
   type Lane,
@@ -120,6 +121,131 @@ export interface CodexTranslation {
   step(record: SourcedRecord, ts: number, replay: CodexReplayView): CodexStep;
 }
 
+interface CodexTurnState {
+  segment: number;
+  turnStart: number;
+  serviceTier: string | undefined;
+}
+
+interface CodexEventMsgContext {
+  readonly retain: boolean;
+  readonly parts: readonly CodexPart[];
+  readonly agents: Lane[];
+  readonly agentByPath: Map<string, string>;
+  readonly record: SourcedRecord;
+  readonly payload: CodexPayloadValue;
+  readonly replay: CodexReplayView;
+  readonly eventCount: number;
+  readonly lastOutputIndex: number;
+  readonly state: CodexTurnState;
+  readonly emit: (body: TranscriptEventBody, id?: string) => CodexPart;
+  readonly request: (usage: Usage | undefined, responseId?: string, finishReason?: string) => void;
+  readonly noteSkip: (reason: string) => void;
+}
+
+function stepCodexEventMsg(ctx: CodexEventMsgContext): void {
+  const { payload, record, replay, retain, state, emit, request, noteSkip } = ctx;
+  const inner = payload.type ?? "event_msg";
+  if (inner === "item_completed") {
+    const innerItem = payload.item;
+    const agentId = innerItem?.agent_thread_id;
+    if (innerItem?.type !== "SubAgentActivity" || !agentId) {
+      noteSkip("item-completed");
+      return;
+    }
+    if (!ctx.agents.some((agent) => agent.id === agentId)) {
+      ctx.agents.push({ id: agentId, parentId: MAIN_LANE_ID });
+    }
+    if (retain && innerItem.agent_path) {
+      ctx.agentByPath.set(innerItem.agent_path, agentId);
+    }
+    const kind = innerItem.kind;
+    const part = emit(
+      { kind: "system", payload: { type: "subagent", agentId, ...(kind ? { kind } : {}) } },
+      innerItem.id
+    );
+    part.agentId = agentId;
+    return;
+  }
+  if (inner === "task_started") {
+    state.turnStart = ctx.eventCount;
+  }
+  if (inner === "task_complete" || inner === "turn_aborted") {
+    const windowStart = Math.max(state.segment, state.turnStart);
+    const outputSince = retain
+      ? ctx.parts.slice(windowStart).some((part) => OUTPUT_KINDS.has(part.kind))
+      : ctx.lastOutputIndex >= windowStart;
+    // A usage record means the response finished. Model output after the turn's last one is the response the
+    // cancel interrupted, which Codex records no usage for: it becomes a request of its own.
+    const interrupted = inner === "turn_aborted" && !replay.replayed && outputSince;
+    if (interrupted) {
+      state.segment = Math.max(state.segment, state.turnStart);
+      request(undefined, undefined, payload.reason ?? "interrupted");
+    }
+    const durationMs = payload.duration_ms;
+    if (durationMs === undefined || replay.replayed) {
+      if (!interrupted) {
+        noteSkip(durationMs === undefined ? "task-marker" : "fork-replay");
+      }
+      return;
+    }
+    // The turn's duration stays on the turn marker, never on a request.
+    emit(
+      {
+        kind: "system",
+        payload: { type: "turn_duration", durationMs, ...(inner === "turn_aborted" ? { aborted: true } : {}) }
+      },
+      lineKey(record)
+    );
+    return;
+  }
+  if (inner === "hook_started" || inner === "hook_completed") {
+    // The run summary's `event_name` is the hook event, such as `pre_tool_use`; the run's own id stays out.
+    const eventName = payload.run?.event_name;
+    emit({ kind: "hook", payload: { type: inner, ...(eventName ? { event: eventName } : {}) } }, lineKey(record));
+    return;
+  }
+  if (inner === "thread_settings_applied") {
+    // The settings in force from here on, as the usage rule reads them: a tier left out is the standard one.
+    state.serviceTier = payload.thread_settings?.service_tier;
+  }
+  const marker = EVENT_MARKERS.get(inner);
+  if (marker) {
+    noteSkip(marker);
+  } else {
+    emit({ kind: "unknown", payload: { type: inner } }, lineKey(record));
+  }
+}
+
+// Event ids stay unique because every id is taken only while `usedIds` does not hold it, and the check runs
+// only where ids are retained. A taken id moves to the next free serial of the record's line key — not of the
+// item's own id. The pattern guarantees nothing by itself: an item may carry any id, `request:<key>` or
+// `L<n>:<serial>` included, so the check at emission is what keeps ids apart.
+function nextFreeCodexId(usedIds: ReadonlySet<string>, base: string, serial = 0): string {
+  let candidate = serial === 0 ? base : `${base}:${serial}`;
+  while (usedIds.has(candidate)) {
+    serial += 1;
+    candidate = `${base}:${serial}`;
+  }
+  return candidate;
+}
+
+function resolveCodexPayload(
+  record: SourcedRecord,
+  rec: CodexRecordValue,
+  envelope: string
+): { readonly bare: boolean; readonly payload: CodexPayloadValue; readonly itemIds: readonly string[] } {
+  const bare = (rec.payload === undefined || rec.payload === null) && BARE_ITEMS.has(envelope);
+  // Reads see the payload record, or nothing when the payload is not a record. The item the ids come from is the
+  // record itself then: an envelope without a payload still carries its own `id` and `call_id`.
+  const parsedPayload = codexPayload(rec.payload);
+  const recordItem = bare || parsedPayload === undefined ? codexPayload(record.value) : undefined;
+  const payload = (bare ? (recordItem ?? {}) : (parsedPayload ?? {})) as CodexPayloadValue;
+  const item = recordItem ?? parsedPayload!;
+  const itemIds = [item.id, item.call_id].filter((id): id is string => id !== undefined && id !== "");
+  return { bare, payload, itemIds };
+}
+
 export function createCodexTranslation(options: { readonly retain: boolean }): CodexTranslation {
   const retain = options.retain;
   const parts: CodexPart[] = [];
@@ -131,9 +257,7 @@ export function createCodexTranslation(options: { readonly retain: boolean }): C
   const tracker: CodexUsageTracker = { usageRecords: false };
   let model: string | undefined;
   /** The service tier the latest `thread_settings_applied` set, which prices the requests after it. */
-  let serviceTier: string | undefined;
-  let segment = 0;
-  let turnStart = 0;
+  const turn: CodexTurnState = { segment: 0, turnStart: 0, serviceTier: undefined };
   let eventCount = 0;
   /** The event index of the last model output, or −1: the interrupted window needs no event history. */
   let lastOutputIndex = -1;
@@ -163,7 +287,7 @@ export function createCodexTranslation(options: { readonly retain: boolean }): C
       }
       if (replay.justEnded) {
         // The first request after a replay covers only the rollout's own records.
-        segment = eventCount;
+        turn.segment = eventCount;
       }
       const envelope = rec.type;
       if (envelope === undefined) {
@@ -182,42 +306,18 @@ export function createCodexTranslation(options: { readonly retain: boolean }): C
           parts: []
         };
       }
-      const bare = (rec.payload === undefined || rec.payload === null) && BARE_ITEMS.has(envelope);
-      // Reads see the payload record, or nothing when the payload is not a record. The item the ids come from is the
-      // record itself then: an envelope without a payload still carries its own `id` and `call_id`.
-      const parsedPayload = codexPayload(rec.payload);
-      const recordItem = bare || parsedPayload === undefined ? codexPayload(record.value) : undefined;
-      const payload = (bare ? (recordItem ?? {}) : (parsedPayload ?? {})) as CodexPayloadValue;
-      const item = recordItem ?? parsedPayload!;
-      const itemIds = [item.id, item.call_id].filter((id): id is string => id !== undefined && id !== "");
+      const { bare, payload, itemIds } = resolveCodexPayload(record, rec, envelope);
       const recordParts: CodexPart[] = [];
-
-      const track = (part: CodexPart): void => {
-        part.itemIds = itemIds;
-      };
-
-      // Event ids stay unique because every id is taken only while `usedIds` does not hold it, and the check runs
-      // only where ids are retained. A taken id moves to the next free serial of the record's line key — not of the
-      // item's own id. The pattern guarantees nothing by itself: an item may carry any id, `request:<key>` or
-      // `L<n>:<serial>` included, so the check at emission is what keeps ids apart.
-      const nextFree = (base: string, serial = 0): string => {
-        let candidate = serial === 0 ? base : `${base}:${serial}`;
-        while (usedIds.has(candidate)) {
-          serial += 1;
-          candidate = `${base}:${serial}`;
-        }
-        return candidate;
-      };
 
       const emit = (body: TranscriptEventBody, id?: string): CodexPart => {
         let eventId = id ?? payload.id ?? lineKey(record);
         if (retain) {
           if (usedIds.has(eventId)) {
-            eventId = nextFree(lineKey(record));
+            eventId = nextFreeCodexId(usedIds, lineKey(record));
           }
           usedIds.add(eventId);
         }
-        const part: CodexPart = { ...body, id: eventId, ts, record, itemIds: [] };
+        const part: CodexPart = { ...body, id: eventId, ts, record, itemIds };
         if (OUTPUT_KINDS.has(body.kind)) {
           lastOutputIndex = eventCount;
         }
@@ -226,24 +326,23 @@ export function createCodexTranslation(options: { readonly retain: boolean }): C
           parts.push(part);
         }
         recordParts.push(part);
-        track(part);
         return part;
       };
 
       const request = (usage: Usage | undefined, responseId?: string, finishReason?: string): void => {
         const key = responseId ?? lineKey(record);
-        const pricingMultiplier = codexPricingMultiplier(serviceTier);
-        const body = {
-          ...(model ? { model } : {}),
-          ...(responseId ? { responseId } : {}),
-          ...(usage ? { usage } : {}),
-          ...(finishReason ? { finishReason } : {}),
-          ...(pricingMultiplier === undefined ? {} : { pricingMultiplier })
-        };
+        const pricingMultiplier = codexPricingMultiplier(turn.serviceTier);
+        const body = definedFields({
+          model: model || undefined,
+          responseId: responseId || undefined,
+          usage,
+          finishReason: finishReason || undefined,
+          pricingMultiplier
+        });
         // The request keeps `request:<key>` when free, else the first free serial of it; `requestId` keeps the key.
         let id = `request:${key}`;
         if (retain) {
-          id = nextFree(id);
+          id = nextFreeCodexId(usedIds, id);
           usedIds.add(id);
         }
         const part: CodexPart<"request"> = {
@@ -253,16 +352,11 @@ export function createCodexTranslation(options: { readonly retain: boolean }): C
           ts,
           requestId: key,
           record,
-          itemIds: []
+          itemIds
         };
-        track(part);
         recordParts.push(part);
         eventCount += 1;
-        if (retain) {
-          segment = placeRequest(parts, segment, part);
-        } else {
-          segment = eventCount;
-        }
+        turn.segment = retain ? placeRequest(parts, turn.segment, part) : eventCount;
       };
 
       if (envelope === "session_meta") {
@@ -312,76 +406,21 @@ export function createCodexTranslation(options: { readonly retain: boolean }): C
       }
 
       if (envelope === "event_msg") {
-        const inner = payload.type ?? "event_msg";
-        if (inner === "item_completed") {
-          const innerItem = payload.item;
-          const agentId = innerItem?.agent_thread_id;
-          if (innerItem?.type !== "SubAgentActivity" || !agentId) {
-            noteSkip("item-completed");
-            return { ok: true, rec, payload, envelope, parts: recordParts };
-          }
-          if (!agents.some((agent) => agent.id === agentId)) {
-            agents.push({ id: agentId, parentId: MAIN_LANE_ID });
-          }
-          if (retain && innerItem.agent_path) {
-            agentByPath.set(innerItem.agent_path, agentId);
-          }
-          const kind = innerItem.kind;
-          const part = emit(
-            { kind: "system", payload: { type: "subagent", agentId, ...(kind ? { kind } : {}) } },
-            innerItem.id
-          );
-          part.agentId = agentId;
-          return { ok: true, rec, payload, envelope, parts: recordParts };
-        }
-        if (inner === "task_started") {
-          turnStart = eventCount;
-        }
-        if (inner === "task_complete" || inner === "turn_aborted") {
-          const windowStart = Math.max(segment, turnStart);
-          const outputSince = retain
-            ? parts.slice(windowStart).some((part) => OUTPUT_KINDS.has(part.kind))
-            : lastOutputIndex >= windowStart;
-          // A usage record means the response finished. Model output after the turn's last one is the response the
-          // cancel interrupted, which Codex records no usage for: it becomes a request of its own.
-          const interrupted = inner === "turn_aborted" && !replay.replayed && outputSince;
-          if (interrupted) {
-            segment = Math.max(segment, turnStart);
-            request(undefined, undefined, payload.reason ?? "interrupted");
-          }
-          const durationMs = payload.duration_ms;
-          if (durationMs === undefined || replay.replayed) {
-            if (!interrupted) {
-              noteSkip(durationMs === undefined ? "task-marker" : "fork-replay");
-            }
-            return { ok: true, rec, payload, envelope, parts: recordParts };
-          }
-          // The turn's duration stays on the turn marker, never on a request.
-          emit(
-            {
-              kind: "system",
-              payload: { type: "turn_duration", durationMs, ...(inner === "turn_aborted" ? { aborted: true } : {}) }
-            },
-            lineKey(record)
-          );
-          return { ok: true, rec, payload, envelope, parts: recordParts };
-        }
-        if (inner === "hook_started" || inner === "hook_completed") {
-          // The run summary's `event_name` is the hook event, such as `pre_tool_use`; the run's own id stays out.
-          const eventName = payload.run?.event_name;
-          emit({ kind: "hook", payload: { type: inner, ...(eventName ? { event: eventName } : {}) } }, lineKey(record));
-          return { ok: true, rec, payload, envelope, parts: recordParts };
-        }
-        if (inner === "thread_settings_applied") {
-          // The settings in force from here on, as the usage rule reads them: a tier left out is the standard one.
-          serviceTier = payload.thread_settings?.service_tier;
-        }
-        const marker = EVENT_MARKERS.get(inner);
-        if (marker) {
-          noteSkip(marker);
-        } else {
-          emit({ kind: "unknown", payload: { type: inner } }, lineKey(record));
-        }
+        stepCodexEventMsg({
+          retain,
+          parts,
+          agents,
+          agentByPath,
+          record,
+          payload,
+          replay,
+          eventCount,
+          lastOutputIndex,
+          state: turn,
+          emit,
+          request,
+          noteSkip
+        });
         return { ok: true, rec, payload, envelope, parts: recordParts };
       }
 

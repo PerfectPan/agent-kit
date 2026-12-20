@@ -1,4 +1,4 @@
-import type { AgentHome } from "@rivus/agent-kit-catalog/spi";
+import { definedFields, type AgentHome } from "@rivus/agent-kit-catalog/spi";
 import * as z from "zod/mini";
 import {
   SQLITE_LONGEST_MESSAGE_MS,
@@ -143,13 +143,14 @@ function decodeLegacySession(platform: UsagePlatform, dir: string, options: Deco
     const io = guardIo(platform);
     let after = z.safeParse(legacyCursorState, from?.state).data?.after;
     const queue: UsageRecord[] = [...(from?.queue ?? [])];
-    position.cursor = () => ({
-      agent: AGENT,
-      offset: 0,
-      line: 0,
-      ...(after === undefined ? {} : { state: { after } }),
-      ...(queue.length > 0 ? { queue: [...queue] } : {})
-    });
+    position.cursor = () =>
+      definedFields({
+        agent: AGENT,
+        offset: 0,
+        line: 0,
+        state: after === undefined ? undefined : { after },
+        queue: queue.length > 0 ? [...queue] : undefined
+      });
     try {
       yield* drain(queue);
       if ((await io.platform.fs.stat(dir, { followSymlinks: true }))?.kind !== "dir") {

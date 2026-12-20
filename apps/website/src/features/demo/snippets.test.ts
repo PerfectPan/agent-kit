@@ -1,8 +1,8 @@
 import { builtinProviders } from "@rivus/agent-kit/providers";
 import { expect, it } from "vite-plus/test";
 
+import { MY_AGENT } from "./snippet-code.ts";
 import {
-  MY_AGENT,
   TASK_ORDER,
   changedFieldKeys,
   changedLineIndexes,

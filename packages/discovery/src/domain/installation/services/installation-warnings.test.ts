@@ -1,9 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { appBundleMatches } from "./app-bundle.js";
-import { installationWarnings } from "./installation-warnings.js";
-import type { ProbeProblem } from "../value-objects/probe-problem.js";
 import type { ProbeRecipe } from "../spi/probe-recipe.js";
+import type { ProbeProblem } from "../value-objects/probe-problem.js";
+import { installationWarnings } from "./installation-warnings.js";
 
 const recipe: ProbeRecipe = {
   specificationVersion: "discovery-v1",
@@ -33,13 +32,5 @@ describe("installationWarnings", () => {
     ]);
     expect(installationWarnings(recipe, [])).toEqual(["recipe caveat"]);
     expect(installationWarnings(recipe, [{ ...shim, reason: "timed-out" }])).toEqual(["recipe caveat"]);
-  });
-});
-
-describe("appBundleMatches", () => {
-  it("rejects a bundle whose XML plist names another id, and accepts one whose id cannot be read", () => {
-    expect(appBundleMatches("com.other.app", ["com.mine.app"])).toBe(false);
-    expect(appBundleMatches("com.mine.app", ["com.mine.app", "com.other.app"])).toBe(true);
-    expect(appBundleMatches(undefined, ["com.mine.app"])).toBe(true);
   });
 });

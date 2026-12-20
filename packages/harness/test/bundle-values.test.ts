@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { ArtifactSpec } from "./artifact-spec.js";
-import { Bundle, type BundleSnapshot } from "./bundle.js";
-import { Owner } from "./owner.js";
-import { RegistrationState } from "./registration-state.js";
+import { ArtifactSpec } from "../src/domain/bundle/value-objects/artifact-spec.js";
+import { Bundle, type BundleSnapshot } from "../src/domain/bundle/value-objects/bundle.js";
+import { Owner } from "../src/domain/bundle/value-objects/owner.js";
+import { RegistrationState } from "../src/domain/bundle/value-objects/registration-state.js";
 
 const input = (): BundleSnapshot => ({
   owner: "example",

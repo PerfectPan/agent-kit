@@ -336,37 +336,40 @@ function decodeDshZstd(platform: UsagePlatform, target: UsageTarget, options: De
       const pieces = text.endsWith("\n") ? elements.slice(0, -1) : elements;
       for (const piece of pieces) {
         const length = encoder.encode(piece).byteLength;
-        line += 1;
-        if (piece.trim().length > 0) {
-          let value: unknown;
-          try {
-            value = JSON.parse(piece) as unknown;
-          } catch {
-            value = undefined;
-          }
-          if (value !== undefined) {
-            const pushed = decoder.push({
-              value,
-              file: path,
-              offset: decodedAt,
-              length,
-              line,
-              codec: "zstd"
-            });
-            if (!pushed.ok) {
-              // The frame cannot be decoded further. Drop the cursor before draining the records its earlier
-              // lines produced: a consumer that stops mid-drain must see no cursor, because one pointing past
-              // some of the frame's lines would replay them with wrong numbers on every resume. The next decode
-              // reads the file from its start.
-              position.cursor = () => undefined;
-              yield* drain(queue);
-              yield failure(pushed.error);
-              return;
-            }
-            queue.push(...pushed.value);
-          }
-        }
+        const lineOffset = decodedAt;
         decodedAt += length + 1;
+        line += 1;
+        if (piece.trim().length === 0) {
+          continue;
+        }
+        let value: unknown;
+        try {
+          value = JSON.parse(piece) as unknown;
+        } catch {
+          value = undefined;
+        }
+        if (value === undefined) {
+          continue;
+        }
+        const pushed = decoder.push({
+          value,
+          file: path,
+          offset: lineOffset,
+          length,
+          line,
+          codec: "zstd"
+        });
+        if (!pushed.ok) {
+          // The frame cannot be decoded further. Drop the cursor before draining the records its earlier
+          // lines produced: a consumer that stops mid-drain must see no cursor, because one pointing past
+          // some of the frame's lines would replay them with wrong numbers on every resume. The next decode
+          // reads the file from its start.
+          position.cursor = () => undefined;
+          yield* drain(queue);
+          yield failure(pushed.error);
+          return;
+        }
+        queue.push(...pushed.value);
       }
       offset = startOffset + frames[at]!.end;
       state.decodedBytes = decodedAt;

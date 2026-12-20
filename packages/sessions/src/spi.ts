@@ -50,32 +50,36 @@ export {
 } from "./application/services/usage-decoders/files.js";
 export { parseSavedUsage } from "./application/services/usage-decoders/saved-usage.js";
 export {
-  type SqliteMessageDecode,
   type SqliteMessageRow,
   type SqliteMessageTokens,
   type SqliteSessionMessage,
+  applyUsageRecordMeta,
+  sqliteMessageTokensOf,
+  sqliteSessionMessageOf,
+  sqliteStoredMessageUsage
+} from "./application/services/usage-decoders/sqlite-messages.js";
+export {
   type SqliteAppendColumns,
   type SqliteAppendDecode,
   type SqliteAppendLogRequest,
   type SqliteAppendRow,
+  decodeSqliteAppendLog,
+  sqliteHomeSources,
+  sqliteMessageSource,
+  sqliteUsageStream,
+  yieldUsageSources
+} from "./application/services/usage-decoders/sqlite-stream.js";
+export {
+  type SqliteMessageDecode,
   type SqliteMessagesRequest,
   type SqliteSettlement,
   type SqliteSettlementState,
   type SqliteTableRow,
   SQLITE_LONGEST_MESSAGE_MS,
   SQLITE_RUNNING_IDS,
-  applyUsageRecordMeta,
   createSqliteSettlement,
-  decodeSqliteAppendLog,
   decodeSqliteMessages,
-  sqliteStoredMessageUsage,
-  sqliteHomeSources,
-  sqliteMessageSource,
-  sqliteMessageTokensOf,
-  sqliteQueryFloor,
-  sqliteSessionMessageOf,
-  sqliteUsageStream,
-  yieldUsageSources
+  sqliteQueryFloor
 } from "./application/services/usage-decoders/sqlite.js";
 export {
   type DecodeUsageOptions,

@@ -45,7 +45,7 @@ export function createAgySpawnQueue(rootId: string): {
           conversationId,
           parentId,
           spawnEventId: spawn.spawnEventId,
-          ...(spawn.title === undefined ? {} : { title: spawn.title })
+          title: spawn.title
         });
       }
     },

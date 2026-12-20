@@ -112,10 +112,11 @@ function plan(input: {
       bundle: input.bundle ?? BUNDLE,
       target: input.target ?? TARGET,
       desired: input.desired ?? [],
-      ...(input.choices === undefined ? {} : { choices: input.choices }),
-      ...(input.managedPaths === undefined ? {} : { managedPaths: input.managedPaths }),
-      ...(input.linkedPaths === undefined ? {} : { linkedPaths: input.linkedPaths }),
-      ...(input.foreignHooks === undefined ? {} : { foreignHooks: input.foreignHooks, dialects: builtinHookDialects })
+      choices: input.choices,
+      managedPaths: input.managedPaths,
+      linkedPaths: input.linkedPaths,
+      foreignHooks: input.foreignHooks,
+      dialects: input.foreignHooks === undefined ? undefined : builtinHookDialects
     },
     input.ledger ?? ledger(),
     input.observed ?? []

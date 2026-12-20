@@ -217,11 +217,11 @@ export function qoderUsageOf(raw: QoderRawUsage | undefined): Usage | undefined 
       ? undefined
       : raw.input_tokens + (raw.cache_read_input_tokens ?? 0) + (cacheWrite ?? 0);
   return compactUsage({
-    ...(inputTokens !== undefined ? { inputTokens } : {}),
-    ...(raw.output_tokens !== undefined ? { outputTokens: raw.output_tokens } : {}),
-    ...(raw.cache_read_input_tokens !== undefined ? { cacheReadTokens: raw.cache_read_input_tokens } : {}),
-    ...(cacheWrite !== undefined ? { cacheWriteTokens: cacheWrite } : {}),
-    ...(cache1h !== undefined ? { cacheWrite1hTokens: cache1h } : {})
+    inputTokens,
+    outputTokens: raw.output_tokens,
+    cacheReadTokens: raw.cache_read_input_tokens,
+    cacheWriteTokens: cacheWrite,
+    cacheWrite1hTokens: cache1h
   });
 }
 

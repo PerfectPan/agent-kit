@@ -32,6 +32,42 @@ import {
 // the session's requests, turns and subagents, never with its bytes.
 const PAGE = 500;
 
+function tallyDimMessageSteps(
+  steps: ReturnType<typeof dimPartSteps>,
+  main: boolean,
+  totals: ReturnType<typeof emptyTotals>,
+  sink: ReturnType<typeof emptyPrompts>,
+  seen: Set<Capability>
+): void {
+  let starts = 0;
+  const texts: string[] = [];
+  for (const step of steps) {
+    if ("skip" in step) {
+      continue;
+    }
+    const body = step.body;
+    if (body.kind === "reasoning") {
+      seen.add("reasoning");
+    } else if (body.kind === "tool_result" && body.payload.isError === true) {
+      totals.failedTools += 1;
+    } else if (main && body.kind === "user") {
+      starts += 1;
+      const text = body.payload.text?.trim() ?? "";
+      if (text !== "") {
+        texts.push(text);
+      }
+    }
+  }
+  // One turn per user row of the main lane that starts one; its prompt is the row's texts, each trimmed, as
+  // `sessionPrompts` joins them. A failed tool result counts on every lane.
+  if (starts > 0) {
+    totals.turns += 1;
+  }
+  if (texts.length > 0) {
+    sink.add(texts.join("\n\n"));
+  }
+}
+
 /** One lane's rows into the running numbers: its message rows in pages, its ledger rows in pages, its checkpoints. */
 function summarizeDimLane(
   database: SqliteDatabase,
@@ -51,33 +87,7 @@ function summarizeDimLane(
       if (message === undefined || (forkFilter !== undefined && isForkedMessage(message, forkFilter))) {
         continue;
       }
-      let starts = 0;
-      const texts: string[] = [];
-      for (const step of dimPartSteps(message)) {
-        if ("skip" in step) {
-          continue;
-        }
-        const body = step.body;
-        if (body.kind === "reasoning") {
-          seen.add("reasoning");
-        } else if (body.kind === "tool_result" && body.payload.isError === true) {
-          totals.failedTools += 1;
-        } else if (main && body.kind === "user") {
-          starts += 1;
-          const text = body.payload.text?.trim() ?? "";
-          if (text !== "") {
-            texts.push(text);
-          }
-        }
-      }
-      // One turn per user row of the main lane that starts one; its prompt is the row's texts, each trimmed, as
-      // `sessionPrompts` joins them. A failed tool result counts on every lane.
-      if (starts > 0) {
-        totals.turns += 1;
-      }
-      if (texts.length > 0) {
-        sink.add(texts.join("\n\n"));
-      }
+      tallyDimMessageSteps(dimPartSteps(message), main, totals, sink, seen);
     }
     if (rows.length < PAGE) {
       break;
@@ -168,7 +178,7 @@ export function summarizeDimSession(
         sessionId: relation.targetSessionId,
         sourceSessionId: relation.sourceSessionId,
         createdAt: relation.createdAt,
-        ...(relation.forkContext === undefined ? {} : { forkContext: relation.forkContext })
+        forkContext: relation.forkContext
       });
     }
   }

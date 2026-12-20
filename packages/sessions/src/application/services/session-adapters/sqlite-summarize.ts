@@ -15,7 +15,7 @@ import { requestUsage } from "../../../domain/transcript/services/turns.js";
 import { type Capability } from "../../../domain/transcript/value-objects/transcript.js";
 import { type Usage } from "../../../domain/usage/value-objects/usage.js";
 import type { SessionReadError } from "../../spi.js";
-import { type SqliteSessionMessage, requestDuration } from "../usage-decoders/sqlite.js";
+import { type SqliteSessionMessage, requestDuration } from "../usage-decoders/sqlite-messages.js";
 import { advanceTime, mergeLanes } from "./lane-merge.js";
 import type { SqliteSessionLayout } from "./sqlite.js";
 import {
@@ -177,13 +177,11 @@ export function summarizeSqliteSession(
       }
       if (message.role === "assistant") {
         recordRequest(ts, message);
-        if (message.content !== undefined) {
-          for (const block of message.content) {
-            const part = partOf(block);
-            if (part !== undefined) {
-              recordAssistantPart(part, partStartTime(part, ts), undefined, message.role);
-            }
-          }
+      }
+      for (const block of message.role === "assistant" ? (message.content ?? []) : []) {
+        const part = partOf(block);
+        if (part !== undefined) {
+          recordAssistantPart(part, partStartTime(part, ts), undefined, message.role);
         }
       }
       for (const row of partsOf.all(session.id, key.id)) {
@@ -194,17 +192,18 @@ export function summarizeSqliteSession(
         }
         const partTs = partStartTime(part, parseIntegerColumn(row.time_created));
         const sourceKey = compactionSourceKey(queries.tables.part, parseIntegerColumn(row.rowid));
-        if (message.role === "user") {
-          if (part.type === "compaction") {
-            if (rememberCompaction(compactions, part, message.role, sourceKey) !== undefined) {
-              steps.push({ kind: "compaction", priorTs, ts: partTs, sourceKey });
-              priorTs = -Infinity;
-            }
-          } else if (part.type === "text" && part.text) {
-            recordPrompt(ts, part.text);
-          }
-        } else {
+        if (message.role !== "user") {
           recordAssistantPart(part, partTs, sourceKey, message.role);
+          continue;
+        }
+        if (
+          part.type === "compaction" &&
+          rememberCompaction(compactions, part, message.role, sourceKey) !== undefined
+        ) {
+          steps.push({ kind: "compaction", priorTs, ts: partTs, sourceKey });
+          priorTs = -Infinity;
+        } else if (part.type === "text" && part.text) {
+          recordPrompt(ts, part.text);
         }
       }
     }

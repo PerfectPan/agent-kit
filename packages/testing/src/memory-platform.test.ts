@@ -175,7 +175,7 @@ describe("createMemoryPlatform", () => {
     });
     expect(await platform.process.run("/bin/fail", [], { timeoutMs: 100 })).toMatchObject({ code: 3, stdout: "" });
     const run = (command: string, cwd?: string) =>
-      platform.process.run(command, [], { timeoutMs: 100, ...(cwd === undefined ? {} : { cwd }) });
+      platform.process.run(command, [], cwd === undefined ? { timeoutMs: 100 } : { timeoutMs: 100, cwd });
     await expect(run("/bin/missing")).rejects.toMatchObject({ code: "ENOENT" });
     await expect(run("/u/me/notes.txt")).rejects.toMatchObject({ code: "EACCES" });
     await expect(run("/bin/echo", "/nowhere")).rejects.toMatchObject({ code: "ENOENT" });

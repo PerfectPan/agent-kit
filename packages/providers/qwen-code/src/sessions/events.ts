@@ -160,12 +160,10 @@ export function translateQwenRecords(
         continued = true;
       }
       for (const part of record.message?.parts ?? []) {
-        if (part.text !== undefined) {
-          if (part.thought === true) {
-            emit({ kind: "reasoning", payload: { text: part.text } });
-          } else if (record.type === "assistant") {
-            emit({ kind: "assistant", payload: { text: part.text } });
-          }
+        if (part.text !== undefined && part.thought === true) {
+          emit({ kind: "reasoning", payload: { text: part.text } });
+        } else if (part.text !== undefined && record.type === "assistant") {
+          emit({ kind: "assistant", payload: { text: part.text } });
         }
         if (part.inlineData?.mimeType?.startsWith("image/") === true && record.type !== "tool_result") {
           emit({

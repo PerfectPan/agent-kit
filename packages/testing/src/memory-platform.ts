@@ -107,6 +107,67 @@ function nextIdentity(now: () => number): FileIdentity {
   return { dev: MEMORY_DEV, ino, birthtimeNs: BigInt(Math.round(now())) * 1_000_000n };
 }
 
+function createMemoryRunner(
+  os: OperatingSystem,
+  env: Env,
+  files: ReadonlyMap<string, StoredFile>,
+  dirs: ReadonlyMap<string, StoredDir>,
+  commands: ReadonlyMap<string, MemoryCommand>
+): PlatformProcess["run"] {
+  // Like a spawn: a missing program or working directory is ENOENT, a file that is not a program is EACCES, and on
+  // Windows a .cmd or .bat file is EINVAL, because Node refuses to run one without a shell.
+  return async (command: string, args: readonly string[], runOptions: RunOptions): Promise<RunResult> => {
+    const { signal } = runOptions;
+    signal?.throwIfAborted();
+    if (os === "win32" && /\.(?:cmd|bat)$/i.test(command)) {
+      throw fsError("EINVAL", command);
+    }
+    const key = normalize(command);
+    if (!files.has(key)) {
+      throw fsError("ENOENT", command);
+    }
+    if (runOptions.cwd !== undefined && !dirs.has(normalize(runOptions.cwd))) {
+      throw fsError("ENOENT", runOptions.cwd);
+    }
+    const program = commands.get(key);
+    if (program === undefined) {
+      throw fsError("EACCES", command);
+    }
+    const effective: RunOptions = { ...runOptions, env: runOptions.env ?? env };
+    const result = typeof program === "function" ? Promise.resolve(program(args, effective)) : Promise.resolve(program);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let onAbort: (() => void) | undefined;
+    try {
+      const settled = await Promise.race([
+        result.then((value) => ({ value })),
+        new Promise<{ timedOut: true }>((resolve) => {
+          timer = setTimeout(() => resolve({ timedOut: true }), runOptions.timeoutMs);
+        }),
+        new Promise<never>((_, reject) => {
+          onAbort = () => reject(signal?.reason);
+          signal?.addEventListener("abort", onAbort, { once: true });
+        })
+      ]);
+      if ("timedOut" in settled) {
+        return { code: null, signal: "SIGTERM", stdout: "", stderr: "", timedOut: true };
+      }
+      const { value } = settled;
+      return {
+        code: value.code === undefined ? 0 : value.code,
+        signal: value.signal ?? null,
+        stdout: value.stdout ?? "",
+        stderr: value.stderr ?? "",
+        timedOut: false
+      };
+    } finally {
+      clearTimeout(timer);
+      if (onAbort) {
+        signal?.removeEventListener("abort", onAbort);
+      }
+    }
+  };
+}
+
 /**
  * An in-memory Platform for tests. Paths are normalized (`//`, `.`, `..` and a trailing `/`); there are no special
  * files or symlinks, so `followSymlinks` changes nothing. `list` rejects for a missing path or a file; writing a file
@@ -278,58 +339,7 @@ export function createMemoryPlatform(options: MemoryPlatformOptions = {}): Memor
   };
 
   const os = options.os ?? "linux";
-  // Like a spawn: a missing program or working directory is ENOENT, a file that is not a program is EACCES, and on
-  // Windows a .cmd or .bat file is EINVAL, because Node refuses to run one without a shell.
-  const run = async (command: string, args: readonly string[], runOptions: RunOptions): Promise<RunResult> => {
-    const { signal } = runOptions;
-    signal?.throwIfAborted();
-    if (os === "win32" && /\.(?:cmd|bat)$/i.test(command)) {
-      throw fsError("EINVAL", command);
-    }
-    const key = normalize(command);
-    if (!files.has(key)) {
-      throw fsError("ENOENT", command);
-    }
-    if (runOptions.cwd !== undefined && !dirs.has(normalize(runOptions.cwd))) {
-      throw fsError("ENOENT", runOptions.cwd);
-    }
-    const program = commands.get(key);
-    if (program === undefined) {
-      throw fsError("EACCES", command);
-    }
-    const effective: RunOptions = { ...runOptions, env: runOptions.env ?? env };
-    const result = typeof program === "function" ? Promise.resolve(program(args, effective)) : Promise.resolve(program);
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let onAbort: (() => void) | undefined;
-    try {
-      const settled = await Promise.race([
-        result.then((value) => ({ value })),
-        new Promise<{ timedOut: true }>((resolve) => {
-          timer = setTimeout(() => resolve({ timedOut: true }), runOptions.timeoutMs);
-        }),
-        new Promise<never>((_, reject) => {
-          onAbort = () => reject(signal?.reason);
-          signal?.addEventListener("abort", onAbort, { once: true });
-        })
-      ]);
-      if ("timedOut" in settled) {
-        return { code: null, signal: "SIGTERM", stdout: "", stderr: "", timedOut: true };
-      }
-      const { value } = settled;
-      return {
-        code: value.code === undefined ? 0 : value.code,
-        signal: value.signal ?? null,
-        stdout: value.stdout ?? "",
-        stderr: value.stderr ?? "",
-        timedOut: false
-      };
-    } finally {
-      clearTimeout(timer);
-      if (onAbort) {
-        signal?.removeEventListener("abort", onAbort);
-      }
-    }
-  };
+  const run = createMemoryRunner(os, env, files, dirs, commands);
 
   return {
     env,

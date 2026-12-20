@@ -37,6 +37,42 @@ function ancestorIds(
   return ancestors;
 }
 
+function emitAssistantBlocks(blocks: ReturnType<typeof contentParts>, emit: (body: TranscriptEventBody) => void): void {
+  for (const block of blocks) {
+    if (block.type === "text") {
+      emit({ kind: "assistant", payload: { text: block.text ?? "" } });
+    } else if (block.type === "thinking") {
+      emit({ kind: "reasoning", payload: { text: block.thinking ?? "" } });
+    } else if (block.type === "toolCall" && block.id && block.name) {
+      emit({
+        kind: "tool_call",
+        payload: definedFields({ callId: block.id, name: block.name, args: block.arguments })
+      });
+    } else {
+      emit({ kind: "unknown", payload: { type: block.type } });
+    }
+  }
+}
+
+function shadowCompactionAncestors(
+  events: readonly TranscriptEvent[],
+  ancestorLines: ReadonlySet<number | undefined>,
+  firstKept: number,
+  protectedLine: number | undefined,
+  eventId: string
+): void {
+  for (const prior of events) {
+    if (
+      ancestorLines.has(prior.source.line) &&
+      prior.source.line < firstKept &&
+      prior.source.line > (protectedLine ?? 0) &&
+      prior.shadowedBy === undefined
+    ) {
+      prior.shadowedBy = eventId;
+    }
+  }
+}
+
 export function translateAuggie(records: readonly SourcedRecord[], header: AuggieHeader): ParsedTranscript {
   const parsed: ParsedTranscript = {
     session: definedFields({ id: header.id, cwd: header.cwd, startedAt: timeOf(header.timestamp) }),
@@ -99,23 +135,7 @@ export function translateAuggie(records: readonly SourcedRecord[], header: Auggi
           },
           requestId
         );
-        for (const block of contentParts(message.content)) {
-          if (block.type === "text") {
-            emit({ kind: "assistant", payload: { text: block.text ?? "" } }, requestId);
-          } else if (block.type === "thinking") {
-            emit({ kind: "reasoning", payload: { text: block.thinking ?? "" } }, requestId);
-          } else if (block.type === "toolCall" && block.id && block.name) {
-            emit(
-              {
-                kind: "tool_call",
-                payload: definedFields({ callId: block.id, name: block.name, args: block.arguments })
-              },
-              requestId
-            );
-          } else {
-            emit({ kind: "unknown", payload: { type: block.type } }, requestId);
-          }
-        }
+        emitAssistantBlocks(contentParts(message.content), (body) => emit(body, requestId));
       } else if (message.role === "user") {
         emit({
           kind: "user",
@@ -159,16 +179,7 @@ export function translateAuggie(records: readonly SourcedRecord[], header: Auggi
       const protectedLine = entry.protectedHeadEntryId ? byId.get(entry.protectedHeadEntryId)?.record.line : undefined;
       if (firstKept !== undefined) {
         const ancestorLines = new Set([...ancestorIds(parents, entry.id)].map((id) => byId.get(id)?.record.line));
-        for (const prior of parsed.events) {
-          if (
-            ancestorLines.has(prior.source.line) &&
-            prior.source.line < firstKept &&
-            prior.source.line > (protectedLine ?? 0) &&
-            prior.shadowedBy === undefined
-          ) {
-            prior.shadowedBy = event.id;
-          }
-        }
+        shadowCompactionAncestors(parsed.events, ancestorLines, firstKept, protectedLine, event.id);
       }
     } else if (entry.type === "branch_summary" || entry.type === "custom_message") {
       emit({ kind: "user", payload: { text: entry.summary ?? contentText(entry.content), injected: true } });

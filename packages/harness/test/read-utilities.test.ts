@@ -1,6 +1,6 @@
 import { expect, it } from "vite-plus/test";
 import * as z from "zod/mini";
-import { lenient } from "./lenient.js";
+import { lenient } from "../src/lib/lenient.js";
 
 it("keeps explicit fallbacks, successful parsing and whole-array rejection", () => {
   const fallback: string[] = [];
@@ -11,8 +11,8 @@ it("keeps explicit fallbacks, successful parsing and whole-array rejection", () 
   expect(z.parse(lenient(z.optional(z.number()), undefined), false)).toBeUndefined();
 });
 
-import { jsonText } from "./json.js";
-import { ownValue } from "./own-value.js";
+import { jsonText } from "../src/lib/json.js";
+import { ownValue } from "../src/lib/own-value.js";
 
 it("formats JSON without altering the value and ignores inherited keys", () => {
   expect(jsonText({ a: [null, true] })).toBe('{\n  "a": [\n    null,\n    true\n  ]\n}\n');

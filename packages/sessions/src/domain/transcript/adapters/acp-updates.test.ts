@@ -468,7 +468,9 @@ describe("mergeAcpToolStatus", () => {
       mergeAcpToolUpdate(full, update);
     }
     // The slim mirror holds no text a summary pass must not keep, and its status matches the full merge's.
-    expect(state).toEqual({ callId: "c1", name: "", ...(state?.status === undefined ? {} : { status: state.status }) });
+    expect(state).toEqual(
+      state?.status === undefined ? { callId: "c1", name: "" } : { callId: "c1", name: "", status: state.status }
+    );
     expect(state?.status).toBe(full.get("c1")?.status);
     return state?.status;
   };

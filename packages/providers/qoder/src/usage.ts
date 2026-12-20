@@ -1,4 +1,4 @@
-import { ok, type Result } from "@rivus/agent-kit-catalog/spi";
+import { definedFields, ok, type Result } from "@rivus/agent-kit-catalog/spi";
 import * as z from "zod/mini";
 import {
   decodeJsonlUsage,
@@ -78,20 +78,22 @@ function restoreState(saved: unknown): QoderUsageState {
       open.set(key, rec);
     }
   }
-  return {
-    ...(parsed?.lastTime !== undefined ? { lastTime: parsed.lastTime } : {}),
+  return definedFields({
+    lastTime: parsed?.lastTime,
     reported: [...(parsed?.reported ?? [])].slice(-REPORTED_LIMIT),
     open
-  };
+  });
 }
 
 function mergeUsageRecord(existing: UsageRecord, incoming: UsageRecord): UsageRecord {
   const usage = qoderUsageSize(incoming.usage) >= qoderUsageSize(existing.usage) ? incoming.usage : existing.usage;
   return {
     ...existing,
-    ...(incoming.model !== undefined ? { model: incoming.model } : {}),
-    ...(incoming.requestId !== undefined ? { requestId: incoming.requestId } : {}),
-    ...(incoming.responseId !== undefined ? { responseId: incoming.responseId } : {}),
+    ...definedFields({
+      model: incoming.model ?? existing.model,
+      requestId: incoming.requestId ?? existing.requestId,
+      responseId: incoming.responseId ?? existing.responseId
+    }),
     usage
   };
 }
@@ -129,18 +131,18 @@ function qoderUsageLines(file: UsageFile, saved?: unknown): UsageLineDecoder {
       const timestamp = recordTime ?? state.lastTime ?? file.mtimeMs;
       const agentLaneId = file.agentLaneId ?? (parsed.isSidechain ? parsed.agentId : undefined);
       const sessionId = parsed.sessionId ?? file.sessionId;
-      const decoded: UsageRecord = {
+      const decoded: UsageRecord = definedFields({
         agent: QODER_ID,
         sessionId,
-        granularity: "request",
-        ...(parsed.requestId !== undefined ? { requestId: parsed.requestId } : {}),
-        ...(parsed.message?.id !== undefined ? { responseId: parsed.message.id } : {}),
-        ...(agentLaneId !== undefined ? { agentLaneId } : {}),
+        granularity: "request" as const,
+        requestId: parsed.requestId,
+        responseId: parsed.message?.id,
+        agentLaneId,
         timestamp,
-        ...(parsed.message?.model !== undefined ? { model: parsed.message.model } : {}),
+        model: parsed.message?.model,
         usage,
         source: sourceOf(record)
-      };
+      });
       const key = qoderUsageKey(decoded);
       if (key === undefined) {
         return ok([decoded]);
@@ -181,11 +183,11 @@ function qoderUsageLines(file: UsageFile, saved?: unknown): UsageLineDecoder {
       return flushed;
     },
     save() {
-      return {
-        ...(state.lastTime !== undefined ? { lastTime: state.lastTime } : {}),
+      return definedFields({
+        lastTime: state.lastTime,
         reported: [...state.reported],
         open: Object.fromEntries(state.open)
-      };
+      });
     }
   };
 }

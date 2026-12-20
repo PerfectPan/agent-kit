@@ -109,6 +109,7 @@ const config: KnipConfig = {
       // facts-plugin.ts is loaded by vite.config.ts, which stays out of the production analysis.
       project: [
         'src/**/*.{ts,tsx,css}!',
+        'test/**/*.ts',
         'content/**/*.mdx!',
         'scripts/**/*.mjs',
         '!src/features/landing/facts-plugin.ts!'
