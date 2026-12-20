@@ -71,11 +71,13 @@ export function createTranslationBuffer(retain: boolean): TranslationBuffer {
     },
     session(identity, extra = {}) {
       return {
-        id: identity.id ?? identity.fallbackId ?? "unknown",
-        ...(identity.title === undefined ? {} : { title: identity.title }),
-        ...(identity.cwd === undefined ? {} : { cwd: identity.cwd }),
-        ...(startedAt === undefined ? {} : { startedAt }),
-        ...(endedAt === undefined ? {} : { endedAt }),
+        ...definedFields({
+          id: identity.id ?? identity.fallbackId ?? "unknown",
+          title: identity.title,
+          cwd: identity.cwd,
+          startedAt,
+          endedAt
+        }),
         ...extra
       };
     },

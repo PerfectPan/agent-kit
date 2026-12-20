@@ -1,5 +1,5 @@
 import { CODEX_ID } from "../facts.js";
-import { err, ok } from "@rivus/agent-kit-catalog/spi";
+import { definedFields, err, ok } from "@rivus/agent-kit-catalog/spi";
 import {
   sourceOf,
   timeOf,
@@ -225,16 +225,16 @@ const CodexSavedState = z.looseObject({
  * is cloned first, so an emitted record and the caller's cursor never share an object. */
 function restore(saved: unknown): CodexUsageState {
   const state = z.safeParse(CodexSavedState, structuredClone(saved)).data;
-  return {
-    ...(state?.sessionId === undefined ? {} : { sessionId: state.sessionId }),
-    ...(state?.model === undefined ? {} : { model: state.model }),
-    ...(state?.serviceTier === undefined ? {} : { serviceTier: state.serviceTier }),
-    ...(state?.lastTime === undefined ? {} : { lastTime: state.lastTime }),
-    ...(state?.pending === undefined ? {} : { pending: state.pending as PendingCall[] }),
+  return definedFields({
+    sessionId: state?.sessionId,
+    model: state?.model,
+    serviceTier: state?.serviceTier,
+    lastTime: state?.lastTime,
+    pending: state?.pending === undefined ? undefined : (state.pending as PendingCall[]),
     fork: state?.fork?.phase === undefined ? FORK_REPLAY_START : (state.fork as ForkReplayState),
     tracker: { ...state?.tracker, usageRecords: state?.tracker?.usageRecords === true },
     responses: state?.responses?.filter((id): id is string => id !== undefined) ?? []
-  };
+  });
 }
 
 /**
@@ -330,16 +330,18 @@ export function codexUsageLines(file: UsageFile, saved?: unknown): UsageLineDeco
         return ok(out);
       }
       const multiplier = codexPricingMultiplier(state.serviceTier);
-      (state.pending ??= []).push({
-        ...(state.sessionId === undefined ? {} : { sessionId: state.sessionId }),
-        ...(state.model === undefined ? {} : { model: state.model }),
-        ...(multiplier === undefined ? {} : { pricingMultiplier: multiplier }),
-        usage: found.usage,
-        source: sourceOf(record),
-        ...(found.responseId === undefined ? {} : { responseId: found.responseId }),
-        ...(ts === undefined ? {} : { ts }),
-        ...(step.replayed === undefined ? {} : { replayed: false })
-      });
+      (state.pending ??= []).push(
+        definedFields({
+          sessionId: state.sessionId,
+          model: state.model,
+          pricingMultiplier: multiplier,
+          usage: found.usage,
+          source: sourceOf(record),
+          responseId: found.responseId,
+          ts,
+          replayed: step.replayed === undefined ? undefined : false
+        })
+      );
       flush(out);
       return ok(out);
     },

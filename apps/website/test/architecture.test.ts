@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { parseSync, Visitor } from "vite/rolldown/utils";
 import { expect, it } from "vite-plus/test";
 
-const sourceRoot = fileURLToPath(new URL(".", import.meta.url));
+const sourceRoot = fileURLToPath(new URL("../src/", import.meta.url));
 /** `readdirSync` and `relative` use the platform separator; the rules and the lists below spell paths with `/`. */
 const posix = (path: string) => path.split(sep).join("/");
 const stateHooks = new Set([

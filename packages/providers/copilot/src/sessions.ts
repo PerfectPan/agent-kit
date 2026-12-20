@@ -16,7 +16,8 @@ import {
 } from "@rivus/agent-kit-sessions/spi";
 import { COPILOT_DISPLAY_NAME, COPILOT_EVENTS_FILE, COPILOT_HOME, COPILOT_ID } from "./facts.js";
 import { copilotRoots, copilotSessionIdFromPath } from "./layout.js";
-import { COPILOT_CAPABILITIES, createCopilotTranslation } from "./sessions/events.js";
+import { COPILOT_CAPABILITIES } from "./sessions/capabilities.js";
+import { createCopilotTranslation } from "./sessions/events.js";
 import { resolveCopilotJournalChain } from "./sessions/journal.js";
 import { previewCopilotRecords } from "./sessions/preview.js";
 import { summarizeCopilotSession } from "./sessions/summarize.js";

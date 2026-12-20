@@ -189,7 +189,7 @@ async function loadKimi(
       definedFields({
         id: wire.id,
         parentId: KIMI_ID,
-        ...(spawnEventId !== undefined ? { spawnEventId } : {})
+        spawnEventId
       })
     );
   }
@@ -197,8 +197,8 @@ async function loadKimi(
   const parsed = translation.finish(
     definedFields({
       id: state?.id ?? ref.sessionId ?? "unknown",
-      ...(state?.title !== undefined ? { title: state.title } : {}),
-      ...(state?.cwd !== undefined ? { cwd: state.cwd } : {})
+      title: state?.title,
+      cwd: state?.cwd
     }),
     lanes
   );
@@ -259,10 +259,10 @@ async function* readKimiWorkDirectory(
       definedFields({ agent: KIMI_ID, path: wirePath, sessionId: state?.id ?? session.name }),
       definedFields({
         ...preview,
-        ...(state?.cwd !== undefined ? { cwd: state.cwd } : {}),
-        ...(state?.createdAt !== undefined && preview.startedAt === undefined ? { startedAt: state.createdAt } : {}),
-        ...(state?.updatedAt !== undefined ? { lastAt: state.updatedAt } : {}),
-        ...(state?.title !== undefined ? { title: state.title } : {})
+        cwd: state?.cwd ?? preview.cwd,
+        startedAt: preview.startedAt ?? state?.createdAt,
+        lastAt: state?.updatedAt ?? preview.lastAt,
+        title: state?.title ?? preview.title
       }),
       { sizeBytes: edges.size, mtimeMs: edges.mtimeMs }
     );

@@ -1,47 +1,20 @@
 import { type CodingAgentId, definedFields } from "@rivus/agent-kit-catalog/public";
 import * as z from "zod/mini";
 
-import { basenamePath } from "../../../lib/paths.js";
+import { decodeIsFinal } from "../../../domain/usage/services/quiet.js";
+import { type UsageRecord } from "../../../domain/usage/value-objects/usage-record.js";
 import { lenient } from "../../../lib/lenient.js";
 import { rememberKey } from "../../../lib/remember-key.js";
-import { decodeIsFinal } from "../../../domain/usage/services/quiet.js";
-import { type ReadFailed } from "../../../domain/session/errors/session-read-error.js";
-import { type UsageRecord } from "../../../domain/usage/value-objects/usage-record.js";
-import { type Usage } from "../../../domain/usage/value-objects/usage.js";
-import { type CompactionPayload } from "../../../domain/transcript/value-objects/transcript-event.js";
-import { type SourcePointer } from "../../../domain/transcript/value-objects/source-pointer.js";
-import { guardIo } from "../files/io-failure.js";
-import { drain, usageStreamOf } from "./files.js";
-import type {
-  DecodeUsageOptions,
-  UsageDecodeError,
-  UsageDecodeFailure,
-  UsagePlatform,
-  UsageSource,
-  UsageSourceFailure,
-  UsageSourceOptions,
-  UsageStream
-} from "../../spi.js";
-
-type SqliteDatabase = ReturnType<NonNullable<UsagePlatform["sqlite"]>["open"]>;
-type SqliteValue = Parameters<ReturnType<SqliteDatabase["prepare"]>["all"]>[number];
-
-/** Where a stored message comes from, besides its JSON. */
-export interface SqliteMessageRow {
-  /** The message id, which becomes the record's request id. */
-  readonly id?: string;
-  readonly sessionId?: string;
-  /** Row-level message type when stored beside `data`, such as OpenCode v2's `session_message.type`. */
-  readonly type?: string;
-  /** The row's `time_created` as a number when read from SQLite. */
-  readonly created?: number;
-  readonly source: SourcePointer;
-  /**
-   * Set when the message cannot run any more: the store is complete. An assistant message without a completion time
-   * then stopped unfinished and counts at its creation time, else at its completion time.
-   */
-  readonly settledAt?: number;
-}
+import type { DecodeUsageOptions, UsagePlatform, UsageStream } from "../../spi.js";
+import { drain } from "./files.js";
+import type { SqliteMessageRow } from "./sqlite-messages.js";
+import {
+  parseSavedSettlement,
+  quoteIdentifier,
+  SQLITE_PAGE_ROWS,
+  sqliteUsageStream,
+  type SqliteValue
+} from "./sqlite-stream.js";
 
 /** One row of an agent's message table, as the settlement rules read it. */
 export interface SqliteTableRow {
@@ -77,16 +50,6 @@ export interface SqliteSettlementState {
   reported: string[];
 }
 
-/** The state a cursor carries back, reading only the fields it understands; a wrong-typed id in a list is dropped. */
-const SqliteSavedSettlement = z.looseObject({
-  updated: lenient(z.number()),
-  id: lenient(z.string()),
-  row: lenient(z.number()),
-  table: lenient(z.string()),
-  running: lenient(z.array(lenient(z.string()))),
-  reported: lenient(z.array(lenient(z.string())))
-});
-
 const DEFAULT_MESSAGE_TABLE = "message";
 
 const activeMessageTable = (table: string | undefined): string | undefined =>
@@ -94,7 +57,7 @@ const activeMessageTable = (table: string | undefined): string | undefined =>
 
 /** Restores the settlement state a cursor carries, reading only the fields it understands. */
 function restoreSqliteSettlement(saved: unknown, table: string | undefined): SqliteSettlementState {
-  const state = z.safeParse(SqliteSavedSettlement, saved).data;
+  const state = parseSavedSettlement(saved);
   const ids = (value: readonly (string | undefined)[] | undefined): string[] =>
     value?.filter((id): id is string => id !== undefined) ?? [];
   const activeTable = activeMessageTable(table);
@@ -233,8 +196,6 @@ export function createSqliteSettlement(
   };
 }
 
-const quoteIdentifier = (name: string): string => `"${name.replaceAll('"', '""')}"`;
-
 /**
  * Queries for one message table: by rowid for the first pass, by `(time_updated, id)` for continuing scans, and by
  * id list to settle messages that were still running when a decode stopped.
@@ -254,313 +215,8 @@ function sqliteMessageQueries(table: { readonly name: string; readonly typeColum
   };
 }
 
-/** Rows read per query, so a large database is not loaded whole. */
-const SQLITE_PAGE_ROWS = 500;
-
 /** A message page row; only optional string columns are read by type, the others are coerced in `toRows`. */
 const messageRow = z.looseObject({ session_id: lenient(z.string()), type: lenient(z.string()) });
-
-/**
- * The database's source when the file exists: the newer of the database's and its WAL's mtimes, so a change in either
- * is seen, with the database's size. `undefined` when there is no database file. Only `fs` is read, so a caller may
- * pass the guarded view whose stat errors it can turn into failures.
- */
-export async function sqliteMessageSource(
-  platform: Pick<UsagePlatform, "fs">,
-  agent: CodingAgentId,
-  path: string,
-  walSuffix: string
-): Promise<UsageSource | undefined> {
-  const info = await platform.fs.stat(path, { followSymlinks: true });
-  if (info?.kind !== "file") {
-    return undefined;
-  }
-  const wal = await platform.fs.stat(`${path}${walSuffix}`, { followSymlinks: true });
-  return {
-    agent,
-    id: basenamePath(path),
-    path,
-    mtimeMs: Math.max(info.mtimeMs, wal?.kind === "file" ? wal.mtimeMs : 0),
-    sizeBytes: info.size
-  };
-}
-
-/** The database's source when present; otherwise `[]` if `homePath` exists, or a `RootMissing` failure. */
-export async function sqliteHomeSources(
-  platform: Pick<UsagePlatform, "fs">,
-  agent: CodingAgentId,
-  homePath: string,
-  dbPath: string,
-  walSuffix: string
-): Promise<(UsageSource | UsageSourceFailure)[]> {
-  const source = await sqliteMessageSource(platform, agent, dbPath, walSuffix);
-  if (source !== undefined) {
-    return [source];
-  }
-  const present = (await platform.fs.stat(homePath, { followSymlinks: true })) !== undefined;
-  return present ? [] : [{ agent, path: homePath, error: { _tag: "RootMissing", path: homePath } }];
-}
-
-/** The `ReadFailed` a decode yields for a SQLite error the platform did not classify: the thrown value's message, kept for the report. */
-function readFailed(path: string, cause: unknown): ReadFailed {
-  return { _tag: "ReadFailed", path, message: cause instanceof Error ? cause.message : String(cause), cause };
-}
-
-/** Lists usage sources, converting unclassified errors to `ReadFailed` and filtering non-failures by `options.since`. */
-export async function* yieldUsageSources(
-  agent: CodingAgentId,
-  homePath: string,
-  list: () => Promise<(UsageSource | UsageSourceFailure)[]>,
-  options: UsageSourceOptions = {}
-): AsyncGenerator<UsageSource | UsageSourceFailure, void, void> {
-  const { since, signal } = options;
-  signal?.throwIfAborted();
-  let found: (UsageSource | UsageSourceFailure)[];
-  try {
-    found = await list();
-  } catch (error) {
-    signal?.throwIfAborted();
-    found = [{ agent, path: homePath, error: readFailed(homePath, error) }];
-  }
-  for (const item of found) {
-    if ("error" in item || since === undefined || item.mtimeMs >= since) {
-      yield item;
-    }
-  }
-}
-
-/** Attaches optional model, provider, and agent-reported cost fields to a `UsageRecord`. */
-export function applyUsageRecordMeta(
-  record: UsageRecord,
-  meta: { readonly model?: string; readonly provider?: string; readonly cost?: number }
-): UsageRecord {
-  if (meta.model) {
-    record.model = meta.model;
-  }
-  if (meta.provider) {
-    record.provider = meta.provider;
-  }
-  if (meta.cost !== undefined) {
-    record.costUsd = meta.cost;
-    record.costSource = "agent";
-  }
-  return record;
-}
-
-const SqliteTokens = z.looseObject({
-  input: lenient(z.number()),
-  output: lenient(z.number()),
-  reasoning: lenient(z.number()),
-  total: lenient(z.number()),
-  cache: lenient(z.looseObject({ read: lenient(z.number()), write: lenient(z.number()) }))
-});
-
-/** The `tokens` object the opencode-family stores (opencode, ZCode), as the schema reads it. */
-export interface SqliteMessageTokens {
-  input?: number;
-  output?: number;
-  reasoning?: number;
-  total?: number;
-  cache?: { read?: number; write?: number };
-}
-
-/** The parsed `tokens` of a stored message, or undefined when the field is absent or malformed. */
-export function sqliteMessageTokensOf(value: unknown): SqliteMessageTokens | undefined {
-  return z.safeParse(SqliteTokens, value).data;
-}
-
-const SqliteNestedModel = z.looseObject({
-  id: lenient(z.string()),
-  providerID: lenient(z.string()),
-  providerId: lenient(z.string())
-});
-
-const NonNegativeTokens = z.number().check(z.nonnegative());
-
-const SqliteStoredMessage = z.looseObject({
-  id: lenient(z.string()),
-  role: lenient(z.string()),
-  sessionID: lenient(z.string()),
-  modelId: lenient(z.string()),
-  modelID: lenient(z.string()),
-  providerId: lenient(z.string()),
-  providerID: lenient(z.string()),
-  model: lenient(SqliteNestedModel),
-  finish: lenient(z.string()),
-  text: lenient(z.string()),
-  content: lenient(z.array(z.unknown())),
-  status: lenient(z.string()),
-  reason: lenient(z.string()),
-  preCompactTokenCount: lenient(NonNegativeTokens),
-  cost: lenient(z.number()),
-  time: lenient(z.looseObject({ created: lenient(z.number()), completed: lenient(z.number()) })),
-  tokens: lenient(z.unknown())
-});
-
-/**
- * A stored `message` row's JSON as the shared reader uses it. Each agent parses its own message JSON into this,
- * since the model field's spelling and the meaning of the token counts differ between agents.
- */
-export interface SqliteSessionMessage {
-  readonly role: string;
-  readonly model: string | undefined;
-  readonly finish: string | undefined;
-  /** The message's own creation time; the row's `time_created` stands in when it is absent. */
-  readonly created: number | undefined;
-  readonly completed?: number | undefined;
-  readonly usage: Usage | undefined;
-  /** True when this message was copied from a parent session (e.g. fork/side-chat/workflow seed) and must be skipped when attached as a child lane. */
-  readonly inherited?: boolean | undefined;
-  /** Inline prompt text when a user message stores its text directly on the message row (OpenCode v2). */
-  readonly text?: string | undefined;
-  /** Inline content blocks stored inside the message JSON (OpenCode v2 rows migrated from v1). */
-  readonly content?: readonly unknown[] | undefined;
-  /** Compaction boundary metadata when a message row itself represents a compaction (OpenCode v2). */
-  readonly compaction?:
-    | {
-        readonly status?: string | undefined;
-        readonly trigger?: CompactionPayload["trigger"] | undefined;
-        readonly preTokens?: number | undefined;
-      }
-    | undefined;
-}
-
-/**
- * How long a stored assistant message's model request took: `completed − created` when both are finite and the
- * completion does not precede the creation, else absent. The session reader emits it as the request's `durationMs`
- * and the usage decoder as the record's.
- */
-export function requestDuration(message: Pick<SqliteSessionMessage, "created" | "completed">): number | undefined {
-  const { created, completed } = message;
-  if (
-    created === undefined ||
-    completed === undefined ||
-    !Number.isFinite(created) ||
-    !Number.isFinite(completed) ||
-    completed < created
-  ) {
-    return undefined;
-  }
-  const duration = completed - created;
-  return Number.isFinite(duration) ? duration : undefined;
-}
-
-function compactionTriggerOf(reason: string | undefined): CompactionPayload["trigger"] {
-  if (reason === "auto" || reason === "reactive") {
-    return "auto";
-  }
-  if (reason === "manual") {
-    return "manual";
-  }
-  return undefined;
-}
-
-/** A stored message row's JSON as the shared SQLite session reader reads it. */
-export function sqliteSessionMessageOf(
-  value: unknown,
-  usageOf: (tokens: SqliteMessageTokens | undefined) => Usage | undefined,
-  rowType?: string
-): SqliteSessionMessage | undefined {
-  const message = z.safeParse(SqliteStoredMessage, value).data;
-  const role = rowType ?? message?.role;
-  if (message === undefined || role === undefined) {
-    return undefined;
-  }
-  const isV2 = rowType !== undefined;
-  return {
-    role,
-    model: message.modelId || message.modelID || (isV2 ? message.model?.id : undefined) || undefined,
-    finish: message.finish,
-    created: message.time?.created,
-    completed: message.time?.completed,
-    usage: usageOf(sqliteMessageTokensOf(message.tokens)),
-    ...definedFields({
-      text: isV2 ? message.text : undefined,
-      content: isV2 ? message.content : undefined,
-      compaction:
-        isV2 && role === "compaction"
-          ? {
-              status: message.status,
-              trigger: compactionTriggerOf(message.reason),
-              preTokens: message.preCompactTokenCount
-            }
-          : undefined
-    })
-  };
-}
-
-/**
- * The usage of one stored message of the opencode family: `undefined` for a message that is neither an assistant nor a
- * compaction message or has no token counts, and `running` for an unfinished message while the store is not settled.
- * A settled one counts at its creation time. `usageOf` turns the parsed `tokens` into the kit's counts; with
- * `messageIds` the message's own `id` and `sessionID` win over the row's columns. The record's `durationMs` is the
- * request's own time, `completed − created` when the message records a sound span (`requestDuration`).
- */
-export function sqliteStoredMessageUsage(
-  agent: CodingAgentId,
-  value: unknown,
-  row: SqliteMessageRow,
-  options: {
-    readonly usageOf: (tokens: SqliteMessageTokens | undefined) => Usage | undefined;
-    readonly messageIds: boolean;
-  }
-): UsageRecord | "running" | undefined {
-  const message = z.safeParse(SqliteStoredMessage, value).data;
-  if (message === undefined) {
-    return undefined;
-  }
-  const isV2 = row.type !== undefined;
-  const role = row.type ?? message.role;
-  const isCompaction = isV2 && role === "compaction";
-  if (role !== "assistant" && !isCompaction) {
-    return undefined;
-  }
-  // OpenCode v2 compaction rows mark completion via `status` without setting `time.completed`; an explicitly
-  // in-progress status must not settle early even when a completion time is also present.
-  const terminalCompaction =
-    isCompaction && (message.status === "completed" || message.status === "error" || message.status === "failed");
-  const inProgressCompaction = isCompaction && message.status !== undefined && !terminalCompaction;
-  const timestamp = inProgressCompaction
-    ? row.settledAt === undefined
-      ? undefined
-      : (message.time?.created ?? row.created ?? row.settledAt)
-    : (message.time?.completed ??
-      (terminalCompaction
-        ? (message.time?.created ?? row.created ?? row.settledAt)
-        : row.settledAt === undefined
-          ? undefined
-          : (message.time?.created ?? row.settledAt)));
-  if (timestamp === undefined) {
-    return "running";
-  }
-  const usage = options.usageOf(sqliteMessageTokensOf(message.tokens));
-  if (!usage) {
-    return undefined;
-  }
-  const id = (options.messageIds ? message.id : undefined) ?? row.id;
-  const sessionId = (options.messageIds ? message.sessionID : undefined) ?? row.sessionId ?? "unknown";
-  const durationMs = inProgressCompaction
-    ? undefined
-    : requestDuration({ created: message.time?.created, completed: message.time?.completed });
-  const record: UsageRecord = {
-    agent,
-    sessionId,
-    granularity: "request",
-    ...(id ? { requestId: id } : {}),
-    timestamp,
-    usage,
-    ...(durationMs === undefined ? {} : { durationMs }),
-    source: row.source
-  };
-  return applyUsageRecordMeta(record, {
-    model: message.modelId || message.modelID || (isV2 ? message.model?.id : undefined) || undefined,
-    provider:
-      message.providerId ||
-      message.providerID ||
-      (isV2 ? message.model?.providerID || message.model?.providerId : undefined),
-    cost: message.cost
-  });
-}
 
 /** What a decode of an agent's message database reads, besides the provider's own row decoding. */
 export interface SqliteMessagesRequest {
@@ -580,100 +236,6 @@ export interface SqliteMessagesRequest {
   readonly options: DecodeUsageOptions;
 }
 
-interface SqliteStreamContext {
-  readonly source: UsageSource;
-  readonly queue: UsageRecord[];
-  readonly query: (sql: string, ...params: SqliteValue[]) => Record<string, SqliteValue>[];
-  readonly setSaveState: (save: () => unknown) => void;
-  readonly clearCursor: () => void;
-}
-
-/** Runs a provider's paged SQLite queries with shared source, cursor, queue and read-failure handling. */
-export function sqliteUsageStream(
-  request: {
-    readonly agent: CodingAgentId;
-    readonly platform: UsagePlatform;
-    readonly path: string;
-    readonly walSuffix: string;
-    readonly options: DecodeUsageOptions;
-  },
-  body: (ctx: SqliteStreamContext) => AsyncGenerator<UsageRecord | UsageDecodeFailure, void, void>
-): UsageStream {
-  const { agent, platform, path, walSuffix, options } = request;
-  const { from, signal } = options;
-  const fail = (error: UsageDecodeError): UsageDecodeFailure => ({ agent, path, error });
-  return usageStreamOf(async function* (position) {
-    const sqlite = platform.sqlite;
-    if (!sqlite) {
-      yield fail({ _tag: "SqliteUnavailable", path });
-      return;
-    }
-    const io = guardIo(platform);
-    let source: UsageSource | undefined;
-    try {
-      // The guarded view: a stat errno is marked, so the catch maps it to a failure instead of rethrowing it.
-      source = await sqliteMessageSource(io.platform, agent, path, walSuffix);
-    } catch (error) {
-      signal?.throwIfAborted();
-      const failure = io.failure(error, path);
-      if (!failure) {
-        throw error;
-      }
-      yield fail(failure);
-      return;
-    }
-    if (source === undefined) {
-      yield fail({ _tag: "SessionNotFound", path });
-      return;
-    }
-    const queue: UsageRecord[] = [...(from?.queue ?? [])];
-    let saveState: () => unknown = () => from?.state;
-    position.cursor = () =>
-      definedFields({
-        agent,
-        offset: 0,
-        line: 0,
-        state: saveState(),
-        queue: queue.length > 0 ? [...queue] : undefined
-      });
-    const sqliteErrors = new WeakSet<object>();
-    let db: SqliteDatabase | undefined;
-    const query = (sql: string, ...params: SqliteValue[]): Record<string, SqliteValue>[] => {
-      try {
-        db ??= sqlite.open(path, { readonly: true });
-        return db.prepare(sql).all(...params);
-      } catch (error) {
-        // WeakSet bookkeeping only; the thrown value is not parsed or changed.
-        if (typeof error === "object" && error !== null) {
-          sqliteErrors.add(error);
-        }
-        throw error;
-      }
-    };
-    try {
-      yield* body({
-        source,
-        queue,
-        query,
-        setSaveState: (save) => {
-          saveState = save;
-        },
-        clearCursor: () => {
-          position.cursor = () => undefined;
-        }
-      });
-    } catch (error) {
-      signal?.throwIfAborted();
-      if (typeof error !== "object" || error === null || !sqliteErrors.has(error)) {
-        throw error;
-      }
-      yield fail(readFailed(path, error));
-    } finally {
-      db?.close();
-    }
-  }, from);
-}
-
 /**
  * The finished assistant messages of an agent's `message` table, in the order they last changed, through the
  * settlement rules: this decoder only pages the queries and feeds their rows to `decode`. A running message is not
@@ -690,7 +252,7 @@ export function decodeSqliteMessages(decode: SqliteMessageDecode, request: Sqlit
       query("SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = ?", preferredTable.name).length > 0
         ? preferredTable
         : { name: DEFAULT_MESSAGE_TABLE };
-    const saved = z.safeParse(SqliteSavedSettlement, from?.state).data;
+    const saved = parseSavedSettlement(from?.state);
     if (saved !== undefined && saved.row !== undefined && saved.table !== activeMessageTable(table.name)) {
       // Mid-initial-pass `(updated, id)` only covers rows seen so far; force a clean rescan from row 0.
       clearCursor();
@@ -755,142 +317,6 @@ export function decodeSqliteMessages(decode: SqliteMessageDecode, request: Sqlit
       const rows = query(queries.byId(running.length), ...running);
       queue.push(...settlement.end(toRows(rows)));
       yield* drain(queue);
-    }
-  });
-}
-
-/** One row of an append-only usage log, as the ledger rules read it. */
-export interface SqliteAppendRow {
-  /** The row's id column, which becomes the record's request id when the decode has no better one. */
-  readonly id: string;
-  /** The row's position in the table, which a record's source line keeps. */
-  readonly row: number;
-  readonly sessionId?: string;
-  /** When the row was written, as epoch ms; a row whose column does not parse counts at 0. */
-  readonly created: number;
-  /** The row's JSON payload column; a row whose payload is not JSON is skipped. */
-  readonly data: string;
-  /** The row's other columns as the driver returned them, for the ids and numbers beside the JSON. */
-  readonly raw: Readonly<Record<string, SqliteValue>>;
-  /** Where the row came from. */
-  readonly source: SourcePointer;
-}
-
-/** The usage of one appended log row's parsed JSON, with where it came from. */
-export type SqliteAppendDecode = (value: unknown, row: SqliteAppendRow) => UsageRecord | undefined;
-
-/** The columns of an append-only usage log, as the queries name them. */
-export interface SqliteAppendColumns {
-  readonly table: string;
-  readonly id: string;
-  readonly sessionId?: string;
-  /** A creation timestamp column; epoch ms or an ISO text, filtered in JavaScript to accept both. */
-  readonly created?: string;
-  /** A JSON payload column. Without one, the decoder receives the selected columns as its value. */
-  readonly data?: string;
-  /** The row's other columns the decode reads beside the JSON, carried on the row's `raw` as named. */
-  readonly extras?: readonly string[];
-}
-
-export interface SqliteAppendLogRequest {
-  readonly agent: CodingAgentId;
-  readonly platform: UsagePlatform;
-  /** The database file's path; its WAL file is it plus `walSuffix`. */
-  readonly path: string;
-  readonly walSuffix: string;
-  readonly columns: SqliteAppendColumns;
-  readonly options: DecodeUsageOptions;
-}
-
-/** The `SELECT` list of one ledger page, from the columns the agent declares. */
-function sqliteAppendPage(columns: SqliteAppendColumns, count: number): string {
-  const list = [`${quoteIdentifier(columns.id)} AS id`, "rowid AS row"];
-  if (columns.sessionId !== undefined) {
-    list.push(`${quoteIdentifier(columns.sessionId)} AS session_id`);
-  }
-  if (columns.created !== undefined) {
-    list.push(`${quoteIdentifier(columns.created)} AS created`);
-  }
-  const reserved = new Set(["row", "id", "session_id", "created", "data", columns.id]);
-  for (const extra of columns.extras ?? []) {
-    if (!reserved.has(extra)) {
-      list.push(quoteIdentifier(extra));
-    }
-  }
-  if (columns.data !== undefined) {
-    list.push(`${quoteIdentifier(columns.data)} AS data`);
-  }
-  return `SELECT ${list.join(", ")} FROM ${quoteIdentifier(columns.table)} WHERE rowid > ? ORDER BY rowid LIMIT ${count}`;
-}
-
-/** A ledger page row; only `session_id` is read by type, the other columns are coerced in the loop. */
-const appendRow = z.looseObject({ session_id: lenient(z.optional(z.string())) });
-
-/** The creation time of an appended row: an epoch ms number, an ISO text, or 0 when neither parses. */
-function appendCreated(value: SqliteValue | undefined): number {
-  if (typeof value === "number" && Number.isFinite(value)) {
-    return value;
-  }
-  if (typeof value === "string") {
-    const parsed = Date.parse(value);
-    if (Number.isFinite(parsed)) {
-      return parsed;
-    }
-  }
-  return 0;
-}
-
-/**
- * The appended rows of an agent's usage ledger, in insert order, through the rowid cursor a previous decode saved:
- * the table only grows, so a continuing decode reads the rows appended after the last one it saw, and `since` filters
- * the cold scan's rows by their creation time in JavaScript. The records go through `queue`, so the ones a caller
- * left early keeps are saved with the cursor.
- */
-export function decodeSqliteAppendLog(decode: SqliteAppendDecode, request: SqliteAppendLogRequest): UsageStream {
-  const { path, columns, options } = request;
-  const { from, since, signal } = options;
-  return sqliteUsageStream(request, async function* ({ queue, query, setSaveState }) {
-    // The ledger cursor is the row id it last read; an absent or unparsable row rescans the table from the start.
-    const saved = z.safeParse(SqliteSavedSettlement, from?.state).data;
-    let lastRow = typeof saved?.row === "number" ? saved.row : undefined;
-    let lastId = typeof saved?.row === "number" ? (saved.id ?? "") : "";
-    setSaveState(() => definedFields({ updated: 0, id: lastId, row: lastRow }));
-    yield* drain(queue);
-    const page = sqliteAppendPage(columns, SQLITE_PAGE_ROWS);
-    for (;;) {
-      signal?.throwIfAborted();
-      const rows = query(page, lastRow ?? 0);
-      for (const raw of rows) {
-        const row: SqliteAppendRow = {
-          id: String(raw.id),
-          row: Number(raw.row),
-          sessionId: z.safeParse(appendRow, raw).data?.session_id,
-          created: appendCreated(raw.created),
-          data: String(raw.data),
-          raw,
-          source: { file: path, offset: 0, length: 0, line: Number(raw.row) }
-        };
-        lastRow = row.row;
-        lastId = row.id;
-        // A row of a table with no creation column must reach decode: its records carry their own timestamps.
-        if (since !== undefined && columns.created !== undefined && row.created > 0 && row.created < since) {
-          continue;
-        }
-        let value: unknown;
-        try {
-          value = columns.data === undefined ? raw : (JSON.parse(row.data) as unknown);
-        } catch {
-          continue;
-        }
-        const record = decode(value, row);
-        if (record && (since === undefined || record.timestamp >= since)) {
-          queue.push(record);
-        }
-      }
-      yield* drain(queue);
-      if (rows.length < SQLITE_PAGE_ROWS) {
-        break;
-      }
     }
   });
 }

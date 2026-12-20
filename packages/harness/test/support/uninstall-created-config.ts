@@ -129,7 +129,7 @@ function install(testCase: ConfigCase, bundle = hooksBundle(testCase)) {
   return Effect.gen(function* () {
     const plan = yield* planInstall(bundle, {
       agents: [testCase.agent],
-      ...(testCase.strategies === undefined ? {} : { strategies: testCase.strategies }),
+      strategies: testCase.strategies,
       providers: { install: testInstall, hooks: testHooks }
     });
     expect(plan.commands).toEqual([]);
@@ -483,7 +483,7 @@ export function registerUninstallCreatedConfigCases(agent: ConfigCase["agent"]):
         const report = yield* verify("demo-app", {
           bundle: hooksBundle(testCase, "demo-app", ["Stop"], 9),
           agents: [testCase.agent],
-          ...(testCase.strategies === undefined ? {} : { strategies: testCase.strategies }),
+          strategies: testCase.strategies,
           providers: { install: testInstall, hooks: testHooks }
         });
         expect(report.acknowledged).toHaveLength(1);
@@ -738,7 +738,7 @@ export function registerUninstallCreatedConfigCases(agent: ConfigCase["agent"]):
           yield* Effect.promise(() => home.platform.fs.remove(home.path(testCase.path)));
           const plan = yield* planInstall(bundle, {
             agents: [testCase.agent],
-            ...(testCase.strategies === undefined ? {} : { strategies: testCase.strategies }),
+            strategies: testCase.strategies,
             providers: { install: testInstall, hooks: testHooks }
           });
           const failure = yield* Effect.flip(
@@ -773,7 +773,7 @@ export function registerUninstallCreatedConfigCases(agent: ConfigCase["agent"]):
             stage === "install"
               ? yield* planInstall(hooksBundle(testCase, "demo-app", ["Stop"], 9), {
                   agents: [testCase.agent],
-                  ...(testCase.strategies === undefined ? {} : { strategies: testCase.strategies }),
+                  strategies: testCase.strategies,
                   providers: { install: testInstall, hooks: testHooks }
                 })
               : undefined;

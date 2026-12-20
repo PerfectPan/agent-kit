@@ -487,8 +487,8 @@ const streamed = (
     seq,
     time,
     data: {
-      ...(turn === undefined ? {} : { turn }),
-      ...(step === undefined ? {} : { step }),
+      turn,
+      step,
       message: { role: "assistant", content: [{ type: "text", text: "hi" }], id: `m${seq}` },
       usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
       stream: times.map((at) => ({ type: "chunk", time: at, chunk: { type: "text" } }))

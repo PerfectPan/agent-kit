@@ -207,6 +207,61 @@ function checkNoCanary(reading: AuthReading | undefined, input: unknown): void {
   }
 }
 
+function checkRecipeCommands(recipe: ProbeRecipe): void {
+  const paths = [...recipe.appPaths, ...recipe.configPaths, ...recipe.mcpConfigPaths];
+  check(recipe.commands.length > 0 || paths.length > 0, "the recipe probes nothing");
+  for (const command of recipe.commands) {
+    check(/^[^\s/\\]+$/.test(command), `command ${JSON.stringify(command)} is not a bare executable name`);
+  }
+  const login = recipe.auth?.command;
+  for (const args of [recipe.version?.args, login?.args]) {
+    for (const arg of args ?? []) {
+      check(arg !== "" && !arg.includes("\0"), `argument ${JSON.stringify(arg)} is empty or has a NUL`);
+    }
+  }
+  for (const effects of [recipe.version?.sideEffects, login?.sideEffects]) {
+    check(
+      effects === undefined || (Array.isArray(effects) && effects.every((effect) => effect.trim() !== "")),
+      "a probe command must list its known side effects"
+    );
+  }
+  if (login !== undefined) {
+    check(
+      login.command === undefined ? recipe.commands.length > 0 : recipe.commands.includes(login.command),
+      "the login command must be one of the recipe's commands"
+    );
+  }
+  for (const { name } of recipe.auth?.env ?? []) {
+    check(/^[A-Za-z_][A-Za-z0-9_]*$/.test(name), `${name} is not an environment variable name`);
+  }
+}
+
+function checkRecipeSamples(
+  recipe: ProbeRecipe,
+  samples: ProbeRecipeSamples,
+  identities: ServiceTable<CodingAgent>
+): void {
+  const credentialFiles = recipe.auth?.credentialFiles ?? [];
+  for (const { output, version } of samples.versions ?? []) {
+    check(recipe.version !== undefined, "version samples need a version probe");
+    const read = recipe.version.parse(output);
+    check(isEqual(read, version), `read version ${JSON.stringify(read)}, expected ${JSON.stringify(version)}`);
+  }
+  for (const { output, reading } of samples.auth ?? []) {
+    check(recipe.auth?.command !== undefined, "login samples need a login command");
+    const read = recipe.auth.command.parse(output);
+    check(isEqual(read, reading), `read login ${JSON.stringify(read)}, expected ${JSON.stringify(reading)}`);
+  }
+  for (const { path, json, reading } of samples.credentialFiles ?? []) {
+    const file = credentialFiles.find(
+      (candidate) => expandProbePath(candidate.path, { env: {}, home: "~" }, recipe, identities) === path
+    );
+    check(file?.parse !== undefined, `no credential file ${path} with a parser`);
+    const read = file.parse(json);
+    check(isEqual(read, reading), `read ${path} as ${JSON.stringify(read)}, expected ${JSON.stringify(reading)}`);
+  }
+}
+
 /**
  * The checks every probe recipe must pass, independent of a test runner: wire each into the runner, for example
  * `for (const { name, run } of probeRecipeConformance(recipe, samples)) it(name, run)`. `samples` adds the recipe's
@@ -256,32 +311,7 @@ export function probeRecipeConformance(
     {
       name: "probes bare command names with fixed arguments",
       run: async () => {
-        const paths = [...recipe.appPaths, ...recipe.configPaths, ...recipe.mcpConfigPaths];
-        check(recipe.commands.length > 0 || paths.length > 0, "the recipe probes nothing");
-        for (const command of recipe.commands) {
-          check(/^[^\s/\\]+$/.test(command), `command ${JSON.stringify(command)} is not a bare executable name`);
-        }
-        const login = recipe.auth?.command;
-        for (const args of [recipe.version?.args, login?.args]) {
-          for (const arg of args ?? []) {
-            check(arg !== "" && !arg.includes("\0"), `argument ${JSON.stringify(arg)} is empty or has a NUL`);
-          }
-        }
-        for (const effects of [recipe.version?.sideEffects, login?.sideEffects]) {
-          check(
-            effects === undefined || (Array.isArray(effects) && effects.every((effect) => effect.trim() !== "")),
-            "a probe command must list its known side effects"
-          );
-        }
-        if (login !== undefined) {
-          check(
-            login.command === undefined ? recipe.commands.length > 0 : recipe.commands.includes(login.command),
-            "the login command must be one of the recipe's commands"
-          );
-        }
-        for (const { name } of recipe.auth?.env ?? []) {
-          check(/^[A-Za-z_][A-Za-z0-9_]*$/.test(name), `${name} is not an environment variable name`);
-        }
+        checkRecipeCommands(recipe);
       }
     },
     {
@@ -325,24 +355,7 @@ export function probeRecipeConformance(
     {
       name: "reads its sample outputs",
       run: async () => {
-        for (const { output, version } of samples.versions ?? []) {
-          check(recipe.version !== undefined, "version samples need a version probe");
-          const read = recipe.version.parse(output);
-          check(isEqual(read, version), `read version ${JSON.stringify(read)}, expected ${JSON.stringify(version)}`);
-        }
-        for (const { output, reading } of samples.auth ?? []) {
-          check(recipe.auth?.command !== undefined, "login samples need a login command");
-          const read = recipe.auth.command.parse(output);
-          check(isEqual(read, reading), `read login ${JSON.stringify(read)}, expected ${JSON.stringify(reading)}`);
-        }
-        for (const { path, json, reading } of samples.credentialFiles ?? []) {
-          const file = credentialFiles.find(
-            (candidate) => expandProbePath(candidate.path, { env: {}, home: "~" }, recipe, identities) === path
-          );
-          check(file?.parse !== undefined, `no credential file ${path} with a parser`);
-          const read = file.parse(json);
-          check(isEqual(read, reading), `read ${path} as ${JSON.stringify(read)}, expected ${JSON.stringify(reading)}`);
-        }
+        checkRecipeSamples(recipe, samples, identities);
       }
     },
     {

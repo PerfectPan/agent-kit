@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { builtinHookDialects } from "../../../../test/support/providers.js";
-import { builtinInstallAdapters } from "../../../../test/support/providers.js";
-import { droppedHooksOf, placeHooks } from "./hook-placement.js";
-import { foreignHookFiles } from "./hook-registrations.js";
-import type { HookSpec } from "../value-objects/artifact-spec.js";
-import type { InstallContext } from "../spi/install-adapter.js";
+import { builtinHookDialects } from "./support/providers.js";
+import { builtinInstallAdapters } from "./support/providers.js";
+import { droppedHooksOf, placeHooks } from "../src/domain/bundle/services/hook-placement.js";
+import { foreignHookFiles } from "../src/domain/bundle/services/hook-registrations.js";
+import type { HookSpec } from "../src/domain/bundle/value-objects/artifact-spec.js";
+import type { InstallContext } from "../src/domain/bundle/spi/install-adapter.js";
 
 const context: InstallContext = { home: "/u/me", env: {} };
 

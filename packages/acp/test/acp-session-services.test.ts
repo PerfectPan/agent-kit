@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import type { PermissionRequest } from "../value-objects/permission-request.js";
-import { agentEnv } from "./agent-env.js";
-import { AbsolutePath } from "../value-objects/absolute-path.js";
-import { clientPathVerdict } from "./client-paths.js";
-import { optionOfKind, permissionOutcome } from "./permission-default.js";
-import { firstPromptBlocks, sessionMeta } from "./session-setup.js";
+import type { PermissionRequest } from "../src/domain/acp-session/value-objects/permission-request.js";
+import { agentEnv } from "../src/domain/acp-session/services/agent-env.js";
+import { AbsolutePath } from "../src/domain/acp-session/value-objects/absolute-path.js";
+import { clientPathVerdict } from "../src/domain/acp-session/services/client-paths.js";
+import { optionOfKind, permissionOutcome } from "../src/domain/acp-session/services/permission-default.js";
+import { firstPromptBlocks, sessionMeta } from "../src/domain/acp-session/services/session-setup.js";
 
 const request = (kinds: PermissionRequest["options"][number]["kind"][]): PermissionRequest => ({
   sessionId: "s1",

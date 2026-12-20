@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { addUsage } from "./add-usage.js";
-import { noCacheInputTokens } from "./no-cache-input.js";
-import { toAiSdkUsage } from "./to-ai-sdk-usage.js";
-import { toOtelAttributes } from "./to-otel-attributes.js";
+import { addUsage } from "../src/domain/usage/services/add-usage.js";
+import { noCacheInputTokens } from "../src/domain/usage/services/no-cache-input.js";
+import { toAiSdkUsage } from "../src/domain/usage/services/to-ai-sdk-usage.js";
+import { toOtelAttributes } from "../src/domain/usage/services/to-otel-attributes.js";
 
 const usage = {
   inputTokens: 115,

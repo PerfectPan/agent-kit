@@ -1,3 +1,4 @@
+import { definedFields } from "@rivus/agent-kit-catalog/spi";
 import type { SessionPreview } from "@rivus/agent-kit-sessions/spi";
 import { qoderRecordOf, qoderRecordTime, qoderUserText } from "../records.js";
 
@@ -36,11 +37,11 @@ export function previewQoderRecords(records: readonly Record<string, unknown>[])
       }
     }
   }
-  return {
-    ...(firstPrompt !== undefined ? { firstPrompt } : {}),
-    ...(cwd !== undefined ? { cwd } : {}),
-    ...(gitBranch !== undefined ? { gitBranch } : {}),
-    ...(startedAt !== undefined ? { startedAt } : {}),
-    ...(lastAt !== undefined ? { lastAt } : {})
-  };
+  return definedFields({
+    firstPrompt,
+    cwd,
+    gitBranch,
+    startedAt,
+    lastAt
+  });
 }

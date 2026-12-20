@@ -2,6 +2,7 @@ import { translateCodexRecords } from "../src/sessions.js";
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
+import { definedFields } from "@rivus/agent-kit-catalog/spi";
 import { mergeByTime, timedRecord } from "@rivus/agent-kit-sessions/spi";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -31,26 +32,28 @@ const serialize = (name: string, text: string) => {
     return { ok: false, error: translated.error };
   }
   const { events, skipped, session, agents, agentVersion } = translated.value;
-  return {
+  return definedFields({
     ok: true,
     session,
     agents,
     agentVersion,
     skipped,
-    events: events.map((event) => ({
-      id: event.id,
-      seq: event.seq,
-      ts: event.ts,
-      kind: event.kind,
-      agentId: event.agentId,
-      parentId: event.parentId,
-      requestId: event.requestId,
-      shadowedBy: event.shadowedBy,
-      payload: event.payload,
-      source: event.source,
-      original: event.original
-    }))
-  };
+    events: events.map((event) =>
+      definedFields({
+        id: event.id,
+        seq: event.seq,
+        ts: event.ts,
+        kind: event.kind,
+        agentId: event.agentId,
+        parentId: event.parentId,
+        requestId: event.requestId,
+        shadowedBy: event.shadowedBy,
+        payload: event.payload,
+        source: event.source,
+        original: event.original
+      })
+    )
+  });
 };
 
 const translateAll = (): Record<string, unknown> => {

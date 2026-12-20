@@ -1,3 +1,4 @@
+import { definedFields } from "@rivus/agent-kit-catalog/spi";
 import { type HookPayload, type SystemPayload, type TranscriptEventBody } from "@rivus/agent-kit-sessions/spi";
 import {
   type ClaudeCodeAttachment,
@@ -92,20 +93,20 @@ function blockEvent(
     case "tool_use":
       return {
         kind: "tool_call",
-        payload: {
+        payload: definedFields({
           callId: item.id ?? "",
           name: item.name ?? "",
-          ...(item.input === undefined ? {} : { args: item.input })
-        }
+          args: item.input
+        })
       };
     case "tool_result":
       return {
         kind: "tool_result",
-        payload: {
+        payload: definedFields({
           callId: item.tool_use_id ?? "",
-          ...(item.content === undefined ? {} : { output: item.content }),
-          ...(item.is_error === undefined ? {} : { isError: item.is_error })
-        }
+          output: item.content,
+          isError: item.is_error
+        })
       };
     default:
       return { kind: "unknown", payload: { type: blockType } };
@@ -116,20 +117,22 @@ function systemEvent(rec: ClaudeCodeRecordValue): ClaudeCodeEventPart {
   const subtype = rec.subtype ?? "system";
   if (subtype === "compact_boundary") {
     const trigger = rec.compactMetadata?.trigger;
+    const validTrigger: "auto" | "manual" | undefined =
+      trigger === "auto" || trigger === "manual" ? trigger : undefined;
     const preTokens = rec.compactMetadata?.preTokens;
     const postTokens = rec.compactMetadata?.postTokens;
     return {
       kind: "compaction",
-      payload: {
-        ...(trigger === "auto" || trigger === "manual" ? { trigger } : {}),
-        ...(preTokens === undefined ? {} : { preTokens }),
-        ...(postTokens === undefined ? {} : { postTokens })
-      }
+      payload: definedFields({
+        trigger: validTrigger,
+        preTokens,
+        postTokens
+      })
     };
   }
   if (subtype === "turn_duration") {
     const durationMs = rec.durationMs;
-    return { kind: "system", payload: { type: "turn_duration", ...(durationMs === undefined ? {} : { durationMs }) } };
+    return { kind: "system", payload: definedFields({ type: "turn_duration", durationMs }) };
   }
   if (subtype.includes("hook")) {
     return { kind: "hook", payload: { type: subtype } };
@@ -147,15 +150,12 @@ function systemEvent(rec: ClaudeCodeRecordValue): ClaudeCodeEventPart {
 }
 
 function hookPayload(type: string, attachment: ClaudeCodeAttachment | undefined): HookPayload {
-  const name = attachment?.hookName;
-  const event = attachment?.hookEvent;
-  const exitCode = attachment?.exitCode;
-  return {
+  return definedFields({
     type,
-    ...(name ? { name } : {}),
-    ...(event ? { event } : {}),
-    ...(exitCode === undefined ? {} : { exitCode })
-  };
+    name: attachment?.hookName || undefined,
+    event: attachment?.hookEvent || undefined,
+    exitCode: attachment?.exitCode
+  });
 }
 
 /**

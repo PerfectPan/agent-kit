@@ -101,7 +101,10 @@ export function nodeReadFs(): Pick<PlatformFs, "stat" | "realpath" | "list" | "r
       if (end !== undefined && end <= (range?.start ?? 0)) {
         return;
       }
-      yield* createReadStream(path, { start: range?.start ?? 0, ...(end === undefined ? {} : { end: end - 1 }) });
+      yield* createReadStream(
+        path,
+        end === undefined ? { start: range?.start ?? 0 } : { start: range?.start ?? 0, end: end - 1 }
+      );
     }
   };
 }

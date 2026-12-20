@@ -1,4 +1,4 @@
-import { err, ok, type Result } from "@rivus/agent-kit-catalog/spi";
+import { definedFields, err, ok, type Result } from "@rivus/agent-kit-catalog/spi";
 import * as z from "zod/mini";
 import {
   compactUsage,
@@ -38,10 +38,10 @@ interface KimiSaved {
 
 function restore(saved: unknown): KimiSaved {
   const parsed = z.safeParse(KimiSavedState, saved).data;
-  return {
+  return definedFields({
     turnPrompts: parsed?.turnPrompts ?? {},
-    ...(parsed?.model !== undefined ? { model: parsed.model } : {})
-  };
+    model: parsed?.model
+  });
 }
 
 /** The line decoder of one wire file: a state the cursor carries, and one record per finished step. */
@@ -92,19 +92,17 @@ export function kimiUsageLines(file: UsageFile, saved?: unknown): UsageLineDecod
       const promptId = turnId === undefined ? undefined : state.turnPrompts[turnId];
       const responseId = typeof event["messageId"] === "string" ? (event["messageId"] as string) : undefined;
       const time = typeof value?.["time"] === "number" ? (value["time"] as number) : file.mtimeMs;
-      const decoded: UsageRecord = {
+      const decoded: UsageRecord = definedFields({
         agent: KIMI_ID,
         sessionId: file.sessionId,
-        granularity: "request",
-        ...(promptId !== undefined ? { requestId: promptId } : {}),
+        granularity: "request" as const,
+        requestId: promptId,
+        responseId,
         timestamp: time,
-        ...(state.model !== undefined ? { model: state.model } : {}),
+        model: state.model,
         usage: counts,
         source: sourceOf(record)
-      };
-      if (responseId !== undefined) {
-        decoded.responseId = responseId;
-      }
+      });
       return ok([decoded]);
     },
     end() {

@@ -50,13 +50,14 @@ function imageMediaType(parts: readonly PiContentPart[]): string | undefined {
 
 function requestOf(entry: PiEntryValue, model: string | undefined): RequestPayload {
   const message = entry.message;
-  return {
-    granularity: "request",
-    ...((message?.model ?? model) ? { model: message?.model ?? model } : {}),
-    ...(message?.responseId === undefined ? {} : { responseId: message.responseId }),
-    ...(piUsageOf(message?.usage) === undefined ? {} : { usage: piUsageOf(message?.usage) }),
-    ...(message?.stopReason === undefined ? {} : { finishReason: message.stopReason })
-  };
+  const resolvedModel = message?.model ?? model;
+  return definedFields({
+    granularity: "request" as const,
+    model: resolvedModel || undefined,
+    responseId: message?.responseId,
+    usage: piUsageOf(message?.usage),
+    finishReason: message?.stopReason
+  });
 }
 
 /**
@@ -149,6 +150,123 @@ export interface PiTranslationOptions {
 
 export type PiTranslation = RecordTranslation;
 
+function emitPiAssistantParts(
+  parts: readonly PiContentPart[],
+  record: SourcedRecord,
+  ts: number,
+  requestKey: string,
+  emit: (event: TranscriptEvent) => TranscriptEvent
+): void {
+  let partIndex = 1;
+  const emitPart = (body: TranscriptEventBody): void => {
+    emit(baseEvent(record, body.kind, body.payload, { id: lineId(record, partIndex++), ts, requestId: requestKey }));
+  };
+  for (const part of parts) {
+    if (part.kind === "text") {
+      emitPart({ kind: "assistant", payload: { text: part.text } });
+    } else if (part.kind === "thinking") {
+      emitPart({ kind: "reasoning", payload: part.redacted ? { redacted: true } : { text: part.text } });
+    } else if (part.kind === "tool_call") {
+      emitPart({ kind: "tool_call", payload: definedFields({ callId: part.id, name: part.name, args: part.args }) });
+    } else if (part.kind === "image") {
+      emitPart({ kind: "assistant", payload: definedFields({ image: true, mediaType: part.mediaType }) });
+    } else {
+      emitPart({ kind: "unknown", payload: { type: part.type } });
+    }
+  }
+}
+
+function emitPiMessage(
+  record: SourcedRecord,
+  ts: number,
+  entry: PiEntryValue,
+  model: string | undefined,
+  emit: (event: TranscriptEvent) => TranscriptEvent,
+  skip: (record: SourcedRecord, reason: string) => void,
+  onSystemMessage: (message: PiMessageValue) => void
+): void {
+  const message = entry.message;
+  if (message === undefined) {
+    skip(record, "message-without-body");
+    return;
+  }
+  const emitUser = (payload: Record<string, unknown>) => emit(baseEvent(record, "user", payload, { ts }));
+  if (message.role === "system") {
+    onSystemMessage(message);
+    return;
+  }
+  if (message.role === "user") {
+    const parts = piContentParts(message.content);
+    const text = joinedPartText(parts);
+    emitUser(
+      definedFields({
+        text: text || undefined,
+        image: hasImage(parts) ? true : undefined,
+        mediaType: imageMediaType(parts)
+      })
+    );
+    return;
+  }
+  if (message.role === "assistant") {
+    const requestId = lineId(record, 0);
+    const requestKey = `request:${requestId}`;
+    emit(baseEvent(record, "request", requestOf(entry, model), { id: requestId, ts, requestId: requestKey }));
+    emitPiAssistantParts(piContentParts(message.content), record, ts, requestKey, emit);
+    return;
+  }
+  if (message.role === "toolResult") {
+    const text = joinedPartText(piContentParts(message.content));
+    emit(
+      baseEvent(
+        record,
+        "tool_result",
+        definedFields({
+          callId: message.toolCallId ?? "",
+          output: text || undefined,
+          isError: message.isError === true ? true : undefined
+        }),
+        { ts }
+      )
+    );
+    return;
+  }
+  if (message.role === "bashExecution") {
+    const callId = entry.id ?? lineId(record, 0);
+    const exitCode = message.exitCode;
+    const isError = message.cancelled === true || (exitCode !== undefined && exitCode !== 0);
+    emit(
+      baseEvent(
+        record,
+        "tool_call",
+        { callId, name: "bash", args: { command: message.command ?? "" } },
+        { id: lineId(record, 0), ts }
+      )
+    );
+    emit(
+      baseEvent(
+        record,
+        "tool_result",
+        definedFields({ callId, output: message.output ?? "", exitCode, isError: isError ? true : undefined }),
+        { id: lineId(record, 1), ts }
+      )
+    );
+    return;
+  }
+  if (message.role === "custom") {
+    skip(record, "custom-message");
+    return;
+  }
+  if (message.role === "branchSummary") {
+    emitUser({ text: message.summary ?? "", injected: true });
+    return;
+  }
+  if (message.role === "compactionSummary") {
+    emitUser({ text: message.summary ?? "", compactSummary: true });
+    return;
+  }
+  skip(record, `message-role:${message.role}`);
+}
+
 /**
  * One Pi session file into transcript events. The file is a tree: `id`/`parentId` link entries, and the last entry is
  * the current leaf. The adapter reads the file in order, so a branch that was left behind still appears; its records
@@ -187,122 +305,6 @@ export function createPiTranslation(options: PiTranslationOptions): PiTranslatio
     emit(baseEvent(record, "system", snapshot, { id: lineId(record, partIndex), ts }));
   }
 
-  function emitMessage(record: SourcedRecord, ts: number, entry: PiEntryValue): void {
-    const message = entry.message;
-    if (message === undefined) {
-      skip(record, "message-without-body");
-      return;
-    }
-    if (message.role === "system") {
-      if (options.retain) {
-        applySystemMessage(prompt, message);
-        emitSnapshot(record, ts, 0);
-      }
-      return;
-    }
-    if (message.role === "user") {
-      const parts = piContentParts(message.content);
-      const text = joinedPartText(parts);
-      emitUser(record, ts, {
-        ...(text ? { text } : {}),
-        ...(hasImage(parts) ? { image: true } : {}),
-        ...(imageMediaType(parts) === undefined ? {} : { mediaType: imageMediaType(parts) })
-      });
-      return;
-    }
-    if (message.role === "assistant") {
-      const parts = piContentParts(message.content);
-      const requestId = lineId(record, 0);
-      const requestKey = `request:${requestId}`;
-      const request = baseEvent(record, "request", requestOf(entry, model), {
-        id: requestId,
-        ts,
-        requestId: requestKey
-      });
-      emit(request);
-      let partIndex = 1;
-      const emitPart = (body: TranscriptEventBody): void => {
-        emit(
-          baseEvent(record, body.kind, body.payload, { id: lineId(record, partIndex++), ts, requestId: requestKey })
-        );
-      };
-      for (const part of parts) {
-        if (part.kind === "text") {
-          emitPart({ kind: "assistant", payload: { text: part.text } });
-        } else if (part.kind === "thinking") {
-          emitPart({ kind: "reasoning", payload: part.redacted ? { redacted: true } : { text: part.text } });
-        } else if (part.kind === "tool_call") {
-          emitPart({
-            kind: "tool_call",
-            payload: {
-              callId: part.id,
-              name: part.name,
-              ...(part.args === undefined ? {} : { args: part.args })
-            }
-          });
-        } else if (part.kind === "image") {
-          emitPart({
-            kind: "assistant",
-            payload: {
-              image: true,
-              ...(part.mediaType === undefined ? {} : { mediaType: part.mediaType })
-            }
-          });
-        } else {
-          emitPart({ kind: "unknown", payload: { type: part.type } });
-        }
-      }
-      return;
-    }
-    if (message.role === "toolResult") {
-      const parts = piContentParts(message.content);
-      const text = joinedPartText(parts);
-      emit(
-        baseEvent(
-          record,
-          "tool_result",
-          {
-            callId: message.toolCallId ?? "",
-            ...(text ? { output: text } : {}),
-            ...(message.isError === true ? { isError: true } : {})
-          },
-          { ts }
-        )
-      );
-      return;
-    }
-    if (message.role === "bashExecution") {
-      const callId = entry.id ?? lineId(record, 0);
-      const command = message.command ?? "";
-      const output = message.output ?? "";
-      const exitCode = message.exitCode;
-      const isError = message.cancelled === true || (exitCode !== undefined && exitCode !== 0);
-      emit(baseEvent(record, "tool_call", { callId, name: "bash", args: { command } }, { id: lineId(record, 0), ts }));
-      emit(
-        baseEvent(
-          record,
-          "tool_result",
-          { callId, output, ...(exitCode === undefined ? {} : { exitCode }), ...(isError ? { isError: true } : {}) },
-          { id: lineId(record, 1), ts }
-        )
-      );
-      return;
-    }
-    if (message.role === "custom") {
-      skip(record, "custom-message");
-      return;
-    }
-    if (message.role === "branchSummary") {
-      emitUser(record, ts, { text: message.summary ?? "", injected: true });
-      return;
-    }
-    if (message.role === "compactionSummary") {
-      emitUser(record, ts, { text: message.summary ?? "", compactSummary: true });
-      return;
-    }
-    skip(record, `message-role:${message.role}`);
-  }
-
   function emitEntry(
     record: SourcedRecord,
     ts: number,
@@ -310,16 +312,18 @@ export function createPiTranslation(options: PiTranslationOptions): PiTranslatio
   ): Result<readonly TranscriptEvent[], UnknownFormatGeneration> {
     switch (entry.type) {
       case "message":
-        emitMessage(record, ts, entry);
+        emitPiMessage(record, ts, entry, model, emit, skip, (message) => {
+          if (options.retain) {
+            applySystemMessage(prompt, message);
+            emitSnapshot(record, ts, 0);
+          }
+        });
         return ok([]);
       case "compaction": {
         const compaction = baseEvent(
           record,
           "compaction",
-          {
-            ...(entry.tokensBefore === undefined ? {} : { preTokens: entry.tokensBefore }),
-            ...(entry.summary === undefined ? {} : { summary: entry.summary })
-          },
+          definedFields({ preTokens: entry.tokensBefore, summary: entry.summary }),
           { ts }
         );
         emit(compaction);
@@ -344,11 +348,7 @@ export function createPiTranslation(options: PiTranslationOptions): PiTranslatio
           baseEvent(
             record,
             "system",
-            {
-              type: "model_change",
-              ...(entry.provider === undefined ? {} : { provider: entry.provider }),
-              ...(entry.modelId === undefined ? {} : { model: entry.modelId })
-            },
+            definedFields({ type: "model_change", provider: entry.provider, model: entry.modelId }),
             { ts }
           )
         );
@@ -358,10 +358,7 @@ export function createPiTranslation(options: PiTranslationOptions): PiTranslatio
           baseEvent(
             record,
             "system",
-            {
-              type: "thinking_level_change",
-              ...(entry.thinkingLevel === undefined ? {} : { thinkingLevel: entry.thinkingLevel })
-            },
+            definedFields({ type: "thinking_level_change", thinkingLevel: entry.thinkingLevel }),
             { ts }
           )
         );
@@ -369,12 +366,16 @@ export function createPiTranslation(options: PiTranslationOptions): PiTranslatio
       case "custom_message": {
         const content = piContentParts(entry.content);
         const text = joinedPartText(content);
-        emitUser(record, ts, {
-          ...(text ? { text } : {}),
-          ...(hasImage(content) ? { image: true } : {}),
-          injected: true,
-          ...(entry.customType === undefined ? {} : { customType: entry.customType })
-        });
+        emitUser(
+          record,
+          ts,
+          definedFields({
+            text: text || undefined,
+            image: hasImage(content) ? true : undefined,
+            injected: true,
+            customType: entry.customType
+          })
+        );
         return ok([]);
       }
       default:

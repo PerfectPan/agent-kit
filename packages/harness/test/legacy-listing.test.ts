@@ -55,7 +55,7 @@ interface Group {
 
 const claudeGrouped = (hooks: Record<string, Group[]>): string => `${JSON.stringify({ hooks }, null, 2)}\n`;
 const hook = (command: string, timeout?: number): Group => ({
-  hooks: [{ type: "command", command, ...(timeout === undefined ? {} : { timeout }) }]
+  hooks: [timeout === undefined ? { type: "command", command } : { type: "command", command, timeout }]
 });
 const legacyGroup = (event: string): Group[] => [hook(legacyCommand(event))];
 const otherGroup = (): Group[] => [hook(OTHER_COMMAND)];
@@ -84,7 +84,7 @@ const recordFor = (
   Effect.gen(function* () {
     const plan = yield* planInstall(installed, {
       agents: [record],
-      ...(strategies === undefined ? {} : { strategies }),
+      strategies,
       providers: { install: testInstall, hooks: testHooks }
     });
     yield* applyInstall(plan);
@@ -377,7 +377,7 @@ describe("findLegacy: an owner's untracked legacy entries (issue #97)", () => {
           // Parity: the replace entries are exactly the legacy steps `planInstall` produces for the same input.
           const plan = yield* planInstall(bundle(), {
             agents: [agent],
-            ...(strategies === undefined ? {} : { strategies }),
+            strategies,
             providers: { install: testInstall, hooks: testHooks }
           });
           expect(replaceKeys(entries)).toEqual(legacyStepKeys(plan.steps));
@@ -514,7 +514,7 @@ describe("findLegacy: an owner's untracked legacy entries (issue #97)", () => {
           const failure = yield* Effect.flip(
             planInstall(bundle(), {
               agents: [agent],
-              ...(strategies === undefined ? {} : { strategies }),
+              strategies,
               providers: { install: testInstall, hooks: testHooks }
             })
           );

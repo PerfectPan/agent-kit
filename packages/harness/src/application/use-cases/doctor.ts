@@ -118,6 +118,58 @@ const HookListElement = z.looseObject({
 const NamedHookGroup = z.looseObject({ hooks: z.array(z.unknown()) });
 const NamedHooks = z.record(z.string(), z.unknown());
 
+function collectNamedHooks(
+  content: unknown,
+  kind: "json-entry" | "toml-entry",
+  path: string,
+  pointer: string
+): Omit<FoundHook, "own">[] {
+  const found: Omit<FoundHook, "own">[] = [];
+  const root = NamedHooks.safeParse(content);
+  if (!root.success) {
+    return found;
+  }
+  for (const [hookName, spec] of Object.entries(root.data)) {
+    const record = NamedHooks.safeParse(spec);
+    if (!record.success || record.data["enabled"] === false) {
+      continue;
+    }
+    const escapedName = hookName.replaceAll("~", "~0").replaceAll("/", "~1");
+    for (const [event, entries] of Object.entries(record.data)) {
+      if (!Array.isArray(entries)) {
+        continue;
+      }
+      const escapedEvent = event.replaceAll("~", "~0").replaceAll("/", "~1");
+      const recordRegistration = (raw: unknown, memberIn: "hook-group" | "element"): void => {
+        const registration = HookRegistration.safeParse(raw);
+        if (registration.success) {
+          found.push({
+            event,
+            command: registration.data.command,
+            hook: { timeout: registration.data.timeout },
+            locator: {
+              kind,
+              path,
+              pointer: `${pointer}/${escapedName}/${escapedEvent}`,
+              member: registration.data.command,
+              memberIn
+            }
+          });
+        }
+      };
+      for (const entry of entries) {
+        const group = NamedHookGroup.safeParse(entry);
+        if (!group.success) {
+          recordRegistration(entry, "element");
+          continue;
+        }
+        group.data.hooks.forEach((hook) => recordRegistration(hook, "hook-group"));
+      }
+    }
+  }
+  return found;
+}
+
 /** The command hooks in one file, by the event the file names them under. */
 function hooksInFile(
   source: HookSource,
@@ -129,52 +181,7 @@ function hooksInFile(
       source.pointer ?? (source.layout === "event-map" || source.layout === "named-hooks" ? "" : "/hooks");
     const read = yield* Effect.orElseSucceed((yield* ArtifactFiles).read({ kind, path, pointer }), () => undefined);
     if (source.layout === "named-hooks") {
-      const found: Omit<FoundHook, "own">[] = [];
-      const root = NamedHooks.safeParse(read?.content);
-      if (!root.success) {
-        return found;
-      }
-      for (const [hookName, spec] of Object.entries(root.data)) {
-        const record = NamedHooks.safeParse(spec);
-        if (!record.success || record.data["enabled"] === false) {
-          continue;
-        }
-        const escapedName = hookName.replaceAll("~", "~0").replaceAll("/", "~1");
-        for (const [event, entries] of Object.entries(record.data)) {
-          if (!Array.isArray(entries)) {
-            continue;
-          }
-          const escapedEvent = event.replaceAll("~", "~0").replaceAll("/", "~1");
-          const recordRegistration = (raw: unknown, memberIn: "hook-group" | "element"): void => {
-            const registration = HookRegistration.safeParse(raw);
-            if (registration.success) {
-              found.push({
-                event,
-                command: registration.data.command,
-                hook: { timeout: registration.data.timeout },
-                locator: {
-                  kind,
-                  path,
-                  pointer: `${pointer}/${escapedName}/${escapedEvent}`,
-                  member: registration.data.command,
-                  memberIn
-                }
-              });
-            }
-          };
-          for (const entry of entries) {
-            const group = NamedHookGroup.safeParse(entry);
-            if (group.success) {
-              for (const hook of group.data.hooks) {
-                recordRegistration(hook, "hook-group");
-              }
-              continue;
-            }
-            recordRegistration(entry, "element");
-          }
-        }
-      }
-      return found;
+      return collectNamedHooks(read?.content, kind, path, pointer);
     }
     if (source.layout === "event-list") {
       const found: Omit<FoundHook, "own">[] = [];

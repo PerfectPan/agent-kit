@@ -123,29 +123,83 @@ function unsupported(locator: ArtifactLocatorSnapshot): never {
   throw new AgentKitError("capability-unsupported", `ArtifactFiles does not handle ${locator.kind} Artifacts`);
 }
 
+async function linkedAncestorOf(fs: Platform["fs"], path: string): Promise<string | undefined> {
+  for (let current = path; current !== ""; current = parentOf(current)) {
+    if ((await fs.stat(current))?.kind === "symlink") {
+      return (await fs.realpath(current)) ?? current;
+    }
+  }
+  return undefined;
+}
+
+async function assertWritable(fs: Platform["fs"], path: string): Promise<void> {
+  if ((await linkedAncestorOf(fs, path)) !== undefined) {
+    throw new Error(`Refusing to modify a symlinked path: ${path}`);
+  }
+}
+
+async function writeDirectoryContent(
+  platform: FilesPlatform,
+  path: string,
+  files: Readonly<Record<string, string>>
+): Promise<void> {
+  const { fs } = platform;
+  await assertWritable(fs, path);
+  const links: string[] = [];
+  const previous = (await fs.stat(path))?.kind === "dir" ? await readTree(platform, path, "", links) : {};
+  if (links.length > 0) {
+    throw new Error(`Refusing to modify a directory containing symlinks: ${path}`);
+  }
+  await fs.mkdir(path);
+  // The precondition was re-checked just before, so files not in the new content are the old content's.
+  for (const name of Object.keys(previous)) {
+    if (!Object.hasOwn(files, name)) {
+      await assertWritable(fs, `${path}/${name}`);
+      await fs.remove(`${path}/${name}`);
+    }
+  }
+  for (const [name, text] of Object.entries(files)) {
+    await assertWritable(fs, `${path}/${name}`);
+    await fs.mkdir(parentOf(`${path}/${name}`));
+    await fs.writeAtomic(`${path}/${name}`, text);
+  }
+  for (const entry of await fs.list(path)) {
+    if (entry.kind === "dir") {
+      await pruneEmpty(platform, `${path}/${entry.name}`);
+    }
+  }
+}
+
+async function removeDirectoryContent(platform: FilesPlatform, path: string): Promise<void> {
+  const { fs } = platform;
+  await assertWritable(fs, path);
+  const stat = await fs.stat(path);
+  if (stat?.kind !== "dir") {
+    await fs.remove(path);
+    return;
+  }
+  const links: string[] = [];
+  const files = await readTree(platform, path, "", links);
+  if (links.length > 0) {
+    throw new Error(`Refusing to remove a directory containing symlinks: ${path}`);
+  }
+  for (const name of Object.keys(files)) {
+    await assertWritable(fs, `${path}/${name}`);
+    await fs.remove(`${path}/${name}`);
+  }
+  await pruneEmpty(platform, path);
+}
+
 function makeArtifactFiles(platform: FilesPlatform): ArtifactFilesShape {
   const { fs } = platform;
-
-  const linkedAncestor = async (path: string): Promise<string | undefined> => {
-    for (let current = path; current !== ""; current = parentOf(current)) {
-      if ((await fs.stat(current))?.kind === "symlink") {
-        return (await fs.realpath(current)) ?? current;
-      }
-    }
-    return undefined;
-  };
-  const writable = async (path: string): Promise<void> => {
-    if ((await linkedAncestor(path)) !== undefined) {
-      throw new Error(`Refusing to modify a symlinked path: ${path}`);
-    }
-  };
+  const writable = (path: string) => assertWritable(fs, path);
 
   /** The path itself as found, and what it points to when it is a symlink. */
   const inspect = (path: string) =>
     attempt(path, "read", async () => {
       const own = await fs.stat(path);
       if (own?.kind !== "symlink") {
-        return { stat: own, symlinkTarget: await linkedAncestor(parentOf(path)) };
+        return { stat: own, symlinkTarget: await linkedAncestorOf(fs, parentOf(path)) };
       }
       return { stat: await fs.stat(path, { followSymlinks: true }), symlinkTarget: (await fs.realpath(path)) ?? path };
     });
@@ -222,32 +276,7 @@ function makeArtifactFiles(platform: FilesPlatform): ArtifactFilesShape {
           return yield* writeFile(path, typeof content === "string" ? content : JSON.stringify(content));
         case "dir": {
           const files = content as Readonly<Record<string, string>>;
-          yield* attempt(path, "write", async () => {
-            await writable(path);
-            const links: string[] = [];
-            const previous = (await fs.stat(path))?.kind === "dir" ? await readTree(platform, path, "", links) : {};
-            if (links.length > 0) {
-              throw new Error(`Refusing to modify a directory containing symlinks: ${path}`);
-            }
-            await fs.mkdir(path);
-            // The precondition was re-checked just before, so files not in the new content are the old content's.
-            for (const name of Object.keys(previous)) {
-              if (!Object.hasOwn(files, name)) {
-                await writable(`${path}/${name}`);
-                await fs.remove(`${path}/${name}`);
-              }
-            }
-            for (const [name, text] of Object.entries(files)) {
-              await writable(`${path}/${name}`);
-              await fs.mkdir(parentOf(`${path}/${name}`));
-              await fs.writeAtomic(`${path}/${name}`, text);
-            }
-            for (const entry of await fs.list(path)) {
-              if (entry.kind === "dir") {
-                await pruneEmpty(platform, `${path}/${entry.name}`);
-              }
-            }
-          });
+          yield* attempt(path, "write", () => writeDirectoryContent(platform, path, files));
           return;
         }
         case "json-entry":
@@ -272,24 +301,7 @@ function makeArtifactFiles(platform: FilesPlatform): ArtifactFilesShape {
             await fs.remove(path);
           });
         case "dir":
-          return yield* attempt(path, "remove", async () => {
-            await writable(path);
-            const stat = await fs.stat(path);
-            if (stat?.kind !== "dir") {
-              await fs.remove(path);
-              return;
-            }
-            const links: string[] = [];
-            const files = await readTree(platform, path, "", links);
-            if (links.length > 0) {
-              throw new Error(`Refusing to remove a directory containing symlinks: ${path}`);
-            }
-            for (const name of Object.keys(files)) {
-              await writable(`${path}/${name}`);
-              await fs.remove(`${path}/${name}`);
-            }
-            await pruneEmpty(platform, path);
-          });
+          return yield* attempt(path, "remove", () => removeDirectoryContent(platform, path));
         case "json-entry":
         case "toml-entry": {
           const format = formatOf(locator);

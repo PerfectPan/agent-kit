@@ -1,4 +1,4 @@
-import { ok, type Result } from "@rivus/agent-kit-catalog/spi";
+import { definedFields, ok, type Result } from "@rivus/agent-kit-catalog/spi";
 
 import {
   assignSeq,
@@ -78,11 +78,11 @@ interface ToolEvents {
 
 /** One tool call's payload, as the call's last record shows it. */
 function toolCallPayload(call: GeminiCliToolCall): TranscriptEventOf<"tool_call">["payload"] {
-  return {
+  return definedFields({
     callId: call.id,
     name: call.name,
-    ...(call.args === undefined ? {} : { args: call.args })
-  };
+    args: call.args
+  });
 }
 
 /** One tool call's result payload, from its last ended record; the output is the text the user saw. */
@@ -90,11 +90,11 @@ function toolResultPayload(
   callId: string,
   result: NonNullable<GeminiCliToolCall["result"]>
 ): TranscriptEventOf<"tool_result">["payload"] {
-  return {
+  return definedFields({
     callId,
     isError: result.isError,
-    ...(result.output === undefined ? {} : { output: result.output })
-  };
+    output: result.output
+  });
 }
 
 function nextFreeOf(events: readonly TranscriptEvent[], usedIds: Set<string>, base: string): string {
@@ -123,11 +123,11 @@ function placeMessageRequest(
     return;
   }
   placed.add(id);
-  const payload = {
+  const payload = definedFields({
     granularity: "request" as const,
-    ...(model === undefined ? {} : { model }),
+    model,
     usage
-  };
+  });
   const requestId = `request:${id}`;
   const reqId = usedIds.has(requestId) ? nextFreeOf(events, usedIds, `request:${lineId(record)}`) : requestId;
   usedIds.add(reqId);
@@ -215,17 +215,20 @@ export function translateGeminiCliRecords(
         emit("reasoning", item.text === undefined ? {} : { text: item.text });
         break;
       case "compression":
-        emit("compaction", {
-          trigger: "auto",
-          ...(item.preTokens === undefined ? {} : { preTokens: item.preTokens }),
-          ...(item.postTokens === undefined ? {} : { postTokens: item.postTokens })
-        });
+        emit(
+          "compaction",
+          definedFields({
+            trigger: "auto" as const,
+            preTokens: item.preTokens,
+            postTokens: item.postTokens
+          })
+        );
         break;
       case "compression-pending":
         skip("compact-pending");
         break;
       case "notice":
-        emit("system", { type: item.type, ...(item.text === undefined ? {} : { text: item.text }) });
+        emit("system", definedFields({ type: item.type, text: item.text }));
         break;
       case "unknown":
         emit("unknown", { type: item.type });
@@ -298,11 +301,11 @@ export function translateGeminiCliRecords(
   }
   markOrphanToolResults(events);
   assignSeq(events);
-  const session: TranscriptSession = {
+  const session: TranscriptSession = definedFields({
     id: sessionId ?? "unknown",
-    ...(startedAt === undefined ? {} : { startedAt }),
-    ...(endedAt === undefined ? {} : { endedAt })
-  };
+    startedAt,
+    endedAt
+  });
   return ok({
     events,
     skipped,

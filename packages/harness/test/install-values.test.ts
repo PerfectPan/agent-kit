@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { ArtifactLocator } from "./artifact-locator.js";
-import { Conflict } from "./conflict.js";
-import { InstallTarget } from "./install-target.js";
-import { PlanBasis } from "./plan-basis.js";
-import { PlanStep, type PlanStepSnapshot } from "./plan-step.js";
-import { Precondition } from "./precondition.js";
+import { ArtifactLocator } from "../src/domain/install-plan/value-objects/artifact-locator.js";
+import { Conflict } from "../src/domain/install-plan/value-objects/conflict.js";
+import { InstallTarget } from "../src/domain/install-plan/value-objects/install-target.js";
+import { PlanBasis } from "../src/domain/install-plan/value-objects/plan-basis.js";
+import { PlanStep, type PlanStepSnapshot } from "../src/domain/install-plan/value-objects/plan-step.js";
+import { Precondition } from "../src/domain/install-plan/value-objects/precondition.js";
 
 const hash = `sha256:${"1".repeat(64)}` as const;
 const stepInput = (): PlanStepSnapshot => ({

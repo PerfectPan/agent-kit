@@ -1,6 +1,6 @@
 import { expect, it } from "vite-plus/test";
 
-import { normalizeBasePath } from "./lib/site.ts";
+import { normalizeBasePath } from "./site.ts";
 
 it.each([
   ["/agent-kit", "/agent-kit"],

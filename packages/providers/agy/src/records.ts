@@ -143,8 +143,8 @@ export function agyRelayedMessageSender(content: string): string | undefined {
 export function agyUsageOf(step: AgyStepRecord): Usage | undefined {
   const hasInput = step.input_tokens !== undefined || step.cache_read_tokens !== undefined;
   return compactUsage({
-    ...(hasInput ? { inputTokens: (step.input_tokens ?? 0) + (step.cache_read_tokens ?? 0) } : {}),
-    ...(step.output_tokens !== undefined ? { outputTokens: step.output_tokens } : {}),
-    ...(step.cache_read_tokens !== undefined ? { cacheReadTokens: step.cache_read_tokens } : {})
+    inputTokens: hasInput ? (step.input_tokens ?? 0) + (step.cache_read_tokens ?? 0) : undefined,
+    outputTokens: step.output_tokens,
+    cacheReadTokens: step.cache_read_tokens
   });
 }

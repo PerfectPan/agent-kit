@@ -1,5 +1,5 @@
 import * as z from "zod/mini";
-import { ok, type Result } from "@rivus/agent-kit-catalog/spi";
+import { definedFields, ok, type Result } from "@rivus/agent-kit-catalog/spi";
 import {
   decodeJsonlUsage,
   fileSources,
@@ -56,17 +56,18 @@ function agyUsageLines(file: UsageFile, saved?: unknown): UsageLineDecoder {
       const model = stepModel ?? (step.type === "CHECKPOINT" ? state.model : undefined);
       const timestamp = agyRecordTime(step) ?? file.mtimeMs;
       const requestId = step.step_index === undefined ? undefined : String(step.step_index);
-      const decoded: UsageRecord = {
-        agent: AGY_ID,
-        sessionId: file.sessionId,
-        granularity: "request",
-        ...(requestId !== undefined ? { requestId } : {}),
-        timestamp,
-        ...(model !== undefined ? { model } : {}),
-        usage,
-        source: sourceOf(record)
-      };
-      return ok([decoded]);
+      return ok([
+        definedFields({
+          agent: AGY_ID,
+          sessionId: file.sessionId,
+          granularity: "request" as const,
+          requestId,
+          timestamp,
+          model,
+          usage,
+          source: sourceOf(record)
+        })
+      ]);
     },
     end() {
       return [];

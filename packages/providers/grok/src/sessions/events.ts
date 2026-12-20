@@ -111,14 +111,14 @@ export function translateGrokRecords(
   assignSeq(events);
   const skipped = translation.skipped.map(({ reason, record }) => ({ reason, source: sourceOf(record) }));
 
-  const session: TranscriptSession = {
+  const session: TranscriptSession = definedFields({
     id: meta.id ?? options.sessionId ?? "unknown",
-    ...(meta.title ? { title: meta.title } : {}),
-    ...(meta.cwd ? { cwd: meta.cwd } : {}),
-    ...(startedAt === undefined ? {} : { startedAt }),
-    ...(endedAt === undefined ? {} : { endedAt }),
-    ...(meta.systemPrompt ? { systemPrompt: meta.systemPrompt } : {}),
-    ...(meta.tools === undefined ? {} : { tools: meta.tools })
-  };
+    title: meta.title || undefined,
+    cwd: meta.cwd || undefined,
+    startedAt,
+    endedAt,
+    systemPrompt: meta.systemPrompt || undefined,
+    tools: meta.tools
+  });
   return ok({ events, skipped, session, agents });
 }

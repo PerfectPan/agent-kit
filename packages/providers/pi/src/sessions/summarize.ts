@@ -30,7 +30,7 @@ export async function summarizePi(
     signal?.throwIfAborted();
     const translation = createPiTranslation({
       retain: false,
-      ...(ref.sessionId === undefined ? {} : { sessionId: ref.sessionId })
+      sessionId: ref.sessionId
     });
     return summarizeRecords(readJsonlStream(guarded, ref.path, { signal }), {
       agent: PI_ID,

@@ -98,7 +98,7 @@ describe("artifact locators", () => {
         kind: "json-entry",
         path: settings,
         pointer: "/hooks/Stop",
-        ...(member === undefined ? {} : { member })
+        member
       }) as const;
     expect(locatorsOverlap({ kind: "json-entry", path: settings, pointer: "/hooks" }, hook("a"))).toBe(true);
     expect(locatorsOverlap(hook(), hook("a"))).toBe(true);

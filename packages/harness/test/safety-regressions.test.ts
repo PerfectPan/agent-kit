@@ -180,7 +180,7 @@ describe("directory write safety", () => {
             : undefined;
         const plan = yield* planInstall(skill("1"), {
           agents: ["claude-code"],
-          ...(choices === undefined ? {} : { choices }),
+          choices,
           providers: { install: testInstall, hooks: testHooks }
         });
         yield* applyInstall(plan);

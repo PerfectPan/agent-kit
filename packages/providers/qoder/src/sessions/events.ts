@@ -56,13 +56,12 @@ function mergeRequestPayload(existing: RequestPayload, incoming: RequestPayload)
 /** A `compact_boundary`'s trigger and token counts, as its `compactMetadata` records them. */
 function compactionPayload(metadata: QoderRecord["compactMetadata"]): CompactionPayload {
   const trigger = metadata?.trigger;
-  const preTokens = metadata?.preTokens;
-  const postTokens = metadata?.postTokens;
-  return {
-    ...(trigger === "auto" || trigger === "manual" ? { trigger } : {}),
-    ...(preTokens === undefined ? {} : { preTokens }),
-    ...(postTokens === undefined ? {} : { postTokens })
-  };
+  const validTrigger: CompactionPayload["trigger"] = trigger === "auto" || trigger === "manual" ? trigger : undefined;
+  return definedFields({
+    trigger: validTrigger,
+    preTokens: metadata?.preTokens,
+    postTokens: metadata?.postTokens
+  });
 }
 
 /** A `hook_*` attachment: the hook's name, the event it ran for, and its exit code and duration when it has them. */
@@ -95,6 +94,118 @@ function preservedUuids(
   const start = recordUuids.indexOf(head);
   const end = start === -1 ? -1 : recordUuids.indexOf(tail, start);
   return start === -1 || end === -1 ? new Set<string>() : new Set(recordUuids.slice(start, end + 1));
+}
+
+type QoderEmit = (body: TranscriptEventBody, requestId?: string) => TranscriptEvent | undefined;
+
+function emitQoderUserRecord(parsed: QoderRecord, emit: QoderEmit): void {
+  const content = parsed.message?.content;
+  const emitUserText = (text: string): void => {
+    if (text !== "") {
+      emit({
+        kind: "user",
+        payload: definedFields({
+          text,
+          meta: parsed.isMeta ? true : undefined,
+          compactSummary: parsed.isCompactSummary ? true : undefined
+        })
+      });
+    }
+  };
+  if (typeof content === "string") {
+    emitUserText(content);
+    return;
+  }
+  for (const block of Array.isArray(content) ? content : []) {
+    if (block.type === "text") {
+      emitUserText(block.text);
+    } else if (block.type === "tool_result") {
+      emit({
+        kind: "tool_result",
+        payload: {
+          callId: block.tool_use_id,
+          ...definedFields({
+            output: block.content,
+            isError: block.is_error === true ? true : undefined
+          })
+        }
+      });
+    }
+  }
+}
+
+function emitQoderAssistantContent(
+  content: NonNullable<QoderRecord["message"]>["content"],
+  requestId: string | undefined,
+  emit: QoderEmit
+): void {
+  if (typeof content === "string") {
+    if (content !== "") {
+      emit({ kind: "assistant", payload: { text: content } }, requestId);
+    }
+    return;
+  }
+  for (const block of Array.isArray(content) ? content : []) {
+    if (block.type === "text" && block.text !== "") {
+      emit({ kind: "assistant", payload: { text: block.text } }, requestId);
+    } else if (block.type === "thinking" && block.thinking !== "") {
+      emit({ kind: "reasoning", payload: { text: block.thinking } }, requestId);
+    } else if (block.type === "redacted_thinking") {
+      emit({ kind: "reasoning", payload: { redacted: true } }, requestId);
+    } else if (block.type === "tool_use") {
+      emit(
+        { kind: "tool_call", payload: { callId: block.id, name: block.name, ...definedFields({ args: block.input }) } },
+        requestId
+      );
+    }
+  }
+}
+
+function recordQoderRequest(
+  record: SourcedRecord,
+  parsed: QoderRecord,
+  agentId: string | undefined,
+  requestPayloads: Map<string, RequestPayload>,
+  requestEvents: Map<string, TranscriptEventOf<"request">>,
+  nextAnonymousKey: () => string,
+  emit: QoderEmit
+): string | undefined {
+  const msg = parsed.message;
+  const usage = qoderUsageOf(msg?.usage);
+  const stableKey = parsed.requestId ?? msg?.id;
+  const mapKey = stableKey === undefined ? undefined : `${agentId ?? ""}\0${stableKey}`;
+  if (usage === undefined && msg?.model === undefined && msg?.id === undefined) {
+    return mapKey !== undefined && requestPayloads.has(mapKey) ? stableKey : undefined;
+  }
+  const incoming: RequestPayload = definedFields({
+    granularity: "request" as const,
+    model: msg?.model,
+    responseId: msg?.id,
+    finishReason: msg?.stop_reason ?? undefined,
+    usage
+  });
+  if (mapKey === undefined) {
+    const requestId = lineId(record, 0);
+    requestPayloads.set(nextAnonymousKey(), incoming);
+    emit({ kind: "request", payload: incoming }, requestId);
+    return requestId;
+  }
+  const existingPayload = requestPayloads.get(mapKey);
+  if (existingPayload !== undefined) {
+    const merged = mergeRequestPayload(existingPayload, incoming);
+    requestPayloads.set(mapKey, merged);
+    const existingEvent = requestEvents.get(mapKey);
+    if (existingEvent !== undefined) {
+      existingEvent.payload = merged;
+    }
+    return stableKey;
+  }
+  requestPayloads.set(mapKey, incoming);
+  const event = emit({ kind: "request", payload: incoming }, stableKey);
+  if (event !== undefined && event.kind === "request") {
+    requestEvents.set(mapKey, event);
+  }
+  return stableKey;
 }
 
 export function createQoderTranslation({ retain }: { readonly retain: boolean }): QoderTranslation {
@@ -160,107 +271,20 @@ export function createQoderTranslation({ retain }: { readonly retain: boolean })
       };
 
       switch (parsed.type) {
-        case "user": {
-          const content = parsed.message?.content;
-          const emitUserText = (text: string): void => {
-            if (text !== "") {
-              emit({
-                kind: "user",
-                payload: definedFields({
-                  text,
-                  ...(parsed.isMeta ? { meta: true } : {}),
-                  ...(parsed.isCompactSummary ? { compactSummary: true } : {})
-                })
-              });
-            }
-          };
-          if (typeof content === "string") {
-            emitUserText(content);
-          } else if (Array.isArray(content)) {
-            for (const block of content) {
-              if (block.type === "text") {
-                emitUserText(block.text);
-              } else if (block.type === "tool_result") {
-                emit({
-                  kind: "tool_result",
-                  payload: {
-                    callId: block.tool_use_id,
-                    ...definedFields({
-                      output: block.content,
-                      ...(block.is_error === true ? { isError: true } : {})
-                    })
-                  }
-                });
-              }
-            }
-          }
+        case "user":
+          emitQoderUserRecord(parsed, emit);
           break;
-        }
         case "assistant": {
-          const msg = parsed.message;
-          const usage = qoderUsageOf(msg?.usage);
-          const stableKey = parsed.requestId ?? msg?.id;
-          const mapKey = stableKey === undefined ? undefined : `${agentId ?? ""}\0${stableKey}`;
-          let requestId: string | undefined;
-
-          if (usage !== undefined || msg?.model !== undefined || msg?.id !== undefined) {
-            const incoming: RequestPayload = definedFields({
-              granularity: "request" as const,
-              model: msg?.model,
-              responseId: msg?.id,
-              finishReason: msg?.stop_reason ?? undefined,
-              usage
-            });
-            if (mapKey !== undefined) {
-              requestId = stableKey;
-              const existingPayload = requestPayloads.get(mapKey);
-              if (existingPayload !== undefined) {
-                const merged = mergeRequestPayload(existingPayload, incoming);
-                requestPayloads.set(mapKey, merged);
-                const existingEvent = requestEvents.get(mapKey);
-                if (existingEvent !== undefined) {
-                  existingEvent.payload = merged;
-                }
-              } else {
-                requestPayloads.set(mapKey, incoming);
-                const event = emit({ kind: "request", payload: incoming }, requestId);
-                if (event !== undefined && event.kind === "request") {
-                  requestEvents.set(mapKey, event);
-                }
-              }
-            } else {
-              requestId = lineId(record, 0);
-              requestPayloads.set(`\0anon\0${anonymousIndex++}`, incoming);
-              emit({ kind: "request", payload: incoming }, requestId);
-            }
-          } else if (mapKey !== undefined && requestPayloads.has(mapKey)) {
-            requestId = stableKey;
-          }
-
-          const content = msg?.content;
-          if (typeof content === "string") {
-            if (content !== "") {
-              emit({ kind: "assistant", payload: { text: content } }, requestId);
-            }
-          } else if (Array.isArray(content)) {
-            for (const block of content) {
-              if (block.type === "text" && block.text !== "") {
-                emit({ kind: "assistant", payload: { text: block.text } }, requestId);
-              } else if (block.type === "thinking" && block.thinking !== "") {
-                emit({ kind: "reasoning", payload: { text: block.thinking } }, requestId);
-              } else if (block.type === "redacted_thinking") {
-                emit({ kind: "reasoning", payload: { redacted: true } }, requestId);
-              } else if (block.type === "tool_use") {
-                emit(
-                  {
-                    kind: "tool_call",
-                    payload: { callId: block.id, name: block.name, ...definedFields({ args: block.input }) }
-                  },
-                  requestId
-                );
-              }
-            }
-          }
+          const requestId = recordQoderRequest(
+            record,
+            parsed,
+            agentId,
+            requestPayloads,
+            requestEvents,
+            () => `\0anon\0${anonymousIndex++}`,
+            emit
+          );
+          emitQoderAssistantContent(parsed.message?.content, requestId, emit);
           break;
         }
         case "system": {
@@ -321,7 +345,7 @@ export function createQoderTranslation({ retain }: { readonly retain: boolean })
       return definedFields({
         session: definedFields({
           ...session,
-          ...(sessionCwd !== undefined && session.cwd === undefined ? { cwd: sessionCwd } : {})
+          cwd: session.cwd ?? sessionCwd
         }),
         agentVersion,
         agents,

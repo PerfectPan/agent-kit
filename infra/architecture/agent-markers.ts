@@ -13,18 +13,20 @@ export function extractAgentMarkers(file: string, text: string): string[] {
   const constants = new Map<string, Expression | null>();
   for (const statement of parsed.program.body) {
     if (
-      statement.type === "ExportNamedDeclaration" &&
-      statement.declaration?.type === "VariableDeclaration" &&
-      statement.declaration.kind === "const"
+      statement.type !== "ExportNamedDeclaration" ||
+      statement.declaration?.type !== "VariableDeclaration" ||
+      statement.declaration.kind !== "const"
     ) {
-      for (const declaration of statement.declaration.declarations) {
-        if (declaration.id.type === "Identifier") {
-          if (constants.has(declaration.id.name)) {
-            return fail(declaration.id.name, "duplicate exported const");
-          }
-          constants.set(declaration.id.name, declaration.init);
-        }
+      continue;
+    }
+    for (const declaration of statement.declaration.declarations) {
+      if (declaration.id.type !== "Identifier") {
+        continue;
       }
+      if (constants.has(declaration.id.name)) {
+        return fail(declaration.id.name, "duplicate exported const");
+      }
+      constants.set(declaration.id.name, declaration.init);
     }
   }
   const markers = constants.get("agentMarkers");

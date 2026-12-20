@@ -55,6 +55,104 @@ export interface AggregateRepositoryCase {
   readonly run: Effect.Effect<void, Error>;
 }
 
+// JSON.stringify returns undefined at runtime for an undefined input, which its declared `string` return hides.
+const describeSnapshot = (snapshot: unknown): string =>
+  (JSON.stringify(snapshot) as string | undefined) ?? String(snapshot);
+const describeError = (error: unknown): string =>
+  error instanceof Error ? error.message : ((JSON.stringify(error) as string | undefined) ?? String(error));
+
+/** Reports every failure of `effect` as an `Error`, so a case's error channel stays `Error`. */
+const asCase = (effect: Effect.Effect<void, unknown>): Effect.Effect<void, Error> =>
+  Effect.gen(function* () {
+    const exit = yield* Effect.exit(effect);
+    if (Exit.isSuccess(exit)) {
+      return;
+    }
+    const error = Cause.squash(exit.cause);
+    return yield* Effect.fail(
+      error instanceof Error ? error : new Error(`the fixtures failed: ${describeError(error)}`)
+    );
+  });
+
+/** The error a failed effect failed with, or `undefined` when it succeeded. */
+const errorOf = <A>(effect: Effect.Effect<A, unknown>): Effect.Effect<unknown, never> =>
+  Effect.map(Effect.exit(effect), (exit) => (Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined));
+
+const isConflict = Predicate.isTagged("RevisionConflict");
+const isTaggedError = Predicate.hasProperty("_tag");
+
+function unknownSchemaVersionCase<Id, S extends { readonly revision: number }>({
+  id,
+  sample,
+  open
+}: AggregateRepositoryFixtures<Id, S>): AggregateRepositoryCase {
+  return {
+    name: "refuses a record of an unknown schemaVersion and keeps it stored",
+    run: Effect.gen(function* () {
+      // Every step records its own outcome and cannot fail, so a failure of the whole call can only be a later
+      // step's repository refusing to open the corrupted storage, which is the refusal for an implementation that
+      // checks the schema when it opens. A repository that served the record instead would have opened.
+      const problems: string[] = [];
+      const served: string[] = [];
+      const outcome = yield* Effect.exit(
+        open([
+          (session) =>
+            Effect.gen(function* () {
+              const saved = yield* Effect.exit(session.repository.save(id, sample(1), undefined));
+              const corrupted = yield* Effect.exit(
+                session.writeUnknownSchemaVersion?.() ??
+                  Effect.fail(new Error("the session has no writeUnknownSchemaVersion hook"))
+              );
+              if (Exit.isFailure(saved)) {
+                problems.push("the sample could not be stored");
+              }
+              if (Exit.isFailure(corrupted)) {
+                problems.push(`the storage could not be corrupted: ${String(Cause.squash(corrupted.cause))}`);
+              }
+            }),
+          (session) =>
+            Effect.gen(function* () {
+              const read = yield* Effect.exit(session.repository.load(id));
+              const written = yield* Effect.exit(session.repository.save(id, sample(2), 1));
+              if (Exit.isSuccess(read)) {
+                served.push("read");
+              }
+              if (Exit.isSuccess(written)) {
+                served.push("written");
+              }
+            }),
+          (session) =>
+            Effect.gen(function* () {
+              const read = yield* Effect.exit(session.repository.load(id));
+              if (Exit.isSuccess(read)) {
+                served.push("kept-read");
+              }
+            })
+        ])
+      );
+      if (problems.length > 0) {
+        return yield* Effect.fail(new Error(problems.join("; ")));
+      }
+      if (Exit.isSuccess(outcome)) {
+        if (served.length > 0) {
+          return yield* Effect.fail(
+            new Error(
+              `the repository served or overwrote the record of an unknown schemaVersion (${served.join(", ")})`
+            )
+          );
+        }
+        return;
+      }
+      // The refusal came at open time. It must be a tagged error, as every expected outcome is; a plain Error
+      // here is a broken fixture, not the repository refusing the schema.
+      const refusal = Cause.squash(outcome.cause);
+      if (!isTaggedError(refusal)) {
+        return yield* Effect.fail(new Error(`the open refusal was not a tagged error: ${describeError(refusal)}`));
+      }
+    })
+  };
+}
+
 /**
  * The checks every aggregate repository implementation must pass, independent of a test runner. Generic cases run
  * for every implementation; the reopen case runs for a persistent one and the unknown-schema case for a storage
@@ -64,32 +162,6 @@ export function aggregateRepositoryConformance<Id, S extends { readonly revision
   fixtures: AggregateRepositoryFixtures<Id, S>
 ): AggregateRepositoryCase[] {
   const { id, sample, open } = fixtures;
-  // JSON.stringify returns undefined at runtime for an undefined input, which its declared `string` return hides.
-  const describeSnapshot = (snapshot: unknown): string =>
-    (JSON.stringify(snapshot) as string | undefined) ?? String(snapshot);
-  const describeError = (error: unknown): string =>
-    error instanceof Error ? error.message : ((JSON.stringify(error) as string | undefined) ?? String(error));
-
-  /** Reports every failure of `effect` as an `Error`, so a case's error channel stays `Error`. */
-  const asCase = (effect: Effect.Effect<void, unknown>): Effect.Effect<void, Error> =>
-    Effect.gen(function* () {
-      const exit = yield* Effect.exit(effect);
-      if (Exit.isSuccess(exit)) {
-        return;
-      }
-      const error = Cause.squash(exit.cause);
-      return yield* Effect.fail(
-        error instanceof Error ? error : new Error(`the fixtures failed: ${describeError(error)}`)
-      );
-    });
-
-  /** The error a failed effect failed with, or `undefined` when it succeeded. */
-  const errorOf = <A>(effect: Effect.Effect<A, unknown>): Effect.Effect<unknown, never> =>
-    Effect.map(Effect.exit(effect), (exit) => (Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined));
-
-  const isConflict = Predicate.isTagged("RevisionConflict");
-  const isTaggedError = Predicate.hasProperty("_tag");
-
   const cases: AggregateRepositoryCase[] = [];
 
   cases.push({
@@ -217,71 +289,7 @@ export function aggregateRepositoryConformance<Id, S extends { readonly revision
   }
 
   if (fixtures.refusesUnknownSchemaVersion) {
-    cases.push({
-      name: "refuses a record of an unknown schemaVersion and keeps it stored",
-      run: Effect.gen(function* () {
-        // Every step records its own outcome and cannot fail, so a failure of the whole call can only be a later
-        // step's repository refusing to open the corrupted storage, which is the refusal for an implementation that
-        // checks the schema when it opens. A repository that served the record instead would have opened.
-        const problems: string[] = [];
-        const served: string[] = [];
-        const outcome = yield* Effect.exit(
-          open([
-            (session) =>
-              Effect.gen(function* () {
-                const saved = yield* Effect.exit(session.repository.save(id, sample(1), undefined));
-                const corrupted = yield* Effect.exit(
-                  session.writeUnknownSchemaVersion?.() ??
-                    Effect.fail(new Error("the session has no writeUnknownSchemaVersion hook"))
-                );
-                if (Exit.isFailure(saved)) {
-                  problems.push("the sample could not be stored");
-                }
-                if (Exit.isFailure(corrupted)) {
-                  problems.push(`the storage could not be corrupted: ${String(Cause.squash(corrupted.cause))}`);
-                }
-              }),
-            (session) =>
-              Effect.gen(function* () {
-                const read = yield* Effect.exit(session.repository.load(id));
-                const written = yield* Effect.exit(session.repository.save(id, sample(2), 1));
-                if (Exit.isSuccess(read)) {
-                  served.push("read");
-                }
-                if (Exit.isSuccess(written)) {
-                  served.push("written");
-                }
-              }),
-            (session) =>
-              Effect.gen(function* () {
-                const read = yield* Effect.exit(session.repository.load(id));
-                if (Exit.isSuccess(read)) {
-                  served.push("kept-read");
-                }
-              })
-          ])
-        );
-        if (problems.length > 0) {
-          return yield* Effect.fail(new Error(problems.join("; ")));
-        }
-        if (Exit.isSuccess(outcome)) {
-          if (served.length > 0) {
-            return yield* Effect.fail(
-              new Error(
-                `the repository served or overwrote the record of an unknown schemaVersion (${served.join(", ")})`
-              )
-            );
-          }
-          return;
-        }
-        // The refusal came at open time. It must be a tagged error, as every expected outcome is; a plain Error
-        // here is a broken fixture, not the repository refusing the schema.
-        const refusal = Cause.squash(outcome.cause);
-        if (!isTaggedError(refusal)) {
-          return yield* Effect.fail(new Error(`the open refusal was not a tagged error: ${describeError(refusal)}`));
-        }
-      })
-    });
+    cases.push(unknownSchemaVersionCase(fixtures));
   }
 
   return cases;

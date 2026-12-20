@@ -43,11 +43,11 @@ export function piUsageOf(usage: PiUsageValue | undefined): Usage | undefined {
   const cacheWrite = usage.cacheWrite ?? 0;
   const hasInput = usage.input !== undefined || cacheRead > 0 || cacheWrite > 0;
   return compactUsage({
-    ...(hasInput ? { inputTokens: (usage.input ?? 0) + cacheRead + cacheWrite } : {}),
-    ...(usage.output === undefined ? {} : { outputTokens: usage.output }),
-    ...(usage.cacheRead === undefined ? {} : { cacheReadTokens: usage.cacheRead }),
-    ...(usage.cacheWrite === undefined ? {} : { cacheWriteTokens: usage.cacheWrite }),
-    ...(usage.totalTokens === undefined ? {} : { totalTokens: usage.totalTokens })
+    inputTokens: hasInput ? (usage.input ?? 0) + cacheRead + cacheWrite : undefined,
+    outputTokens: usage.output,
+    cacheReadTokens: usage.cacheRead,
+    cacheWriteTokens: usage.cacheWrite,
+    totalTokens: usage.totalTokens
   });
 }
 
@@ -237,7 +237,7 @@ export function piContentParts(content: unknown): PiContentPart[] {
     }
     const image = z.safeParse(PiImagePart, raw).data;
     if (image) {
-      out.push({ kind: "image", ...(image.mimeType === undefined ? {} : { mediaType: image.mimeType }) });
+      out.push({ kind: "image", mediaType: image.mimeType });
       continue;
     }
     out.push({ kind: "unknown", type: z.safeParse(PiPartType, raw).data?.type ?? "unknown" });

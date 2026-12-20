@@ -3,7 +3,6 @@ import {
   baseEvent,
   finalizeTranscriptEvents,
   lineId,
-  shadowBefore,
   skipRecord,
   type Capability,
   type Lane,
@@ -16,27 +15,21 @@ import {
 } from "@rivus/agent-kit-sessions/spi";
 import { COPILOT_ID } from "../facts.js";
 import {
-  copilotAbortReasonOf,
-  copilotAssistantMessageOf,
-  copilotCompactionOf,
   copilotContentOf,
-  copilotHookEndOf,
-  copilotHookStartOf,
-  copilotMessageOf,
   copilotRecordOf,
   copilotRecordTime,
   copilotResumeCwdOf,
   copilotSessionStartOf,
-  copilotSubagentFailureOf,
   copilotSubagentStartOf,
-  copilotToolEndOf,
-  copilotToolStartOf,
-  copilotUsageOf,
-  copilotUserMessageOf,
-  isSupportedCopilotVersion,
-  type CopilotRequestUsage
+  isSupportedCopilotVersion
 } from "../records.js";
 import { COPILOT_CAPABILITIES } from "./capabilities.js";
+import {
+  emitCopilotCompaction,
+  emitCopilotHookOrSystem,
+  emitCopilotMessageOrTool,
+  type PendingCopilotHook
+} from "./parts.js";
 
 interface CopilotStepPart {
   readonly body: TranscriptEventBody;
@@ -54,29 +47,12 @@ interface CopilotTranslation {
   finish(fallbackSessionId: string): ParsedTranscript;
 }
 
-function requestBodyOf(req: CopilotRequestUsage): TranscriptEventBody {
-  return {
-    kind: "request",
-    payload: definedFields({
-      granularity: "request" as const,
-      model: req.model,
-      provider: req.provider,
-      requestId: req.requestId,
-      responseId: req.responseId,
-      usage: req.usage,
-      durationMs: req.durationMs,
-      finishReason: req.finishReason,
-      modelCalls: req.modelCalls
-    })
-  };
-}
-
 export function createCopilotTranslation({ retain }: { readonly retain: boolean }): CopilotTranslation {
   const events: TranscriptEvent[] = [];
   const skipped: ParsedTranscript["skipped"] = [];
   const subagentLanes = new Map<string, Lane>();
   const toolCallEvents = new Map<string, string>();
-  const pendingHooks = new Map<string, { readonly ts: number; readonly toolName?: string }>();
+  const pendingHooks = new Map<string, PendingCopilotHook>();
   const seenIds = new Set<string>();
   let sessionId: string | undefined;
   let cwd: string | undefined;
@@ -208,147 +184,15 @@ export function createCopilotTranslation({ retain }: { readonly retain: boolean 
           }
           break;
         }
-        case "user.message": {
-          const msg = copilotUserMessageOf(envelope);
-          if (msg !== undefined) {
-            const text = msg.content !== undefined && msg.content !== "" ? msg.content : undefined;
-            if (text !== undefined || msg.hasAttachments || msg.hasSubmittedTask) {
-              const injected = msg.source !== undefined || msg.isAutopilotContinuation === true;
-              emit({
-                kind: "user",
-                payload: definedFields({
-                  text,
-                  injected: injected ? true : undefined
-                })
-              });
-              emitted = true;
-            }
-          }
+        case "user.message":
+        case "assistant.message":
+        case "tool.execution_start":
+        case "tool.execution_complete":
+          emitted = emitCopilotMessageOrTool(envelope, retain, toolCallEvents, emit);
           break;
-        }
-        case "session.usage_record": {
-          const req = copilotUsageOf(envelope);
-          if (req !== undefined && (req.usage !== undefined || req.model !== undefined)) {
-            emit(requestBodyOf(req), req.requestId);
-            emitted = true;
-          }
+        case "session.compaction_complete":
+          emitted = emitCopilotCompaction(envelope, events, emit);
           break;
-        }
-        case "assistant.message": {
-          const msg = copilotAssistantMessageOf(envelope);
-          if (msg !== undefined) {
-            if (msg.reasoningText !== undefined && msg.reasoningText !== "") {
-              emit({ kind: "reasoning", payload: { text: msg.reasoningText } }, msg.requestId);
-              emitted = true;
-            } else if (msg.reasoningOpaque === true) {
-              emit({ kind: "reasoning", payload: { redacted: true } }, msg.requestId);
-              emitted = true;
-            }
-            if (msg.content !== undefined && msg.content !== "") {
-              emit({ kind: "assistant", payload: { text: msg.content } }, msg.requestId);
-              emitted = true;
-            }
-          }
-          break;
-        }
-        case "tool.execution_start": {
-          const start = copilotToolStartOf(envelope);
-          if (start?.callId !== undefined && start.name !== undefined) {
-            const event = emit({
-              kind: "tool_call",
-              payload: definedFields({
-                callId: start.callId,
-                name: start.name,
-                title: start.title !== undefined && start.title !== start.name ? start.title : undefined,
-                args: start.args
-              })
-            });
-            if (retain && event !== undefined) {
-              toolCallEvents.set(start.callId, event.id);
-            }
-            emitted = true;
-          }
-          break;
-        }
-        case "tool.execution_complete": {
-          const end = copilotToolEndOf(envelope);
-          if (end?.callId !== undefined) {
-            const isError =
-              end.success === false || end.error !== undefined || (end.exitCode !== undefined && end.exitCode !== 0);
-            emit({
-              kind: "tool_result",
-              payload: definedFields({
-                callId: end.callId,
-                output: end.output,
-                isError: isError ? true : undefined,
-                exitCode: end.exitCode
-              })
-            });
-            emitted = true;
-          }
-          break;
-        }
-        case "session.compaction_complete": {
-          const comp = copilotCompactionOf(envelope);
-          if (comp !== undefined) {
-            if (comp.success !== false) {
-              const compaction = emit({
-                kind: "compaction",
-                payload: definedFields({
-                  trigger: comp.trigger === "manual" ? ("manual" as const) : ("auto" as const),
-                  preTokens: comp.preTokens,
-                  postTokens: comp.postTokens,
-                  summary: comp.summary
-                })
-              });
-              if (compaction !== undefined) {
-                shadowBefore(events, compaction);
-              }
-              emitted = true;
-            }
-            if (comp.tokens !== undefined && (comp.tokens.usage !== undefined || comp.tokens.model !== undefined)) {
-              emit(
-                requestBodyOf({
-                  ...comp.tokens,
-                  requestId: comp.tokens.requestId ?? comp.attemptId,
-                  responseId: comp.tokens.responseId ?? comp.responseId
-                }),
-                comp.tokens.requestId ?? comp.attemptId
-              );
-              emitted = true;
-            }
-          }
-          break;
-        }
-        case "hook.start": {
-          const start = copilotHookStartOf(envelope);
-          if (start?.invocationId !== undefined) {
-            pendingHooks.set(start.invocationId, definedFields({ ts, toolName: start.toolName }));
-          }
-          break;
-        }
-        case "hook.end": {
-          const end = copilotHookEndOf(envelope);
-          if (end !== undefined) {
-            const start = end.invocationId === undefined ? undefined : pendingHooks.get(end.invocationId);
-            if (end.invocationId !== undefined) {
-              pendingHooks.delete(end.invocationId);
-            }
-            const durationMs = start !== undefined && start.ts > 0 && ts >= start.ts ? ts - start.ts : undefined;
-            emit({
-              kind: "hook",
-              payload: definedFields({
-                type: "hook_end",
-                event: end.type,
-                name: start?.toolName,
-                error: end.error,
-                durationMs
-              })
-            });
-            emitted = true;
-          }
-          break;
-        }
         case "subagent.started": {
           const start = copilotSubagentStartOf(envelope);
           if (laneId !== undefined) {
@@ -357,34 +201,8 @@ export function createCopilotTranslation({ retain }: { readonly retain: boolean 
           }
           break;
         }
-        case "subagent.failed": {
-          const failure = copilotSubagentFailureOf(envelope);
-          if (failure?.error !== undefined && failure.error !== "") {
-            emit({ kind: "system", payload: { type: "subagent_error", text: failure.error } });
-            emitted = true;
-          }
-          break;
-        }
-        case "abort": {
-          const reason = copilotAbortReasonOf(envelope);
-          emit({ kind: "system", payload: definedFields({ type: "abort", text: reason }) });
-          emitted = true;
-          break;
-        }
-        case "session.error":
-        case "session.warning": {
-          const text = copilotMessageOf(envelope);
-          emit({
-            kind: "system",
-            payload: definedFields({
-              type: envelope.type === "session.error" ? "error" : "warning",
-              text
-            })
-          });
-          emitted = true;
-          break;
-        }
         default:
+          emitted = emitCopilotHookOrSystem(envelope, ts, pendingHooks, emit);
           break;
       }
 
@@ -411,5 +229,3 @@ export function createCopilotTranslation({ retain }: { readonly retain: boolean 
     }
   };
 }
-
-export { COPILOT_CAPABILITIES };

@@ -178,10 +178,10 @@ export function scanUsage(
             }
             const decoder = lookupService(item.agent, options.providers.usage);
             const usageKey = decoder.ok ? decoder.value.usageKey(item) : undefined;
+            if (usageKey !== undefined && window.count(item, usageKey)) {
+              yield item;
+            }
             if (usageKey !== undefined) {
-              if (window.count(item, usageKey)) {
-                yield item;
-              }
               continue;
             }
             if (skip !== undefined && keylessRecordRead(skip, item.timestamp, skipped)) {

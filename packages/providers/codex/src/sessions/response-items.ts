@@ -1,3 +1,4 @@
+import { definedFields } from "@rivus/agent-kit-catalog/spi";
 import { type TranscriptEventBody, lenient } from "@rivus/agent-kit-sessions/spi";
 import { type CodexPayloadValue } from "../records/record.js";
 import * as z from "zod/mini";
@@ -143,7 +144,7 @@ export function emitResponseItem<E>(type: string, item: CodexPayloadValue, emit:
       return emitted(
         emit({
           kind: "tool_call",
-          payload: { callId, name: "web_search", ...(item.action === undefined ? {} : { args: item.action }) }
+          payload: definedFields({ callId, name: "web_search", args: item.action })
         }),
         { callId }
       );
@@ -153,7 +154,7 @@ export function emitResponseItem<E>(type: string, item: CodexPayloadValue, emit:
       return emitted(
         emit({
           kind: "tool_call",
-          payload: { callId, name: "tool_search", ...(item.arguments === undefined ? {} : { args: item.arguments }) }
+          payload: definedFields({ callId, name: "tool_search", args: item.arguments })
         }),
         { callId }
       );
@@ -161,14 +162,14 @@ export function emitResponseItem<E>(type: string, item: CodexPayloadValue, emit:
     case "tool_search_output": {
       const status = item.status;
       // A tool search's result payload is the `tools` list, not an `output`.
-      const body = {
+      const body = definedFields({
         callId: item.call_id ?? "",
-        ...(item.tools === undefined ? {} : { output: item.tools }),
-        ...(status === "failed" || status === "error" ? { isError: true } : {})
-      };
+        output: item.tools,
+        isError: status === "failed" || status === "error" ? true : undefined
+      });
       return emitted(emit({ kind: "tool_result", payload: body }), {
         callId: body.callId,
-        ...(body.output === undefined ? {} : { output: body.output })
+        output: body.output
       });
     }
     case "function_call":
@@ -178,7 +179,7 @@ export function emitResponseItem<E>(type: string, item: CodexPayloadValue, emit:
       return emitted(
         emit({
           kind: "tool_call",
-          payload: { callId, name: item.name ?? "", ...(args === undefined ? {} : { args: argsOf(args) }) }
+          payload: definedFields({ callId, name: item.name ?? "", args: args === undefined ? undefined : argsOf(args) })
         }),
         { callId }
       );
@@ -188,11 +189,11 @@ export function emitResponseItem<E>(type: string, item: CodexPayloadValue, emit:
       const body = {
         callId: item.call_id ?? "",
         ...resultFlags(item.output),
-        ...(item.output === undefined ? {} : { output: item.output })
+        ...definedFields({ output: item.output })
       };
       return emitted(emit({ kind: "tool_result", payload: body }), {
         callId: body.callId,
-        ...(item.output === undefined ? {} : { output: item.output })
+        output: item.output
       });
     }
     case "additional_tools": {
