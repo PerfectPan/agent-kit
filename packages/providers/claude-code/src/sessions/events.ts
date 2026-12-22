@@ -9,7 +9,6 @@ import {
   lineId,
   MAIN_LANE_ID,
   markOrphanToolResults,
-  nextFreeId,
   type ParsedTranscript,
   promptSnapshot,
   shadowBefore,
@@ -32,7 +31,7 @@ import { claudeCodeLaneOf, classifyClaudeCodeRecord } from "./classify.js";
 const AGENT = CLAUDE_CODE_ID;
 
 /** Recorded by every Claude Code session. */
-const BASE_CAPABILITIES: readonly Capability[] = [
+export const CLAUDE_CODE_BASE_CAPABILITIES: readonly Capability[] = [
   "requests",
   "usage",
   "durations",
@@ -47,11 +46,15 @@ const BASE_CAPABILITIES: readonly Capability[] = [
  * Everything a Claude Code transcript can list. `systemPrompt` and `toolSchemas` come from `prompt_snapshot`
  * attachments (2.1.268 and later), so a transcript lists them only when its files contain such a snapshot.
  */
-export const CLAUDE_CODE_CAPABILITIES: readonly Capability[] = [...BASE_CAPABILITIES, "systemPrompt", "toolSchemas"];
+export const CLAUDE_CODE_CAPABILITIES: readonly Capability[] = [
+  ...CLAUDE_CODE_BASE_CAPABILITIES,
+  "systemPrompt",
+  "toolSchemas"
+];
 
 /** The capabilities one translated transcript shows. */
 export function claudeCodeCapabilities(events: readonly TranscriptEvent[]): Capability[] {
-  return [...BASE_CAPABILITIES, ...snapshotCapabilities(events)];
+  return [...CLAUDE_CODE_BASE_CAPABILITIES, ...snapshotCapabilities(events)];
 }
 
 export interface ClaudeCodeTranslateOptions {
@@ -67,11 +70,19 @@ export interface ClaudeCodeTranslateOptions {
   agentMeta?: ReadonlyMap<string, ClaudeCodeAgentMeta>;
 }
 
-function eventId(uuid: string | undefined, record: SourcedRecord, part: number): string {
+export function eventId(uuid: string | undefined, record: SourcedRecord, part: number): string {
   if (!uuid) {
     return lineId(record, part);
   }
   return part === 0 ? uuid : `${uuid}:${part}`;
+}
+
+export function nextFreeIdWith(isUsed: (id: string) => boolean, base: string): string {
+  let candidate = base;
+  for (let serial = 1; isUsed(candidate); serial += 1) {
+    candidate = `${base}:${serial}`;
+  }
+  return candidate;
 }
 
 /**
@@ -81,7 +92,7 @@ function eventId(uuid: string | undefined, record: SourcedRecord, part: number):
  * event holds that id, else the first free serial of it; records may carry any uuid, so the check at emission — not
  * the `request:` pattern — is what keeps ids unique.
  */
-function mergeRequest(
+export function mergeRequest(
   requests: Map<string, TranscriptEventOf<"request">>,
   events: TranscriptEvent[],
   parsed: Map<TranscriptEvent, ClaudeCodeRecordValue>,
@@ -90,21 +101,15 @@ function mergeRequest(
   ts: number,
   agentId: string | undefined,
   requestId: string,
-  usedIds: Set<string>,
-  requestIds: Set<string>
+  isUsed: (id: string) => boolean,
+  markUsed: (id: string) => void,
+  markRequestId: (id: string) => void
 ): void {
   let event = requests.get(requestId);
   if (!event) {
-    let id = `request:${requestId}`;
-    if (usedIds.has(id)) {
-      let serial = 1;
-      while (usedIds.has(`request:${requestId}:${serial}`)) {
-        serial += 1;
-      }
-      id = `request:${requestId}:${serial}`;
-    }
-    usedIds.add(id);
-    requestIds.add(id);
+    const id = nextFreeIdWith(isUsed, `request:${requestId}`);
+    markUsed(id);
+    markRequestId(id);
     event = baseEvent(record, "request", {}, { id, ts, agentId, requestId });
     requests.set(requestId, event);
     events.push(event);
@@ -133,16 +138,21 @@ function mergeRequest(
  * Points `parentId` at an event. A record's `parentUuid` can name a record that became no event (a skipped
  * attachment, say); the event then takes the nearest ancestor that is an event, or no parent.
  */
-function resolveParents(events: readonly TranscriptEvent[], parentOf: ReadonlyMap<string, string | undefined>): void {
-  const ids = new Set(events.map((event) => event.id));
+export function resolveParents(
+  events: readonly TranscriptEvent[],
+  hasId: (id: string) => boolean,
+  getParent: (id: string) => string | undefined,
+  visited?: Set<string>
+): void {
   for (const event of events) {
     let parent = event.parentId;
     const seen = new Set<string>();
-    while (parent !== undefined && !ids.has(parent) && !seen.has(parent)) {
+    while (parent !== undefined && !hasId(parent) && !seen.has(parent)) {
       seen.add(parent);
-      parent = parentOf.get(parent);
+      visited?.add(parent);
+      parent = getParent(parent);
     }
-    if (parent === undefined || !ids.has(parent)) {
+    if (parent === undefined || !hasId(parent)) {
       delete event.parentId;
     } else {
       event.parentId = parent;
@@ -183,7 +193,7 @@ function preservedUuids(
   return keep;
 }
 
-function shadowRemoved(
+export function shadowRemoved(
   events: readonly TranscriptEvent[],
   parsed: ReadonlyMap<TranscriptEvent, ClaudeCodeRecordValue>
 ): void {
@@ -207,6 +217,57 @@ function shadowRemoved(
  * One lane per agent id. The spawning tool call comes from the meta file's `toolUseId`, else from the tool result
  * whose `toolUseResult.agentId` names the agent; a lane with neither has no `spawnEventId`.
  */
+export interface ClaudeCodeSessionMeta {
+  sessionId: string | undefined;
+  title: string | undefined;
+  titleExplicit: boolean;
+  cwd: string | undefined;
+  agentVersion: string | undefined;
+  startedAt: number | undefined;
+  endedAt: number | undefined;
+}
+
+export function rememberClaudeCodeTitle(
+  meta: Pick<ClaudeCodeSessionMeta, "title" | "titleExplicit">,
+  text: string | undefined,
+  explicit = false
+): void {
+  if (!text) {
+    return;
+  }
+  if (explicit) {
+    meta.title = text;
+    meta.titleExplicit = true;
+  } else if (!meta.titleExplicit && !meta.title) {
+    meta.title = text.slice(0, 80);
+  }
+}
+
+export function updateClaudeCodeSessionMeta(meta: ClaudeCodeSessionMeta, rec: ClaudeCodeRecordValue, ts: number): void {
+  if (meta.startedAt === undefined || ts < meta.startedAt) {
+    meta.startedAt = ts;
+  }
+  if (meta.endedAt === undefined || ts > meta.endedAt) {
+    meta.endedAt = ts;
+  }
+  meta.sessionId ||= rec.sessionId;
+  meta.cwd ||= rec.cwd;
+  meta.agentVersion ||= claudeCodeRecordVersion(rec.version);
+}
+
+export function buildSubagentLane(
+  id: string,
+  meta: ClaudeCodeAgentMeta | undefined,
+  spawn: { readonly id: string; readonly agentId?: string } | undefined
+): Lane {
+  return definedFields({
+    id,
+    parentId: meta?.parentAgentId ?? spawn?.agentId ?? MAIN_LANE_ID,
+    spawnEventId: spawn?.id,
+    title: meta?.title
+  });
+}
+
 function agentLanes(
   events: readonly TranscriptEvent[],
   metas: ReadonlyMap<string, ClaudeCodeAgentMeta> | undefined,
@@ -233,91 +294,98 @@ function agentLanes(
     seen.add(id);
     const meta = metas?.get(id);
     const spawn = calls.get(meta?.toolUseId ?? spawnCall.get(id) ?? "");
-    const agent: Lane = { id, parentId: meta?.parentAgentId ?? spawn?.agentId ?? MAIN_LANE_ID };
-    if (spawn) {
-      agent.spawnEventId = spawn.id;
-    }
-    if (meta?.title) {
-      agent.title = meta.title;
-    }
-    agents.push(agent);
+    agents.push(buildSubagentLane(id, meta, spawn));
   }
   return agents;
 }
 
-/**
- * Translates Claude Code records, already merged across the session's files in time order (`mergeByTime`), into
- * transcript events. Event ids are record `uuid`s, with `:<part>` for the later content blocks of one record.
- */
-export function translateClaudeCodeRecords(
+export interface InitialTranslationOutput {
+  parsed: ParsedTranscript;
+  events: TranscriptEvent[];
+  requests: Map<string, TranscriptEventOf<"request">>;
+  usedIds: Set<string>;
+  requestIds: Set<string>;
+  emittedEventIds: Set<string>;
+  parentOf: Map<string, string | undefined>;
+  parentWalkVisited: Set<string>;
+  parsedByEvent: Map<TranscriptEvent, ClaudeCodeRecordValue>;
+  meta: ClaudeCodeSessionMeta;
+}
+
+export function parseAndClassifyClaudeCodeRecord(record: SourcedRecord): Result<
+  {
+    readonly rec: ClaudeCodeRecordValue;
+    readonly classified: Exclude<ReturnType<typeof classifyClaudeCodeRecord>, { generationError: true }>;
+  },
+  UnknownFormatGeneration
+> {
+  const rec = parseClaudeCodeRecord(record.value);
+  if (!rec) {
+    return err(unknownFormatGeneration(AGENT, record));
+  }
+  const classified = classifyClaudeCodeRecord(rec);
+  if (classified.generationError) {
+    return err(unknownFormatGeneration(AGENT, record));
+  }
+  return ok({ rec, classified });
+}
+
+export function runInitialTranslation(
   stamped: readonly StampedRecord[],
-  options: ClaudeCodeTranslateOptions = {}
-): Result<ParsedTranscript, UnknownFormatGeneration> {
+  options: ClaudeCodeTranslateOptions,
+  track: boolean
+): Result<InitialTranslationOutput, UnknownFormatGeneration> {
   const events: TranscriptEvent[] = [];
   const skipped: SkippedRecord[] = [];
   const requests = new Map<string, TranscriptEventOf<"request">>();
-  /** Every id an emitted event holds, so an id one already holds moves to the next free serial. */
   const usedIds = new Set<string>();
-  /** The ids request events hold, so a record uuid one holds moves to the record's line id. */
   const requestIds = new Set<string>();
-  const nextFree = (base: string): string => nextFreeId(usedIds, base);
   const parentOf = new Map<string, string | undefined>();
-  /** Each event's parsed record, so the later passes never parse a record again. */
   const parsed = new Map<TranscriptEvent, ClaudeCodeRecordValue>();
-  let sessionId = options.sessionId;
-  let title: string | undefined;
-  let titleExplicit = false;
-  let cwd: string | undefined;
-  let agentVersion: string | undefined;
-  let startedAt: number | undefined;
-  let endedAt: number | undefined;
-
-  const rememberTitle = (text: string | undefined, explicit = false): void => {
-    if (!text) {
-      return;
-    }
-    if (explicit) {
-      title = text;
-      titleExplicit = true;
-    } else if (!titleExplicit && !title) {
-      title = text.slice(0, 80);
-    }
+  const meta: ClaudeCodeSessionMeta = {
+    sessionId: options.sessionId,
+    title: undefined,
+    titleExplicit: false,
+    cwd: undefined,
+    agentVersion: undefined,
+    startedAt: undefined,
+    endedAt: undefined
   };
 
   for (const { record, ts } of stamped) {
-    const rec = parseClaudeCodeRecord(record.value);
-    if (!rec) {
-      return err(unknownFormatGeneration(AGENT, record));
+    const parsedRecord = parseAndClassifyClaudeCodeRecord(record);
+    if (!parsedRecord.ok) {
+      return parsedRecord;
     }
+    const { rec, classified } = parsedRecord.value;
     const uuid = rec.uuid;
-    if (startedAt === undefined || ts < startedAt) {
-      startedAt = ts;
-    }
-    if (endedAt === undefined || ts > endedAt) {
-      endedAt = ts;
-    }
-    sessionId ||= rec.sessionId;
-    cwd ||= rec.cwd;
-    agentVersion ||= claudeCodeRecordVersion(rec.version);
+    updateClaudeCodeSessionMeta(meta, rec, ts);
     const agentId = claudeCodeLaneOf(rec, record.file, options.agentForFile);
     const parentId = rec.parentUuid;
     if (uuid) {
       parentOf.set(uuid, parentId);
     }
-
-    const classified = classifyClaudeCodeRecord(rec);
-    if (classified.generationError) {
-      return err(unknownFormatGeneration(AGENT, record));
-    }
     if (classified.requestKey !== undefined) {
-      mergeRequest(requests, events, parsed, rec, record, ts, agentId, classified.requestKey, usedIds, requestIds);
+      mergeRequest(
+        requests,
+        events,
+        parsed,
+        rec,
+        record,
+        ts,
+        agentId,
+        classified.requestKey,
+        (id) => usedIds.has(id),
+        (id) => usedIds.add(id),
+        (id) => requestIds.add(id)
+      );
     }
     // A prompt titles the session only from the main lane; explicit titles do so from anywhere.
     if (classified.promptTitle !== undefined && !agentId) {
-      rememberTitle(classified.promptTitle);
+      rememberClaudeCodeTitle(meta, classified.promptTitle);
     }
     if (classified.title !== undefined) {
-      rememberTitle(classified.title.text, classified.title.explicit);
+      rememberClaudeCodeTitle(meta, classified.title.text, classified.title.explicit);
     }
     if (classified.skip !== undefined) {
       skipRecord(skipped, record, classified.skip);
@@ -327,7 +395,7 @@ export function translateClaudeCodeRecords(
       // A record uuid that a request event already holds moves to the record's line id, first free serial; a uuid
       // two records share keeps the id both name, which the collision issue leaves as today's behavior.
       if (requestIds.has(id)) {
-        id = nextFree(lineId(record, part));
+        id = nextFreeIdWith((candidate) => usedIds.has(candidate), lineId(record, part));
       }
       usedIds.add(id);
       const event = baseEvent(record, eventPart.kind, eventPart.payload, {
@@ -342,20 +410,51 @@ export function translateClaudeCodeRecords(
     });
   }
 
-  resolveParents(events, parentOf);
+  const emittedEventIds = new Set(events.map((event) => event.id));
+  const parentWalkVisited = new Set<string>();
+  resolveParents(
+    events,
+    (id) => emittedEventIds.has(id),
+    (id) => parentOf.get(id),
+    track ? parentWalkVisited : undefined
+  );
   shadowRemoved(events, parsed);
   markOrphanToolResults(events);
   assignSeq(events);
 
+  const fallbackId = options.path === undefined ? "unknown" : claudeCodeSessionStem(options.path) || "unknown";
   const agents = agentLanes(events, options.agentMeta, parsed);
-  const fallbackId = options.path === undefined ? undefined : claudeCodeSessionStem(options.path) || "unknown";
   const session: TranscriptSession = definedFields({
-    id: sessionId ?? fallbackId ?? "unknown",
-    title: title || undefined,
-    cwd: cwd || undefined,
-    startedAt,
-    endedAt
+    id: meta.sessionId ?? fallbackId,
+    title: meta.title || undefined,
+    cwd: meta.cwd || undefined,
+    startedAt: meta.startedAt,
+    endedAt: meta.endedAt
   });
   applySnapshots(events, agents, session);
-  return ok({ events, skipped, session, agents, ...(agentVersion ? { agentVersion } : {}) });
+
+  return ok({
+    parsed: { events, skipped, session, agents, ...(meta.agentVersion ? { agentVersion: meta.agentVersion } : {}) },
+    events,
+    requests,
+    usedIds,
+    requestIds,
+    emittedEventIds,
+    parentOf,
+    parentWalkVisited,
+    parsedByEvent: parsed,
+    meta
+  });
+}
+
+/**
+ * Translates Claude Code records, already merged across the session's files in time order (`mergeByTime`), into
+ * transcript events. Event ids are record `uuid`s, with `:<part>` for the later content blocks of one record.
+ */
+export function translateClaudeCodeRecords(
+  stamped: readonly StampedRecord[],
+  options: ClaudeCodeTranslateOptions = {}
+): Result<ParsedTranscript, UnknownFormatGeneration> {
+  const result = runInitialTranslation(stamped, options, false);
+  return result.ok ? ok(result.value.parsed) : result;
 }

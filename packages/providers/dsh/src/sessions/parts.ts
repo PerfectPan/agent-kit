@@ -225,3 +225,31 @@ export function emitDshAssistant(
     }
   }
 }
+
+export function shadowBySeqs(
+  events: readonly TranscriptEvent[],
+  seqLines: ReadonlyMap<number, number>,
+  seqs: readonly number[] | undefined,
+  compaction: TranscriptEvent
+): void {
+  if (seqs === undefined) {
+    return;
+  }
+  const lines = new Set<number>();
+  for (const seq of seqs) {
+    const line = seqLines.get(seq);
+    if (line !== undefined) {
+      lines.add(line);
+    }
+  }
+  for (const event of events) {
+    if (
+      event !== compaction &&
+      event.kind !== "compaction" &&
+      event.shadowedBy === undefined &&
+      lines.has(event.source.line)
+    ) {
+      event.shadowedBy = compaction.id;
+    }
+  }
+}

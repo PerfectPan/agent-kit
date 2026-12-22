@@ -19,6 +19,7 @@ import type {
 } from "../domain/session/value-objects/session-summary.js";
 import type { SessionRef } from "../domain/session/value-objects/session-ref.js";
 import type { Capability, Transcript } from "../domain/transcript/value-objects/transcript.js";
+import type { TranscriptAppendBase } from "../domain/transcript/value-objects/transcript-update.js";
 import type { SourceChanged } from "../domain/transcript/errors/source-changed.js";
 import type { UnknownFormatGeneration } from "../domain/transcript/errors/unknown-format-generation.js";
 import type { UsageCursor } from "../domain/usage/value-objects/usage-cursor.js";
@@ -49,6 +50,27 @@ export interface LoadOptions {
   /** Called with the running total of bytes read across the session's files. */
   readonly onProgress?: (bytes: number) => void;
 }
+
+export interface IncrementalLoadOptions extends LoadOptions {
+  /** Adapter-private state from the previous incremental read, or `undefined` for an initial read or reset. */
+  readonly state?: unknown;
+}
+
+/** Incremental append update produced by `SessionAdapter.loadIncremental` before cursor wrapping. */
+export interface AdapterTranscriptAppend extends TranscriptAppendBase {
+  /** Adapter-private state attached to the next opaque `TranscriptCursor`. */
+  readonly state: unknown;
+}
+
+/** Full replacement produced by `SessionAdapter.loadIncremental` before cursor wrapping. */
+export interface AdapterTranscriptReset {
+  readonly kind: "reset";
+  readonly transcript: Transcript;
+  /** Adapter-private state attached to the next opaque `TranscriptCursor`, or `undefined` when not tracked. */
+  readonly state?: unknown;
+}
+
+export type AdapterTranscriptUpdate = AdapterTranscriptAppend | AdapterTranscriptReset;
 
 /**
  * How one CodingAgent stores its sessions and how to read them. The shell supplies built-in adapters;
@@ -112,6 +134,16 @@ export interface SessionAdapter {
     ref: SessionRef,
     options?: { readonly signal?: AbortSignal; readonly prompts?: SessionPromptsOptions }
   ): Promise<Result<SessionSummaryWithPrompts, SessionReadError>>;
+  /**
+   * Advances from a previous incremental read's adapter-private `state`, reading only newly appended bytes or frames
+   * when safe, or returning a full `'reset'` replacement whenever prior events changed or incremental resume is
+   * unsafe. Adapters that omit this method automatically fall back to `load` with a `'reset'` result.
+   */
+  loadIncremental?(
+    platform: SessionPlatform,
+    ref: SessionRef,
+    options?: IncrementalLoadOptions
+  ): Promise<Result<AdapterTranscriptUpdate, SessionReadError>>;
 }
 
 /** The expected failures of reading one session's files. */

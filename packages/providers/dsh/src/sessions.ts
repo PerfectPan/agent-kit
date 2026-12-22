@@ -1,8 +1,6 @@
 import { definedFields, err, ok, type Result } from "@rivus/agent-kit-catalog/spi";
 import {
-  type Lane,
   type LoadOptions,
-  MAIN_LANE_ID,
   type SessionAdapter,
   type SessionHead,
   type SessionListError,
@@ -15,7 +13,6 @@ import {
   type TranscriptEvent,
   createTranscript,
   EDGE_BYTES,
-  finalizeTranscriptEvents,
   readBytes,
   readFailed,
   rootFailure,
@@ -25,16 +22,10 @@ import {
 } from "@rivus/agent-kit-sessions/spi";
 
 import { DSH_DISPLAY_NAME, DSH_ID } from "./facts.js";
-import {
-  DSH_SESSION_FILES,
-  dshIsCompressed,
-  dshRoots,
-  dshSessionIdOf,
-  latestGenerationKeeper,
-  resolveDshChildPath
-} from "./layout.js";
-import { type DshSubagentCatalogValue, dshEventOf, isDshSessionHeader } from "./records.js";
+import { DSH_SESSION_FILES, dshIsCompressed, dshRoots, dshSessionIdOf, latestGenerationKeeper } from "./layout.js";
+import { dshEventOf, isDshSessionHeader } from "./records.js";
 import { readDshHead } from "./records/zstd.js";
+import { attachDshChildren, mergeDshEventGroups } from "./sessions/children.js";
 import {
   DSH_CAPABILITIES,
   createDshTranslation,
@@ -42,14 +33,8 @@ import {
   dshInheritedSeedEndIndex
 } from "./sessions/events.js";
 import { previewDshText } from "./sessions/preview.js";
-import {
-  appendAll,
-  mergeLaneEvents,
-  readDshRecords,
-  runDshRecords,
-  summarizeDsh,
-  undecodable
-} from "./sessions/summarize.js";
+import { loadDshIncremental } from "./sessions/incremental.js";
+import { appendAll, readDshRecords, runDshRecords, summarizeDsh, undecodable } from "./sessions/summarize.js";
 
 function failure(path: string, error: SessionListError): SessionListFailure {
   return { ref: { agent: DSH_ID, path }, error };
@@ -182,15 +167,6 @@ async function* discoverDsh(
   }
 }
 
-function unavailableLane(entry: DshSubagentCatalogValue, parentId: string): Lane {
-  return definedFields({
-    id: entry.childId,
-    parentId,
-    title: entry.label,
-    unavailable: true as const
-  });
-}
-
 async function loadDsh(
   platform: SessionPlatform,
   ref: SessionRef,
@@ -221,71 +197,18 @@ async function loadDsh(
   const visited = new Set<string>([parsed.session.id, dshSessionIdOf(ref.path)]);
   const eventGroups: (readonly TranscriptEvent[])[] = [parsed.events];
 
-  async function attachChildren(
-    parentPath: string,
-    parentLaneId: string,
-    entries: readonly DshSubagentCatalogValue[]
-  ): Promise<void> {
-    for (const entry of entries) {
-      options.signal?.throwIfAborted();
-      if (entry.mode === "external" || visited.has(entry.childId)) {
-        continue;
-      }
-      visited.add(entry.childId);
-      const childPath = await resolveDshChildPath(platform, parentPath, entry.childId, options.signal);
-      if (childPath === undefined) {
-        parsed.agents.push(unavailableLane(entry, parentLaneId));
-        continue;
-      }
-      const childSplit = await readDshRecords(
-        platform,
-        { agent: DSH_ID, path: childPath, sessionId: entry.childId },
-        options.signal
-      );
-      if (!childSplit.ok || childSplit.value.records.length === 0) {
-        parsed.agents.push(unavailableLane(entry, parentLaneId));
-        continue;
-      }
-      const childTranslation = createDshTranslation({
-        retain: true,
-        sessionId: entry.childId,
-        agentId: entry.childId,
-        inheritedSeedEndIndex: dshInheritedSeedEndIndex(childSplit.value.records),
-        stripInheritedSeed: true
-      });
-      const childRan = runDshRecords(childSplit.value.records, childTranslation);
-      if (!childRan.ok) {
-        parsed.agents.push(unavailableLane(entry, parentLaneId));
-        continue;
-      }
-      const childParsed = childTranslation.finish();
-      parsed.agents.push(
-        definedFields({
-          id: entry.childId,
-          parentId: parentLaneId,
-          title: entry.label,
-          systemPrompt: childTranslation.systemPrompt()
-        })
-      );
-      eventGroups.push(childParsed.events);
-      appendAll(parsed.skipped, childParsed.skipped);
-      appendAll(parsed.skipped, childSplit.value.skipped);
-      await attachChildren(childPath, entry.childId, childTranslation.subagents());
-    }
-  }
+  await attachDshChildren(
+    platform,
+    ref.path,
+    translation.subagents(),
+    visited,
+    parsed.agents,
+    eventGroups,
+    parsed.skipped,
+    options.signal
+  );
 
-  await attachChildren(ref.path, MAIN_LANE_ID, translation.subagents());
-
-  if (eventGroups.length > 1) {
-    const merged = mergeLaneEvents(eventGroups);
-    finalizeTranscriptEvents(merged);
-    parsed.events = merged;
-    const lastEvent = merged.at(-1);
-    if (lastEvent !== undefined) {
-      parsed.session.endedAt =
-        parsed.session.endedAt === undefined ? lastEvent.ts : Math.max(parsed.session.endedAt, lastEvent.ts);
-    }
-  }
+  mergeDshEventGroups(parsed, eventGroups);
 
   return ok(createTranscript(DSH_ID, dshCapabilities(parsed), parsed));
 }
@@ -332,6 +255,7 @@ export const dshSessionAdapter: SessionAdapter = {
   discover: discoverDsh,
   detect: detectDsh,
   load: loadDsh,
+  loadIncremental: loadDshIncremental,
   summarize: (platform, ref, options = {}) =>
     summarizeDsh(platform, ref, options.signal, options.prompts as SessionPromptsOptions | undefined)
 };

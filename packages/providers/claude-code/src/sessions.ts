@@ -16,6 +16,8 @@ import {
 } from "./layout.js";
 import { previewClaudeCodeRecords } from "./sessions/preview.js";
 import { CLAUDE_CODE_CAPABILITIES, claudeCodeCapabilities, translateClaudeCodeRecords } from "./sessions/events.js";
+import { loadClaudeCodeIncremental } from "./sessions/incremental.js";
+import { listSubagentFiles } from "./sessions/incremental-files.js";
 import { summarizeClaudeCodeRecords } from "./sessions/summarize.js";
 import type { SessionPromptsOptions, SessionRef, SessionSummaryWithPrompts } from "@rivus/agent-kit-sessions/spi";
 import {
@@ -141,15 +143,11 @@ async function subagentTranscriptFiles(
   sessionPath: string,
   signal: AbortSignal | undefined
 ): Promise<string[]> {
-  const dir = claudeCodeSubagentDir(sessionPath);
-  if ((await platform.fs.stat(dir, { followSymlinks: true }))?.kind !== "dir") {
-    return [];
-  }
-  return walkFiles(
+  return listSubagentFiles(
     platform,
-    dir,
-    { match: (name) => claudeCodeSubagentFile(name) === "transcript", maxDepth: CLAUDE_CODE_SUBAGENT_DEPTH },
-    { signal }
+    claudeCodeSubagentDir(sessionPath),
+    signal,
+    (name) => claudeCodeSubagentFile(name) === "transcript"
   );
 }
 
@@ -269,6 +267,7 @@ export const claudeCodeSessionAdapter: SessionAdapter = {
     return false;
   },
   load: loadClaudeCode,
+  loadIncremental: (platform, ref, options = {}) => loadClaudeCodeIncremental(platform, ref, options, loadClaudeCode),
   summarize: (platform, ref, options = {}) => summarizeClaudeCode(platform, ref, options.signal, options.prompts)
 };
 

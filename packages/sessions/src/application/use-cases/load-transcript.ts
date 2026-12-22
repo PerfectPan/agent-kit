@@ -19,6 +19,7 @@ import type { SessionRef } from "../../domain/session/value-objects/session-ref.
 import { foldTranscript, summaryOf } from "../../domain/transcript/services/fold-transcript.js";
 import { sessionPrompts, sessionRequestUsage } from "../../domain/transcript/services/turns.js";
 import { type Transcript } from "../../domain/transcript/value-objects/transcript.js";
+import type { TranscriptCursor, TranscriptUpdate } from "../../domain/transcript/value-objects/transcript-update.js";
 import { catchIoFailure } from "../services/files/io-failure.js";
 import { sessionPath } from "../services/files/session-path.js";
 import type { SessionAdapter, SessionPlatform, SessionReadError } from "../spi.js";
@@ -39,6 +40,57 @@ export interface LoadTranscriptOptions {
   readonly signal?: AbortSignal;
   /** Called with the running total of bytes read across the session's files. */
   readonly onProgress?: (bytes: number) => void;
+}
+
+export interface LoadTranscriptIncrementalOptions extends LoadTranscriptOptions {
+  /** Opaque cursor returned by an earlier `loadTranscriptIncremental` call on the same session. */
+  readonly from?: TranscriptCursor;
+}
+
+interface CursorSlot {
+  readonly agent: CodingAgentId;
+  readonly path: string;
+  readonly sessionId: string | undefined;
+  readonly state: unknown;
+  consumed: boolean;
+}
+
+const cursorSlots = new WeakMap<TranscriptCursor, CursorSlot>();
+
+function createTranscriptCursor(
+  agent: CodingAgentId,
+  path: string,
+  sessionId: string | undefined,
+  state: unknown
+): TranscriptCursor {
+  const cursor: TranscriptCursor = Object.freeze({ agent, path });
+  if (state !== undefined) {
+    cursorSlots.set(cursor, { agent, path, sessionId, state, consumed: false });
+  }
+  return cursor;
+}
+
+function consumeCursorState(
+  from: TranscriptCursor | undefined,
+  agent: CodingAgentId,
+  path: string,
+  sessionId: string | undefined
+): unknown {
+  if (from === undefined) {
+    return undefined;
+  }
+  const slot = cursorSlots.get(from);
+  if (
+    slot === undefined ||
+    slot.consumed ||
+    slot.agent !== agent ||
+    slot.path !== path ||
+    slot.sessionId !== sessionId
+  ) {
+    return undefined;
+  }
+  slot.consumed = true;
+  return slot.state;
 }
 
 /** The expected failures of `loadTranscript` and `summarizeSession`. */
@@ -110,16 +162,12 @@ async function resolveTargetOrAbort(
   return resolved;
 }
 
-export async function loadTranscript(
+async function loadFullFromAdapter(
+  adapter: SessionAdapter,
   platform: SessionPlatform,
-  target: SessionTarget,
+  ref: SessionRef,
   options: LoadTranscriptOptions
-): Promise<Result<Transcript, LoadTranscriptError>> {
-  const resolved = await resolveTargetOrAbort(platform, target, options);
-  if (!resolved.ok) {
-    return resolved;
-  }
-  const { adapter, ref } = resolved.value;
+): Promise<Result<Transcript, SessionReadError>> {
   const transcript = await adapter.load(
     platform,
     ref,
@@ -127,6 +175,72 @@ export async function loadTranscript(
   );
   options.signal?.throwIfAborted();
   return transcript;
+}
+
+async function withResolvedAdapter<T>(
+  platform: SessionPlatform,
+  target: SessionTarget,
+  options: Omit<LoadTranscriptOptions, "onProgress">,
+  run: (adapter: SessionAdapter, ref: SessionRef) => Promise<Result<T, SessionReadError>>
+): Promise<Result<T, LoadTranscriptError>> {
+  const resolved = await resolveTargetOrAbort(platform, target, options);
+  if (!resolved.ok) {
+    return resolved;
+  }
+  return run(resolved.value.adapter, resolved.value.ref);
+}
+
+export function loadTranscript(
+  platform: SessionPlatform,
+  target: SessionTarget,
+  options: LoadTranscriptOptions
+): Promise<Result<Transcript, LoadTranscriptError>> {
+  return withResolvedAdapter(platform, target, options, (adapter, ref) =>
+    loadFullFromAdapter(adapter, platform, ref, options)
+  );
+}
+
+/**
+ * Reads a session incrementally from an earlier `TranscriptCursor` when the adapter supports it, returning either an
+ * `'append'` delta (newly parsed events plus updated session metadata, lanes, capabilities, and skipped records) or a
+ * full `'reset'` replacement whenever earlier events changed, the source was rewritten/truncated, the cursor is
+ * stale/mismatched, or the adapter has no incremental support.
+ */
+export function loadTranscriptIncremental(
+  platform: SessionPlatform,
+  target: SessionTarget,
+  options: LoadTranscriptIncrementalOptions
+): Promise<Result<TranscriptUpdate, LoadTranscriptError>> {
+  return withResolvedAdapter<TranscriptUpdate>(platform, target, options, async (adapter, ref) => {
+    if (!adapter.loadIncremental) {
+      const transcript = await loadFullFromAdapter(adapter, platform, ref, options);
+      if (!transcript.ok) {
+        return transcript;
+      }
+      return ok({
+        kind: "reset",
+        transcript: transcript.value,
+        cursor: createTranscriptCursor(adapter.agent, ref.path, ref.sessionId, undefined)
+      });
+    }
+    const state = consumeCursorState(options.from, adapter.agent, ref.path, ref.sessionId);
+    const updated = await adapter.loadIncremental(
+      platform,
+      ref,
+      definedFields({ signal: options.signal, onProgress: options.onProgress, state })
+    );
+    options.signal?.throwIfAborted();
+    if (!updated.ok) {
+      return updated;
+    }
+    if (updated.value.kind === "reset") {
+      const cursor = createTranscriptCursor(adapter.agent, ref.path, ref.sessionId, updated.value.state);
+      return ok({ kind: "reset", transcript: updated.value.transcript, cursor });
+    }
+    const { state: nextState, ...appendFields } = updated.value;
+    const cursor = createTranscriptCursor(adapter.agent, ref.path, ref.sessionId, nextState);
+    return ok({ ...appendFields, cursor });
+  });
 }
 
 /** The user prompts a caller asked a summary pass to collect, with the caps they carry. */

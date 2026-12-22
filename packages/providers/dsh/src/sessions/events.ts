@@ -15,6 +15,8 @@ import {
 
 import { DSH_ID, DSH_SESSION_VERSION } from "../facts.js";
 import {
+  type DshHeaderValue,
+  type DshStepStarts,
   type DshSubagentCatalogValue,
   dshCompactionOf,
   dshContentParts,
@@ -38,7 +40,8 @@ import {
   dshInheritedSeedEndIndex,
   dshUserPayload,
   emitDshAssistant,
-  mergeDshSubagentCatalog
+  mergeDshSubagentCatalog,
+  shadowBySeqs
 } from "./parts.js";
 
 export { DSH_CAPABILITIES, dshCapabilities, dshInheritedSeedEndIndex };
@@ -67,6 +70,21 @@ const BOOKKEEPING = new Set([
   "session/title-llm-request"
 ]);
 
+export interface DshTranslationSnapshot {
+  readonly header: DshHeaderValue | undefined;
+  readonly recordIndex: number;
+  readonly first: boolean;
+  readonly seqLines: ReadonlyMap<number, number>;
+  readonly stepStarts: DshStepStarts;
+  readonly catalog: ReadonlyMap<string, DshSubagentCatalogValue>;
+  readonly title: string | undefined;
+  readonly systemPrompt: string | undefined;
+  readonly tools: readonly unknown[] | undefined;
+  readonly model: string | undefined;
+  readonly startedAt: number | undefined;
+  readonly endedAt: number | undefined;
+}
+
 export interface DshTranslationOptions {
   readonly retain: boolean;
   readonly sessionId?: string;
@@ -76,39 +94,14 @@ export interface DshTranslationOptions {
   readonly inheritedSeedEndIndex?: number;
   /** When true, skip events within `1..inheritedSeedEndIndex` instead of retaining them. */
   readonly stripInheritedSeed?: boolean;
+  /** Previously captured snapshot to continue translating from; prior events are not kept in the new buffer. */
+  readonly initial?: DshTranslationSnapshot;
 }
 
 export interface DshTranslation extends RecordTranslation {
   readonly subagents: () => readonly DshSubagentCatalogValue[];
   readonly systemPrompt: () => string | undefined;
-}
-
-function shadowBySeqs(
-  events: readonly TranscriptEvent[],
-  seqLines: ReadonlyMap<number, number>,
-  seqs: readonly number[] | undefined,
-  compaction: TranscriptEvent
-): void {
-  if (seqs === undefined) {
-    return;
-  }
-  const lines = new Set<number>();
-  for (const seq of seqs) {
-    const line = seqLines.get(seq);
-    if (line !== undefined) {
-      lines.add(line);
-    }
-  }
-  for (const event of events) {
-    if (
-      event !== compaction &&
-      event.kind !== "compaction" &&
-      event.shadowedBy === undefined &&
-      lines.has(event.source.line)
-    ) {
-      event.shadowedBy = compaction.id;
-    }
-  }
+  readonly snapshot: () => DshTranslationSnapshot;
 }
 
 interface DshState {
@@ -301,14 +294,23 @@ function dispatchDshEvent(
 
 /** One harness session log into transcript events. */
 export function createDshTranslation(options: DshTranslationOptions): DshTranslation {
+  const initial = options.initial;
   const agentId = options.agentId ?? MAIN_LANE_ID;
   const isChildLane = agentId !== MAIN_LANE_ID;
   const seedEndIndex = options.inheritedSeedEndIndex ?? -1;
   const buffer = createTranslationBuffer(options.retain);
-  const seqLines = new Map<number, number>();
-  let header: ReturnType<typeof dshHeaderOf>;
-  let recordIndex = 0;
-  let first = true;
+  const seqLines = initial === undefined ? new Map<number, number>() : new Map(initial.seqLines);
+  let header: DshHeaderValue | undefined = initial?.header;
+  let recordIndex = initial?.recordIndex ?? 0;
+  let first = initial?.first ?? true;
+  let startedAt = initial?.startedAt;
+  let endedAt = initial?.endedAt;
+
+  function noteTime(ts: number): void {
+    buffer.noteTime(ts);
+    startedAt = startedAt === undefined ? ts : Math.min(startedAt, ts);
+    endedAt = endedAt === undefined ? ts : Math.max(endedAt, ts);
+  }
 
   function eventId(record: SourcedRecord, part = 0): string {
     const base = lineId(record, part);
@@ -333,14 +335,17 @@ export function createDshTranslation(options: DshTranslationOptions): DshTransla
     retain: options.retain,
     buffer,
     seqLines,
-    stepStarts: dshStepStarts(),
-    catalog: new Map<string, DshSubagentCatalogValue>(),
+    stepStarts:
+      initial === undefined
+        ? dshStepStarts()
+        : { keyed: { ...initial.stepStarts.keyed }, unkeyed: initial.stepStarts.unkeyed },
+    catalog: initial === undefined ? new Map<string, DshSubagentCatalogValue>() : new Map(initial.catalog),
     eventId,
     eventFields,
-    title: undefined,
-    systemPrompt: undefined,
-    tools: undefined,
-    model: undefined
+    title: initial?.title,
+    systemPrompt: initial?.systemPrompt,
+    tools: initial?.tools,
+    model: initial?.model
   };
 
   function step(record: SourcedRecord, ts: number): Result<readonly TranscriptEvent[], UnknownFormatGeneration> {
@@ -358,7 +363,7 @@ export function createDshTranslation(options: DshTranslationOptions): DshTransla
       }
       if (header === undefined) {
         header = headerValue;
-        buffer.noteTime(headerValue.createdAt ?? ts);
+        noteTime(headerValue.createdAt ?? ts);
         first = false;
       }
       buffer.skip(record, "session-header");
@@ -381,7 +386,7 @@ export function createDshTranslation(options: DshTranslationOptions): DshTransla
     if (event.seq !== undefined) {
       seqLines.set(event.seq, record.line);
     }
-    buffer.noteTime(event.time ?? ts);
+    noteTime(event.time ?? ts);
     dispatchDshEvent(state, record, ts, event, inInheritedSeed);
     return ok(parts);
   }
@@ -391,6 +396,20 @@ export function createDshTranslation(options: DshTranslationOptions): DshTransla
     skipped: buffer.skipped,
     subagents: () => [...state.catalog.values()],
     systemPrompt: () => state.systemPrompt,
+    snapshot: () => ({
+      header,
+      recordIndex,
+      first,
+      seqLines: new Map(seqLines),
+      stepStarts: { keyed: { ...state.stepStarts.keyed }, unkeyed: state.stepStarts.unkeyed },
+      catalog: new Map(state.catalog),
+      title: state.title,
+      systemPrompt: state.systemPrompt,
+      tools: state.tools,
+      model: state.model,
+      startedAt,
+      endedAt
+    }),
     step,
     finish: () =>
       buffer.finish(

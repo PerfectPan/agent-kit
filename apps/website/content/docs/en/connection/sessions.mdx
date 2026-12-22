@@ -30,6 +30,36 @@ for await (const item of listSessions(platform, { agents: ["claude-code", "codex
 }
 ```
 
+## Incremental reading for growing sessions
+
+When following an actively running session, use `loadTranscriptIncremental` and `applyTranscriptUpdate` instead of re-reading the whole log on every refresh:
+
+```ts title="Advance an active session incrementally"
+import { applyTranscriptUpdate, loadTranscriptIncremental } from "@rivus/agent-kit/transcript";
+import type { Transcript, TranscriptCursor } from "@rivus/agent-kit/transcript";
+
+let current: Transcript | undefined;
+let cursor: TranscriptCursor | undefined;
+
+const step = await loadTranscriptIncremental(platform, ref, { from: cursor });
+if (step.ok) {
+  cursor = step.value.cursor;
+  current = applyTranscriptUpdate(current, step.value);
+  // step.value.kind is "append" on steady-state tail growth, or "reset" on full replacement
+}
+```
+
+- **Result shape**: `kind: "append"` carries only newly parsed `events` alongside updated `session`, `capabilities`, `agents`, `skipped`, and the next opaque `cursor`; `kind: "reset"` carries a complete `transcript` and fresh `cursor`. Applying a sequence of updates with `applyTranscriptUpdate` produces the exact same `Transcript` as calling `loadTranscript` directly.
+- **Invalidation and fallback**: Any truncation/shrink, file identity (inode) change, prefix/tail rewrite, compaction shadowing earlier events, retroactive request placement, out-of-order subagent arrival, stale/reused cursor, or adapter without incremental support automatically falls back to `kind: "reset"` without silent event loss.
+- **Per-adapter support**:
+
+| Agent                                                     | Incremental strategy                                                                                                                                           |
+| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude Code (`claude-code`)                               | Tail JSONL byte offsets for main and subagent files; ingests monotonic mid-session subagents without re-reading prior files                                    |
+| Codex (`codex`)                                           | Tail rollout JSONL byte offsets with preserved `turn_context`, service tier, and spawn linking; resets on mid-turn retroactive request placement or compaction |
+| DeepSeek Harness (`dsh`)                                  | Multi-frame Zstandard frame-boundary resume (decompresses only new frames) and plain JSONL tail offsets; preserves `request/header` and `step/start` state     |
+| All other built-in agents (whole-file JSON, SQLite, etc.) | Automatic `kind: "reset"` fallback via `loadTranscript`                                                                                                        |
+
 ## Bounded summaries & prompts
 
 When you only need counts, user prompts, or per-request usage without holding every transcript event in memory, call `summarizeSession`:

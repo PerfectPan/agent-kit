@@ -4,7 +4,9 @@ export type { CapabilityUnsupported } from "@rivus/agent-kit-catalog/public";
 export { listSessions, type ListSessionsOptions, sessionAdapterHome } from "./application/use-cases/list-sessions.js";
 export {
   loadTranscript,
+  loadTranscriptIncremental,
   type LoadTranscriptError,
+  type LoadTranscriptIncrementalOptions,
   type LoadTranscriptOptions,
   type SessionTarget,
   summarizeSession
@@ -42,7 +44,11 @@ export type {
   UsageTarget
 } from "./application/spi.js";
 export type {
+  AdapterTranscriptAppend,
+  AdapterTranscriptReset,
+  AdapterTranscriptUpdate,
   DiscoverOptions,
+  IncrementalLoadOptions,
   LoadOptions,
   SessionAdapter,
   SessionAdapters,
@@ -78,6 +84,13 @@ export {
   type Transcript,
   type TranscriptSession
 } from "./domain/transcript/value-objects/transcript.js";
+export {
+  type TranscriptAppend,
+  type TranscriptCursor,
+  type TranscriptReset,
+  type TranscriptUpdate
+} from "./domain/transcript/value-objects/transcript-update.js";
+export { applyTranscriptUpdate } from "./domain/transcript/services/apply-transcript-update.js";
 export {
   type CompactionPayload,
   type HookPayload,

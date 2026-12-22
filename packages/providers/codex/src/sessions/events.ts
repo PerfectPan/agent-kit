@@ -25,7 +25,7 @@ import { type CodexHistoryItemValue } from "../records/record.js";
 import { codexSessionStem } from "../layout.js";
 import { scanForkReplay } from "../records/fork-replay.js";
 import { textFrom } from "./response-items.js";
-import { createCodexTranslation } from "./translation.js";
+import { type CodexPart, type CodexStep, createCodexTranslation } from "./translation.js";
 import * as z from "zod/mini";
 
 const AGENT = CODEX_ID;
@@ -54,31 +54,44 @@ export const CODEX_CAPABILITIES: readonly Capability[] = [
   "toolSchemas"
 ];
 
-/** The capabilities one translated transcript shows. */
-export function codexCapabilities(session: TranscriptSession, events: readonly TranscriptEvent[]): Capability[] {
+export interface CodexCapabilityFlags {
+  readonly hasToolSnapshot: boolean;
+  readonly hasHooks: boolean;
+  readonly hasCompactionTokens: boolean;
+}
+
+/** Computes a transcript's capabilities from session metadata and precomputed event flags. */
+export function codexCapabilitiesFromFlags(session: TranscriptSession, flags: CodexCapabilityFlags): Capability[] {
   const seen = new Set<Capability>(BASE_CAPABILITIES);
   if (session.systemPrompt) {
     seen.add("systemPrompt");
   }
-  if (session.tools !== undefined || latestSnapshot(events, snapshotHasTools) !== undefined) {
+  if (session.tools !== undefined || flags.hasToolSnapshot) {
     seen.add("toolSchemas");
   }
-  if (events.some((event) => event.kind === "hook")) {
+  if (flags.hasHooks) {
     seen.add("hooks");
   }
-  if (
-    events.some(
-      (event) =>
-        event.kind === "compaction" && (event.payload.preTokens !== undefined || event.payload.postTokens !== undefined)
-    )
-  ) {
+  if (flags.hasCompactionTokens) {
     seen.add("compactionTokens");
   }
   return [...seen];
 }
 
+/** The capabilities one translated transcript shows. */
+export function codexCapabilities(session: TranscriptSession, events: readonly TranscriptEvent[]): Capability[] {
+  return codexCapabilitiesFromFlags(session, {
+    hasToolSnapshot: latestSnapshot(events, snapshotHasTools) !== undefined,
+    hasHooks: events.some((event) => event.kind === "hook"),
+    hasCompactionTokens: events.some(
+      (event) =>
+        event.kind === "compaction" && (event.payload.preTokens !== undefined || event.payload.postTokens !== undefined)
+    )
+  });
+}
+
 /** What the translator keeps per event about the item that produced it, for the passes after the loop. */
-interface CodexItemInfo {
+export interface CodexItemInfo {
   /** The ids Codex gave the item: its own `id` and `call_id`, non-empty. */
   ids: readonly string[];
   /** The `callId` of the event's payload, as the item emitter wrote it. */
@@ -163,7 +176,7 @@ function keptEvents(
 }
 
 /** A `compacted` record removes the earlier events of its lane that its `replacement_history` does not keep. */
-function shadowCompactions(
+export function shadowCompactions(
   events: readonly TranscriptEvent[],
   emitted: ReadonlyMap<TranscriptEvent, CodexItemInfo>
 ): void {
@@ -194,8 +207,14 @@ const SpawnResult = z.looseObject({ agent_id: lenient(z.string()), task_name: le
 /** The spawn result as the transcript carries it: the object, or the JSON text of one. */
 const SpawnOutput = z.union([SpawnResult, lenient(z.string())]);
 
+/** Parsed fields of a `spawn_agent` tool result. */
+export interface CodexSpawnResult {
+  readonly agent_id?: string;
+  readonly task_name?: string;
+}
+
 /** The spawn result of a `spawn_agent` call, whichever way the transcript carried it; a malformed one reads as absent. */
-function spawnResultOf(output: unknown): z.output<typeof SpawnResult> | undefined {
+export function spawnResultOf(output: unknown): CodexSpawnResult | undefined {
   const decoded = z.safeParse(SpawnOutput, output).data;
   if (decoded === undefined) {
     return undefined;
@@ -244,6 +263,80 @@ function linkSpawns(
   }
 }
 
+/** Running session metadata extracted across records of one Codex rollout. */
+export interface CodexSessionFields {
+  sessionId: string | undefined;
+  cwd: string | undefined;
+  title: string | undefined;
+  agentVersion: string | undefined;
+  systemPrompt: string | undefined;
+  seenMeta: boolean;
+  startedAt: number | undefined;
+  endedAt: number | undefined;
+  tools: unknown[] | undefined;
+}
+
+/** Applies one stepped record's session metadata updates onto `fields`. */
+export function applyCodexSessionMeta(fields: CodexSessionFields, outcome: CodexStep, ts: number): void {
+  // A legacy header (no envelope) carries no event and no time the session keeps.
+  if (outcome.envelope !== undefined) {
+    fields.startedAt = Math.min(fields.startedAt ?? ts, ts);
+    fields.endedAt = Math.max(fields.endedAt ?? ts, ts);
+  }
+  if (outcome.envelope === "session_meta") {
+    // A forked or resumed rollout repeats earlier sessions' `session_meta`; the first one is this file's.
+    fields.sessionId ??= outcome.payload.id ?? outcome.payload.session_id;
+    fields.cwd ??= outcome.payload.cwd;
+    fields.agentVersion ??= outcome.payload.cli_version;
+    if (!fields.seenMeta) {
+      fields.seenMeta = true;
+      fields.systemPrompt = outcome.payload.base_instructions?.text;
+    }
+  }
+  if (outcome.envelope === undefined && outcome.rec?.record_type === undefined) {
+    // An older rollout's header names the session; a `record_type` marker names nothing.
+    fields.sessionId ??= outcome.rec?.id;
+  }
+  if (!fields.title && outcome.titleCandidate !== undefined) {
+    fields.title = outcome.titleCandidate.slice(0, 80);
+  }
+}
+
+/** Builds a `TranscriptSession` snapshot from running Codex session fields and optional fallback path. */
+export function buildCodexSession(fields: CodexSessionFields, path: string | undefined): TranscriptSession {
+  return definedFields({
+    id: fields.sessionId ?? (path === undefined ? undefined : codexSessionStem(path) || "unknown") ?? "unknown",
+    title: fields.title || undefined,
+    cwd: fields.cwd || undefined,
+    startedAt: fields.startedAt,
+    endedAt: fields.endedAt,
+    systemPrompt: fields.systemPrompt || undefined,
+    tools: fields.tools
+  });
+}
+
+/** Builds a `TranscriptEvent` and its side-channel item info from one translated `CodexPart`. */
+export function buildCodexEvent(part: CodexPart): {
+  readonly event: TranscriptEvent;
+  readonly info: CodexItemInfo;
+} {
+  return {
+    event: baseEvent(part.record, part.kind, part.payload, {
+      id: part.id,
+      ts: part.ts,
+      agentId: part.agentId,
+      requestId: part.requestId
+    }),
+    info: {
+      ids: part.itemIds,
+      callId: part.callId,
+      output: part.output,
+      text: part.text,
+      history: part.history
+    }
+  };
+}
+
 /**
  * Translates the records of one rollout, stamped in file order (`mergeByTime([records])`), into transcript events.
  * The record dispatch — envelope resolution, the bare-item fallback, `codexRecordUsage` and its duplicate response
@@ -256,6 +349,20 @@ function linkSpawns(
  * becomes a `request` placed before that output. `scanForkReplay` decides which records a forked rollout copied from
  * its parent, whose turn durations are skipped too.
  */
+export function emptyCodexSessionFields(sessionId: string | undefined): CodexSessionFields {
+  return {
+    sessionId,
+    cwd: undefined,
+    title: undefined,
+    agentVersion: undefined,
+    systemPrompt: undefined,
+    seenMeta: false,
+    startedAt: undefined,
+    endedAt: undefined,
+    tools: undefined
+  };
+}
+
 export function translateCodexRecords(
   stamped: readonly StampedRecord[],
   options: CodexTranslateOptions = {}
@@ -263,82 +370,33 @@ export function translateCodexRecords(
   const translation = createCodexTranslation({ retain: true });
   const emitted = new Map<TranscriptEvent, CodexItemInfo>();
   const replay = scanForkReplay(stamped);
-  let sessionId = options.sessionId;
-  let cwd: string | undefined;
-  let title: string | undefined;
-  let agentVersion: string | undefined;
-  let systemPrompt: string | undefined;
-  let seenMeta = false;
-  let startedAt: number | undefined;
-  let endedAt: number | undefined;
+  const fields = emptyCodexSessionFields(options.sessionId);
 
   for (const [index, { record, ts }] of stamped.entries()) {
     const outcome = translation.step(record, ts, { replayed: index < replay.end, justEnded: index === replay.end });
     if (!outcome.ok) {
       return err(unknownFormatGeneration(AGENT, record));
     }
-    // A legacy header (no envelope) carries no event and no time the session keeps.
-    if (outcome.envelope !== undefined) {
-      startedAt = Math.min(startedAt ?? ts, ts);
-      endedAt = Math.max(endedAt ?? ts, ts);
-    }
-    if (outcome.envelope === "session_meta") {
-      // A forked or resumed rollout repeats earlier sessions' `session_meta`; the first one is this file's.
-      sessionId ??= outcome.payload.id ?? outcome.payload.session_id;
-      cwd ??= outcome.payload.cwd;
-      agentVersion ??= outcome.payload.cli_version;
-      if (!seenMeta) {
-        seenMeta = true;
-        systemPrompt = outcome.payload.base_instructions?.text;
-      }
-    }
-    if (outcome.envelope === undefined && outcome.rec?.record_type === undefined) {
-      // An older rollout's header names the session; a `record_type` marker names nothing.
-      sessionId ??= outcome.rec?.id;
-    }
-    if (!title && outcome.titleCandidate !== undefined) {
-      title = outcome.titleCandidate.slice(0, 80);
-    }
+    applyCodexSessionMeta(fields, outcome, ts);
   }
 
   const events = translation.parts.map((part) => {
-    const event = baseEvent(part.record, part.kind, part.payload, {
-      id: part.id,
-      ts: part.ts,
-      agentId: part.agentId,
-      requestId: part.requestId
-    });
-    emitted.set(event, {
-      ids: part.itemIds,
-      callId: part.callId,
-      output: part.output,
-      text: part.text,
-      history: part.history
-    });
-    return event;
+    const built = buildCodexEvent(part);
+    emitted.set(built.event, built.info);
+    return built.event;
   });
 
   shadowCompactions(events, emitted);
   linkSpawns(events, translation.agents, translation.agentByPath, emitted);
   // The main lane's latest snapshot carries the session's tool schemas, the way a later snapshot replaces an
   // earlier one; a snapshot that records no `tools` clears them.
-  let tools: unknown[] | undefined;
   for (const event of events) {
     const snapshot = promptSnapshot(event);
     if (event.agentId === undefined && snapshot !== undefined) {
-      tools = snapshot.tools;
+      fields.tools = snapshot.tools;
     }
   }
-  const session: TranscriptSession = definedFields({
-    id:
-      sessionId ?? (options.path === undefined ? undefined : codexSessionStem(options.path) || "unknown") ?? "unknown",
-    title: title || undefined,
-    cwd: cwd || undefined,
-    startedAt,
-    endedAt,
-    systemPrompt: systemPrompt || undefined,
-    tools
-  });
+  const session = buildCodexSession(fields, options.path);
   markOrphanToolResults(events);
   assignSeq(events);
   return ok({
@@ -346,6 +404,6 @@ export function translateCodexRecords(
     skipped: translation.skipped.map(({ reason, record }) => ({ reason, source: sourceOf(record) })),
     session,
     agents: [...translation.agents],
-    ...(agentVersion ? { agentVersion } : {})
+    ...(fields.agentVersion ? { agentVersion: fields.agentVersion } : {})
   });
 }

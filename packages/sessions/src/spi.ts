@@ -11,6 +11,17 @@ export {
   thrown
 } from "./application/services/files/io-failure.js";
 export {
+  type FileCheckpoint,
+  type FileCheckpointVerification,
+  type JsonlDeltaResult,
+  type JsonlReadPosition,
+  advanceFileCheckpoint,
+  checkpointFromBytes,
+  readJsonlDelta,
+  sameFileIdentity,
+  verifyFileCheckpoint
+} from "./application/services/files/checkpoint.js";
+export {
   type JsonlRecords,
   readJsonlRecords,
   readJsonlStream,
@@ -82,8 +93,12 @@ export {
   sqliteQueryFloor
 } from "./application/services/usage-decoders/sqlite.js";
 export {
+  type AdapterTranscriptAppend,
+  type AdapterTranscriptReset,
+  type AdapterTranscriptUpdate,
   type DecodeUsageOptions,
   type DiscoverOptions,
+  type IncrementalLoadOptions,
   type LoadOptions,
   type SessionAdapter,
   type SessionPlatform,

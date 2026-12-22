@@ -3,6 +3,7 @@ import { ok, type Result } from "@rivus/agent-kit-catalog/spi";
 import { CODEX_SESSION_FILES, codexRoots, looksLikeCodexSession } from "./layout.js";
 import { previewCodexRecords } from "./sessions/preview.js";
 import { CODEX_CAPABILITIES, codexCapabilities, translateCodexRecords } from "./sessions/events.js";
+import { loadCodexIncremental } from "./sessions/incremental.js";
 import { summarizeCodexRecords } from "./sessions/summarize.js";
 import {
   type SessionRef,
@@ -81,6 +82,7 @@ export const codexSessionAdapter: SessionAdapter = {
     return looksLikeCodexSession(ref.path, (await readEdges(platform, ref.path))?.head);
   },
   load: loadCodex,
+  loadIncremental: loadCodexIncremental,
   summarize: (platform, ref, options = {}) =>
     catchSessionRead(platform, ref.path, options.signal, (guarded) =>
       summarizeCodexRecords(
