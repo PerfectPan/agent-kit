@@ -1,23 +1,5 @@
-import { existsSync } from 'node:fs';
-import { readFileSync } from 'node:fs';
 import { knip } from '@perfectpan/lint-config/knip';
 import type { KnipConfig } from 'knip';
-
-// Packages that publish every subpath from dist/ need their source entry points spelled out:
-// pack replaces the exports map with dist paths, so `./subpath` maps back to the source file
-// behind it. Subpaths without a source file (./package.json) are skipped.
-function sourceEntries(
-  directory: string,
-  toSource: (subpath: string) => string
-): string[] {
-  const manifest = JSON.parse(readFileSync(new URL(`./${directory}/package.json`, import.meta.url), 'utf8')) as {
-    exports?: Record<string, unknown>;
-  };
-  return Object.keys(manifest.exports ?? {})
-    .map(subpath => (subpath === '.' ? toSource('.') : toSource(subpath.slice(2))))
-    .filter(sourcePath => existsSync(new URL(`./${directory}/${sourcePath}`, import.meta.url)))
-    .map(sourcePath => `${sourcePath}!`);
-}
 
 // The inline *.test.ts files are discovered by vitest. Configuration and tag hints fail the run.
 //
@@ -63,8 +45,7 @@ const config: KnipConfig = {
     },
     'packages/**': { project: productionPackage },
     'packages/agent-kit': {
-      // One source file per subpath export: ./cost/prices builds src/cost/prices.ts.
-      entry: sourceEntries('packages/agent-kit', subpath => `src/${subpath}.ts`),
+      // Knip reads the subpath entries from the pack config in vite.config.ts.
       // The ACP SDK is internal to the /acp bundle and @decimalturn/toml-patch and shell-quote
       // ship inside dist (governed by check-dist.ts and .size-limit.ts); es-toolkit and
       // jsonc-parser resolve from this package's context when packing bundles the workspace
@@ -82,12 +63,8 @@ const config: KnipConfig = {
       project: [...productionPackage, 'scripts/**/*.ts']
     },
     'packages/agent-kit-collab': {
-      // One entry per subpath export: ./lease builds src/lease/public.ts; the lease and
-      // process-lock workers are spawned by path from the tests (default-mode only).
-      entry: [
-        ...sourceEntries('packages/agent-kit-collab', subpath => `src/${subpath}/public.ts`),
-        'test/workers/*.ts'
-      ],
+      // The lease and process-lock workers are spawned by path from the tests (default-mode only).
+      entry: ['test/workers/*.ts'],
       project: [...productionPackage, 'scripts/**/*.ts']
     },
     'packages/harness': {
