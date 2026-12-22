@@ -2,6 +2,7 @@ import { definedFields } from "@rivus/agent-kit-catalog/public";
 import type { ByteRange } from "@rivus/agent-kit-platform/public";
 import {
   applyTranscriptUpdate,
+  loadTranscript,
   loadTranscriptIncremental,
   type SessionAdapter,
   type SessionPlatform,
@@ -75,10 +76,12 @@ async function verifyGrowingPrefixes(
     return;
   }
   const baseStat = await platform.fs.stat(session.path, { followSymlinks: true });
+  const normalizedPath = platform.os === "win32" ? session.path.replaceAll("\\", "/") : session.path;
+  const isTarget = (path: string): boolean => path === session.path || path === normalizedPath;
   let prefixLength = 0;
   const growingFs: SessionPlatform["fs"] = {
     stat: async (path, options) => {
-      if (path === session.path) {
+      if (isTarget(path)) {
         return definedFields({
           kind: "file" as const,
           size: prefixLength,
@@ -90,7 +93,7 @@ async function verifyGrowingPrefixes(
     },
     list: (dir) => platform.fs.list(dir),
     async *read(path: string, range?: ByteRange) {
-      if (path === session.path) {
+      if (isTarget(path)) {
         const start = range?.start ?? 0;
         const end = Math.min(range?.end ?? prefixLength, prefixLength);
         if (end > start) {
@@ -113,7 +116,7 @@ async function verifyGrowingPrefixes(
   let current: Transcript | undefined;
   for (const cut of cutPoints) {
     prefixLength = cut;
-    const fullResult = await adapter.load(growingPlatform, ref);
+    const fullResult = await loadTranscript(growingPlatform, ref, { providers });
     const incResult = await loadTranscriptIncremental(growingPlatform, ref, definedFields({ providers, from: cursor }));
     check(
       incResult.ok === fullResult.ok,
@@ -134,17 +137,18 @@ async function verifyGrowingPrefixes(
 export async function verifyIncrementalEquivalence(
   adapter: SessionAdapter,
   platform: SessionPlatform,
-  transcript: Transcript,
   session: ConformanceSession,
   ref: SessionRef
 ): Promise<void> {
   const providers = { sessions: { [adapter.agent]: adapter }, identity: {} };
+  // Compare through `loadTranscript` so Windows `\` path normalization matches `loadTranscriptIncremental`.
+  const expected = okValue(await loadTranscript(platform, ref, { providers }), `loadTranscript ${session.path}`);
   const first = okValue(
     await loadTranscriptIncremental(platform, ref, { providers }),
     `loadTranscriptIncremental(initial) ${session.path}`
   );
   check(first.kind === "reset", `${session.path}: initial incremental load returned ${first.kind}, expected reset`);
-  check(isEqual(first.transcript, transcript), `${session.path}: initial incremental transcript differs from load()`);
+  check(isEqual(first.transcript, expected), `${session.path}: initial incremental transcript differs from load()`);
 
   const second = okValue(
     await loadTranscriptIncremental(platform, ref, { providers, from: first.cursor }),
@@ -155,7 +159,7 @@ export async function verifyIncrementalEquivalence(
       second.kind === "reset",
       `${session.path}: adapter without loadIncremental returned ${second.kind}, expected reset`
     );
-    check(isEqual(second.transcript, transcript), `${session.path}: fallback reset transcript differs from load()`);
+    check(isEqual(second.transcript, expected), `${session.path}: fallback reset transcript differs from load()`);
     return;
   }
   check(second.kind === "append", `${session.path}: steady-state unchanged refresh returned ${second.kind}`);
@@ -164,7 +168,7 @@ export async function verifyIncrementalEquivalence(
     `${session.path}: steady-state unchanged refresh emitted ${second.events.length} events`
   );
   check(
-    isEqual(applyTranscriptUpdate(first.transcript, second), transcript),
+    isEqual(applyTranscriptUpdate(first.transcript, second), expected),
     `${session.path}: steady-state incremental transcript differs from load()`
   );
 

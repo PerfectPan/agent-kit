@@ -6,10 +6,10 @@ import type { SessionPlatform } from "../../spi.js";
 import { type ReadOptions, readBytes } from "./read-file.js";
 
 /** Number of leading raw bytes sampled to detect in-place header/prefix rewrites. */
-export const CHECKPOINT_PREFIX_BYTES = 256;
+const CHECKPOINT_PREFIX_BYTES = 256;
 
 /** Number of trailing raw bytes before `offset` sampled to detect in-place tail rewrites. */
-export const CHECKPOINT_TAIL_BYTES = 64;
+const CHECKPOINT_TAIL_BYTES = 64;
 
 /**
  * Lightweight file integrity checkpoint used by incremental transcript readers to verify that a file has only

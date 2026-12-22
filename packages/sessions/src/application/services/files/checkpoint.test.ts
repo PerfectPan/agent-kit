@@ -3,8 +3,6 @@ import type { ByteRange, FileIdentity } from "@rivus/agent-kit-platform/public";
 
 import type { SessionPlatform } from "../../spi.js";
 import {
-  CHECKPOINT_PREFIX_BYTES,
-  CHECKPOINT_TAIL_BYTES,
   advanceFileCheckpoint,
   checkpointFromBytes,
   readJsonlDelta,
@@ -71,8 +69,8 @@ describe("FileCheckpoint", () => {
     const stat = (await store.platform.fs.stat("/log.jsonl"))!;
     const cp = checkpointFromBytes("/log.jsonl", initialBytes, initialBytes.byteLength, stat.size, stat.identity);
 
-    expect(cp.prefix.byteLength).toBe(CHECKPOINT_PREFIX_BYTES);
-    expect(cp.tail.byteLength).toBe(CHECKPOINT_TAIL_BYTES);
+    expect(cp.prefix.byteLength).toBe(256);
+    expect(cp.tail.byteLength).toBe(64);
     expect((await verifyFileCheckpoint(store.platform, cp)).status).toBe("ok");
 
     // Offset in the overlap band (CHECKPOINT_PREFIX_BYTES < offset < CHECKPOINT_PREFIX_BYTES + CHECKPOINT_TAIL_BYTES).

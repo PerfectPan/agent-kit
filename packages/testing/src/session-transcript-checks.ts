@@ -378,8 +378,8 @@ export function transcriptConformanceChecks(
     {
       name: "loads incrementally like load() across initial read, steady refresh, and growing prefixes",
       run: () =>
-        eachTranscript((transcript, session) =>
-          verifyIncrementalEquivalence(adapter, platform, transcript, session, refOf(session))
+        eachTranscript((_transcript, session) =>
+          verifyIncrementalEquivalence(adapter, platform, session, refOf(session))
         )
     }
   ];
