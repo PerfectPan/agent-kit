@@ -17,85 +17,241 @@ import {
 import { previewClaudeCodeRecords } from "./sessions/preview.js";
 import { CLAUDE_CODE_CAPABILITIES, claudeCodeCapabilities, translateClaudeCodeRecords } from "./sessions/events.js";
 import { loadClaudeCodeIncremental } from "./sessions/incremental.js";
-import { listSubagentFiles } from "./sessions/incremental-files.js";
 import { summarizeClaudeCodeRecords } from "./sessions/summarize.js";
 import type { SessionPromptsOptions, SessionRef, SessionSummaryWithPrompts } from "@rivus/agent-kit-sessions/spi";
 import {
+  catchIoFailure,
   catchSessionRead,
+  checkpointFromBytes,
   createTranscript,
+  discoverSessions,
+  EDGE_BYTES,
+  type FileCheckpoint,
+  type JsonlReadPosition,
   mergeByTime,
   mergeByTimeStream,
+  readBytes,
+  readJsonlDelta,
+  readJsonlRecords,
+  readJsonlStream,
+  readLines,
+  type ReadProgress,
+  readProgress,
   type SkippedRecord,
   type SourcedRecord,
   type TimedRecord,
-  type Transcript
+  timedRecord,
+  type Transcript,
+  walkFiles
 } from "@rivus/agent-kit-sessions/spi";
-import { timedRecord } from "@rivus/agent-kit-sessions/spi";
-import { discoverSessions } from "@rivus/agent-kit-sessions/spi";
-import { catchIoFailure } from "@rivus/agent-kit-sessions/spi";
-import { EDGE_BYTES, readLines } from "@rivus/agent-kit-sessions/spi";
-import { readJsonlRecords, readJsonlStream } from "@rivus/agent-kit-sessions/spi";
-import { readBytes, type ReadProgress, readProgress } from "@rivus/agent-kit-sessions/spi";
-import { walkFiles } from "@rivus/agent-kit-sessions/spi";
 import type { LoadOptions, SessionAdapter, SessionPlatform, SessionReadError } from "@rivus/agent-kit-sessions/spi";
 
 const AGENT = CLAUDE_CODE_ID;
 
 const UTF8_BOM = [0xef, 0xbb, 0xbf];
+const INITIAL_POSITION: JsonlReadPosition = { offset: 0, line: 1, awaitingNewline: false };
 
-async function wholeFile(platform: SessionPlatform, path: string, reason: string): Promise<SkippedRecord> {
-  const size = (await platform.fs.stat(path))?.size ?? 0;
-  return { reason, source: { file: path, offset: 0, length: size, line: 1 } };
+export type SessionFileStat = NonNullable<Awaited<ReturnType<SessionPlatform["fs"]["stat"]>>>;
+
+export interface TrackedTranscriptRead {
+  readonly path: string;
+  readonly checkpoint: FileCheckpoint;
+  readonly position: JsonlReadPosition;
+  readonly trailingSkip: SkippedRecord | undefined;
+  readonly lastObservedSize: number;
+  readonly records: SourcedRecord[];
+  readonly jsonSkipped: SkippedRecord[];
+}
+
+export type StaticFileCheck =
+  | { readonly kind: "checkpoint"; readonly checkpoint: FileCheckpoint }
+  | {
+      readonly kind: "stat";
+      readonly path: string;
+      readonly size: number;
+      readonly identity: SessionFileStat["identity"] | undefined;
+    };
+
+export type NestedSkipEntry =
+  | { readonly kind: "transcript"; readonly path: string }
+  | { readonly kind: "journal"; readonly skipped: SkippedRecord };
+
+export interface SubagentFiles {
+  readonly subagentDir: string;
+  readonly subagentPaths: string[];
+  readonly groups: SourcedRecord[][];
+  readonly agentForFile: Map<string, string>;
+  readonly metas: Map<string, ClaudeCodeAgentMeta>;
+  readonly skipped: SkippedRecord[];
+  readonly subagents: {
+    readonly tracked: TrackedTranscriptRead;
+    readonly agentId: string;
+    readonly fromRecord: boolean;
+  }[];
+  readonly nestedOrder: NestedSkipEntry[];
+  readonly staticChecks: StaticFileCheck[];
+  readonly staticTrailingSkipped: SkippedRecord[];
+}
+
+export async function listSubagentFiles(
+  platform: SessionPlatform,
+  dir: string,
+  signal: AbortSignal | undefined,
+  match: (name: string) => boolean = () => true
+): Promise<string[]> {
+  if ((await platform.fs.stat(dir, { followSymlinks: true }))?.kind !== "dir") {
+    return [];
+  }
+  return walkFiles(platform, dir, { match, maxDepth: CLAUDE_CODE_SUBAGENT_DEPTH }, { signal });
+}
+
+export function findRecordAgentId(records: readonly SourcedRecord[]): string | undefined {
+  for (const record of records) {
+    const id = claudeCodeAgentIdOfRecord(record.value);
+    if (id) {
+      return id;
+    }
+  }
+  return undefined;
+}
+
+async function readWholeFile(
+  platform: SessionPlatform,
+  path: string,
+  reason: string
+): Promise<{ check: StaticFileCheck; skipped: SkippedRecord }> {
+  const stat = await platform.fs.stat(path);
+  const size = stat?.size ?? 0;
+  return {
+    check: { kind: "stat", path, size, identity: stat?.identity },
+    skipped: { reason, source: { file: path, offset: 0, length: size, line: 1 } }
+  };
+}
+
+async function readMetaFile(
+  platform: SessionPlatform,
+  metaPath: string,
+  signal: AbortSignal | undefined,
+  progress: ReadProgress
+): Promise<{ meta: ClaudeCodeAgentMeta | undefined; checkpoint: FileCheckpoint; skipped: SkippedRecord }> {
+  const stat = await platform.fs.stat(metaPath, { followSymlinks: true });
+  const bytes = await readBytes(platform, metaPath, undefined, { signal, progress });
+  const checkpoint = checkpointFromBytes(metaPath, bytes, bytes.byteLength, bytes.byteLength, stat?.identity);
+  // Like `splitLines`, the pointer starts after a UTF-8 byte order mark, so it addresses exactly the JSON text.
+  const start = UTF8_BOM.every((byte, at) => bytes[at] === byte) ? UTF8_BOM.length : 0;
+  const source = { file: metaPath, offset: start, length: bytes.byteLength - start, line: 1 };
+  try {
+    const meta = claudeCodeAgentMeta(JSON.parse(new TextDecoder().decode(bytes.subarray(start))));
+    return { meta, checkpoint, skipped: { reason: "agent-meta", source } };
+  } catch {
+    return { meta: undefined, checkpoint, skipped: { reason: "invalid-json", source } };
+  }
+}
+
+export async function readTrackedJsonl(
+  platform: SessionPlatform,
+  path: string,
+  signal: AbortSignal | undefined,
+  progress: ReadProgress
+): Promise<TrackedTranscriptRead | undefined> {
+  const stat = await platform.fs.stat(path, { followSymlinks: true });
+  if (stat === undefined || stat.kind !== "file") {
+    // Trigger the same SessionNotFound / ReadFailed path as `readJsonlRecords`.
+    await readBytes(platform, path, undefined, { signal, progress });
+    throw new Error(`Expected stat for readable file: ${path}`);
+  }
+  const delta = await readJsonlDelta(platform, path, INITIAL_POSITION, stat.size, { signal, progress });
+  if (delta.status === "changed") {
+    return undefined;
+  }
+  const observedSize = delta.rawBytes.byteLength;
+  return {
+    path,
+    checkpoint: checkpointFromBytes(path, delta.rawBytes, delta.position.offset, observedSize, stat.identity),
+    position: delta.position,
+    trailingSkip: delta.trailingSkip,
+    lastObservedSize: observedSize,
+    records: delta.records,
+    jsonSkipped: delta.skipped
+  };
 }
 
 /**
  * Reads the session's subagent directory. Meta files and files that hold no records become whole-file skipped
  * records; a meta file that is not JSON is skipped as `invalid-json` and gives its lane no title.
  */
-async function readSubagents(
+export async function readSubagents(
   platform: SessionPlatform,
   sessionPath: string,
   signal: AbortSignal | undefined,
-  progress: ReadProgress
-): Promise<Subagents> {
-  const out: Subagents = { groups: [], agentForFile: new Map(), metas: new Map(), skipped: [] };
-  const dir = claudeCodeSubagentDir(sessionPath);
-  if ((await platform.fs.stat(dir, { followSymlinks: true }))?.kind !== "dir") {
-    return out;
-  }
-  const files = await walkFiles(platform, dir, { match: () => true, maxDepth: CLAUDE_CODE_SUBAGENT_DEPTH }, { signal });
+  progress: ReadProgress,
+  track: boolean
+): Promise<SubagentFiles | undefined> {
+  const subagentDir = claudeCodeSubagentDir(sessionPath);
+  const files = await listSubagentFiles(platform, subagentDir, signal);
+  const out: SubagentFiles = {
+    subagentDir,
+    subagentPaths: files,
+    groups: [],
+    agentForFile: new Map(),
+    metas: new Map(),
+    skipped: [],
+    subagents: [],
+    nestedOrder: [],
+    staticChecks: [],
+    staticTrailingSkipped: []
+  };
   const metaFiles = new Set<string>();
+  const transcriptPaths: string[] = [];
+
   for (const path of files) {
     const kind = claudeCodeSubagentFile(path.slice(path.lastIndexOf("/") + 1));
     if (kind === "transcript") {
-      const { records, skipped } = await readJsonlRecords(platform, path, { signal, progress });
-      out.agentForFile.set(path, claudeCodeAgentIdFromFile(path, records));
-      out.groups.push(records);
-      out.skipped.push(...skipped);
+      const read = track
+        ? await readTrackedJsonl(platform, path, signal, progress)
+        : await readJsonlRecords(platform, path, { signal, progress });
+      if (read === undefined) {
+        return undefined;
+      }
+      const fromRecord = findRecordAgentId(read.records);
+      const agentId = fromRecord ?? claudeCodeAgentIdFromFile(path, []);
+      out.agentForFile.set(path, agentId);
+      out.groups.push(read.records);
+      if ("checkpoint" in read) {
+        out.skipped.push(...read.jsonSkipped, ...(read.trailingSkip ? [read.trailingSkip] : []));
+        out.subagents.push({ tracked: read, agentId, fromRecord: fromRecord !== undefined });
+        out.nestedOrder.push({ kind: "transcript", path });
+      } else {
+        out.skipped.push(...read.skipped);
+      }
+      transcriptPaths.push(path);
     } else if (kind === "meta") {
       metaFiles.add(path);
     } else {
-      out.skipped.push(await wholeFile(platform, path, "journal"));
+      const whole = await readWholeFile(platform, path, "journal");
+      out.skipped.push(whole.skipped);
+      out.staticChecks.push(whole.check);
+      out.nestedOrder.push({ kind: "journal", skipped: whole.skipped });
     }
   }
-  for (const [path, agentId] of out.agentForFile) {
+  for (const path of transcriptPaths) {
     const metaPath = claudeCodeMetaPath(path);
     if (!metaFiles.delete(metaPath)) {
       continue;
     }
-    const bytes = await readBytes(platform, metaPath, undefined, { signal, progress });
-    // Like `splitLines`, the pointer starts after a UTF-8 byte order mark, so it addresses exactly the JSON text.
-    const start = UTF8_BOM.every((byte, at) => bytes[at] === byte) ? UTF8_BOM.length : 0;
-    const source = { file: metaPath, offset: start, length: bytes.byteLength - start, line: 1 };
-    try {
-      out.metas.set(agentId, claudeCodeAgentMeta(JSON.parse(new TextDecoder().decode(bytes.subarray(start)))));
-      out.skipped.push({ reason: "agent-meta", source });
-    } catch {
-      out.skipped.push({ reason: "invalid-json", source });
+    const { meta, checkpoint, skipped } = await readMetaFile(platform, metaPath, signal, progress);
+    if (meta) {
+      out.metas.set(out.agentForFile.get(path)!, meta);
     }
+    out.skipped.push(skipped);
+    out.staticChecks.push({ kind: "checkpoint", checkpoint });
+    out.staticTrailingSkipped.push(skipped);
   }
   for (const path of metaFiles) {
-    out.skipped.push(await wholeFile(platform, path, "agent-meta"));
+    const whole = await readWholeFile(platform, path, "agent-meta");
+    out.skipped.push(whole.skipped);
+    out.staticChecks.push(whole.check);
+    out.staticTrailingSkipped.push(whole.skipped);
   }
   return out;
 }
@@ -109,7 +265,7 @@ async function loadClaudeCode(
     const progress = readProgress(options.onProgress);
     return {
       main: await readJsonlRecords(guarded, ref.path, { signal: options.signal, progress }),
-      nested: await readSubagents(guarded, ref.path, options.signal, progress)
+      nested: (await readSubagents(guarded, ref.path, options.signal, progress, false))!
     };
   });
   if (!files.ok) {
@@ -270,13 +426,6 @@ export const claudeCodeSessionAdapter: SessionAdapter = {
   loadIncremental: (platform, ref, options = {}) => loadClaudeCodeIncremental(platform, ref, options, loadClaudeCode),
   summarize: (platform, ref, options = {}) => summarizeClaudeCode(platform, ref, options.signal, options.prompts)
 };
-
-interface Subagents {
-  groups: SourcedRecord[][];
-  agentForFile: Map<string, string>;
-  metas: Map<string, ClaudeCodeAgentMeta>;
-  skipped: SkippedRecord[];
-}
 
 export {
   CLAUDE_CODE_CAPABILITIES,

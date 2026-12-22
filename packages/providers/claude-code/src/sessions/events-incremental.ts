@@ -1,63 +1,92 @@
 import { definedFields, ok, type Result } from "@rivus/agent-kit-catalog/spi";
 import {
-  baseEvent,
-  type Capability,
-  type Lane,
-  lineId,
-  type SkippedRecord,
-  skipRecord,
-  type StampedRecord,
-  type TranscriptEvent,
-  type TranscriptEventOf,
-  type TranscriptSession,
-  type UnknownFormatGeneration,
-  type Usage
+  inheritTimes,
+  MAIN_LANE_ID,
+  markOrphanToolResults,
+  promptSnapshot,
+  snapshotHasSystemPrompt,
+  snapshotHasTools,
+  timedRecord
 } from "@rivus/agent-kit-sessions/spi";
+import type {
+  Lane,
+  SkippedRecord,
+  SourcedRecord,
+  StampedRecord,
+  TranscriptEvent,
+  TranscriptEventOf,
+  TranscriptSession,
+  UnknownFormatGeneration,
+  Usage
+} from "@rivus/agent-kit-sessions/spi";
+import { type ClaudeCodeAgentMeta, claudeCodeSessionStem } from "../layout.js";
 import type { ClaudeCodeRecordValue } from "../records/record.js";
 import { claudeCodeRequestUsage, claudeCodeUsageOf } from "../records/usage.js";
-import { claudeCodeLaneOf } from "./classify.js";
 import {
+  buildSubagentLane,
   type ClaudeCodeSessionMeta,
   type ClaudeCodeTranslateOptions,
-  eventId,
+  createRecordStepTarget,
   type InitialTranslationOutput,
-  mergeRequest,
-  nextFreeIdWith,
   parseAndClassifyClaudeCodeRecord,
-  rememberClaudeCodeTitle,
+  processClaudeCodeRecord,
   resolveParents,
   runInitialTranslation,
-  shadowRemoved,
-  updateClaudeCodeSessionMeta
+  shadowRemoved
 } from "./events.js";
-import {
-  buildAgentsFromState,
-  buildSessionFromState,
-  capabilitiesFromFlags,
-  type ClaudeCodeTranslatorState,
-  recordEventIndex,
-  type RequestSnapshot,
-  snapshotOfRequest,
-  stateFromInitial
-} from "./events-state.js";
+
+interface RequestSnapshot {
+  usage?: Usage;
+  model?: string;
+  responseId?: string;
+  finishReason?: string;
+}
+
+export interface ClaudeCodeTranslatorState {
+  eventCount: number;
+  requests: Map<string, RequestSnapshot>;
+  usedIds: Set<string>;
+  requestIds: Set<string>;
+  emittedEventIds: Set<string>;
+  emittedLanes: Set<string>;
+  parentOf: Map<string, string | undefined>;
+  /** Every uuid traversed while resolving an earlier event's `parentId`; a later match can change that parent. */
+  parentWalkVisited: Set<string>;
+  seenToolCalls: Set<string>;
+  translateSkipped: SkippedRecord[];
+  calls: Map<string, { id: string; agentId?: string }>;
+  spawnCall: Map<string, string>;
+  agentOrder: string[];
+  agentSet: Set<string>;
+  laneSystemPrompt: Map<string, string>;
+  mainTools: unknown[] | undefined;
+  hasAnySystemPrompt: boolean;
+  hasAnyTools: boolean;
+  fallbackId: string;
+  meta: ClaudeCodeSessionMeta;
+}
 
 export type ClaudeCodeDeltaResult =
   | { readonly kind: "reset" }
-  | {
-      readonly kind: "append";
-      readonly events: TranscriptEvent[];
-      readonly capabilities: Capability[];
-      readonly agents: Lane[];
-      readonly session: TranscriptSession;
-      readonly agentVersion?: string;
-    };
+  | { readonly kind: "append"; readonly events: TranscriptEvent[] };
+
+const addAll = <T>(to: Set<T>, from: Iterable<T>): void => {
+  for (const item of from) {
+    to.add(item);
+  }
+};
+
+const snapshotOfRequest = (event: TranscriptEventOf<"request">): RequestSnapshot =>
+  definedFields({
+    usage: event.payload.usage ? { ...event.payload.usage } : undefined,
+    model: event.payload.model,
+    responseId: event.payload.responseId,
+    finishReason: event.payload.finishReason
+  });
 
 function sameUsage(a: Usage | undefined, b: Usage | undefined): boolean {
-  if (a === b) {
-    return true;
-  }
-  if (!a || !b) {
-    return false;
+  if (a === b || !a || !b) {
+    return a === b;
   }
   return (
     a.inputTokens === b.inputTokens &&
@@ -70,21 +99,137 @@ function sameUsage(a: Usage | undefined, b: Usage | undefined): boolean {
 }
 
 function wouldChangeRequest(prev: RequestSnapshot, rec: ClaudeCodeRecordValue): boolean {
-  const message = rec.message;
-  const nextUsage = claudeCodeRequestUsage(prev.usage, claudeCodeUsageOf(message?.usage));
-  if (!sameUsage(prev.usage, nextUsage)) {
+  const m = rec.message;
+  return (
+    !sameUsage(prev.usage, claudeCodeRequestUsage(prev.usage, claudeCodeUsageOf(m?.usage))) ||
+    Boolean(m?.model && m.model !== prev.model) ||
+    Boolean(m?.id && m.id !== prev.responseId) ||
+    Boolean(m?.stop_reason && m.stop_reason !== prev.finishReason)
+  );
+}
+
+function recordEventIndex(event: TranscriptEvent, rec: ClaudeCodeRecordValue, state: ClaudeCodeTranslatorState): void {
+  if (event.kind === "tool_call" && event.payload.callId) {
+    state.calls.set(event.payload.callId, definedFields({ id: event.id, agentId: event.agentId }));
+  }
+  const spawned = rec.toolUseResult?.agentId;
+  if (event.kind === "tool_result" && event.payload.callId && spawned && !state.spawnCall.has(spawned)) {
+    state.spawnCall.set(spawned, event.payload.callId);
+  }
+  if (event.agentId && !state.agentSet.has(event.agentId)) {
+    state.agentSet.add(event.agentId);
+    state.agentOrder.push(event.agentId);
+  }
+  const snapshot = promptSnapshot(event);
+  if (!snapshot) {
+    return;
+  }
+  const lane = event.agentId ?? MAIN_LANE_ID;
+  if (snapshotHasSystemPrompt(snapshot)) {
+    state.laneSystemPrompt.set(lane, snapshot.systemPrompt!);
+    state.hasAnySystemPrompt = true;
+  }
+  if (snapshotHasTools(snapshot)) {
+    state.hasAnyTools = true;
+    if (lane === MAIN_LANE_ID) {
+      state.mainTools = snapshot.tools;
+    }
+  }
+}
+
+export function buildAgentsFromState(
+  state: ClaudeCodeTranslatorState,
+  metas: ReadonlyMap<string, ClaudeCodeAgentMeta> | undefined
+): Lane[] {
+  const agents: Lane[] = [{ id: MAIN_LANE_ID }];
+  for (const id of state.agentOrder) {
+    const meta = metas?.get(id);
+    const agent = buildSubagentLane(id, meta, state.calls.get(meta?.toolUseId ?? state.spawnCall.get(id) ?? ""));
+    const systemPrompt = state.laneSystemPrompt.get(id);
+    if (systemPrompt !== undefined) {
+      agent.systemPrompt = systemPrompt;
+    }
+    agents.push(agent);
+  }
+  return agents;
+}
+
+export const buildSessionFromState = (state: ClaudeCodeTranslatorState): TranscriptSession =>
+  definedFields({
+    id: state.meta.sessionId ?? state.fallbackId,
+    title: state.meta.title || undefined,
+    cwd: state.meta.cwd || undefined,
+    startedAt: state.meta.startedAt,
+    endedAt: state.meta.endedAt,
+    systemPrompt: state.laneSystemPrompt.get(MAIN_LANE_ID),
+    tools: state.mainTools
+  });
+
+export interface StampedBatch {
+  readonly stamped: StampedRecord[];
+  readonly lastKnownTs: number | undefined;
+  readonly maxTs: number | undefined;
+}
+
+export function stampNewRecords(
+  records: readonly SourcedRecord[],
+  prevCount: number,
+  prevTs: number | undefined
+): { status: "reset" } | ({ status: "ok" } & StampedBatch) {
+  if (records.length === 0) {
+    return { status: "ok", stamped: [], lastKnownTs: prevTs, maxTs: undefined };
+  }
+  const timed = records.map(timedRecord);
+  if (prevTs === undefined && prevCount > 0 && timed.some((e) => e.time !== undefined)) {
+    return { status: "reset" };
+  }
+  const inherited = prevTs === undefined ? inheritTimes(timed.map((e) => e.time)) : undefined;
+  let lastKnownTs = prevTs;
+  let maxTs: number | undefined;
+  const stamped = timed.map((e, i) => {
+    lastKnownTs = e.time ?? lastKnownTs;
+    const ts = inherited ? inherited[i]! : lastKnownTs!;
+    maxTs = maxTs === undefined ? ts : Math.max(maxTs, ts);
+    return { record: e.record, ts };
+  });
+  return { status: "ok", stamped, lastKnownTs, maxTs };
+}
+
+export function mergeStamped(groups: readonly (readonly StampedRecord[])[]): StampedRecord[] {
+  const cursor = groups.map(() => 0);
+  const out: StampedRecord[] = [];
+  for (;;) {
+    let pick = -1;
+    for (let i = 0; i < groups.length; i += 1) {
+      const at = cursor[i]!;
+      if (at < groups[i]!.length && (pick < 0 || groups[i]![at]!.ts < groups[pick]![cursor[pick]!]!.ts)) {
+        pick = i;
+      }
+    }
+    if (pick < 0) {
+      return out;
+    }
+    out.push(groups[pick]![cursor[pick]!]!);
+    cursor[pick]! += 1;
+  }
+}
+
+export function isSafeMultiFileOrder(
+  groupOrder: readonly string[],
+  stampedByPath: ReadonlyMap<string, StampedBatch>,
+  prevMax: ReadonlyMap<string, number | undefined>
+): boolean {
+  if (groupOrder.length <= 1) {
     return true;
   }
-  if (message?.model && message.model !== prev.model) {
-    return true;
-  }
-  if (message?.id && message.id !== prev.responseId) {
-    return true;
-  }
-  if (message?.stop_reason && message.stop_reason !== prev.finishReason) {
-    return true;
-  }
-  return false;
+  return groupOrder.every((path, g) =>
+    (stampedByPath.get(path)?.stamped ?? []).every(({ ts }) =>
+      groupOrder.every((other, h) => {
+        const max = h === g ? undefined : prevMax.get(other);
+        return max === undefined || !(max > ts || (max === ts && h > g));
+      })
+    )
+  );
 }
 
 /** Initial translation that also captures the state needed to append later records without re-reading prior bytes. */
@@ -96,66 +241,43 @@ export function translateClaudeCodeInitial(
   if (!initial.ok) {
     return initial;
   }
-  return ok({
-    parsed: initial.value.parsed,
-    state: stateFromInitial(initial.value, options)
-  });
-}
-
-interface DeltaAccumulator {
-  events: TranscriptEvent[];
-  skipped: SkippedRecord[];
-  requests: Map<string, TranscriptEventOf<"request">>;
-  usedIds: Set<string>;
-  requestIds: Set<string>;
-  parentOf: Map<string, string | undefined>;
-  parsed: Map<TranscriptEvent, ClaudeCodeRecordValue>;
-  meta: ClaudeCodeSessionMeta;
-  needsReset: boolean;
-  hasCompaction: boolean;
-}
-
-function commitDelta(
-  state: ClaudeCodeTranslatorState,
-  delta: DeltaAccumulator,
-  deltaEventIds: ReadonlySet<string>,
-  deltaVisited: ReadonlySet<string>
-): void {
-  state.eventCount += delta.events.length;
-  for (const [key, reqEvent] of delta.requests) {
+  const { parsed, target, emittedEventIds, parentWalkVisited } = initial.value;
+  const state: ClaudeCodeTranslatorState = {
+    eventCount: parsed.events.length,
+    requests: new Map(),
+    usedIds: target.usedIds,
+    requestIds: target.requestIds,
+    emittedEventIds,
+    emittedLanes: new Set(),
+    parentOf: target.parentOf,
+    parentWalkVisited,
+    seenToolCalls: new Set(),
+    translateSkipped: [...parsed.skipped],
+    calls: new Map(),
+    spawnCall: new Map(),
+    agentOrder: [],
+    agentSet: new Set([MAIN_LANE_ID]),
+    laneSystemPrompt: new Map(),
+    mainTools: undefined,
+    hasAnySystemPrompt: false,
+    hasAnyTools: false,
+    fallbackId: options.path === undefined ? "unknown" : claudeCodeSessionStem(options.path) || "unknown",
+    meta: target.meta
+  };
+  for (const [key, reqEvent] of target.requests) {
     state.requests.set(key, snapshotOfRequest(reqEvent));
   }
-  for (const id of delta.usedIds) {
-    state.usedIds.add(id);
-  }
-  for (const id of delta.requestIds) {
-    state.requestIds.add(id);
-  }
-  for (const id of deltaEventIds) {
-    state.emittedEventIds.add(id);
-  }
-  for (const [uuid, parentId] of delta.parentOf) {
-    state.parentOf.set(uuid, parentId);
-  }
-  for (const id of deltaVisited) {
-    state.parentWalkVisited.add(id);
-  }
-  state.translateSkipped.push(...delta.skipped);
-  state.sessionId = delta.meta.sessionId;
-  state.title = delta.meta.title;
-  state.titleExplicit = delta.meta.titleExplicit;
-  state.cwd = delta.meta.cwd;
-  state.agentVersion = delta.meta.agentVersion;
-  state.startedAt = delta.meta.startedAt;
-  state.endedAt = delta.meta.endedAt;
-
-  for (const event of delta.events) {
+  for (const event of parsed.events) {
     state.emittedLanes.add(event.agentId ?? "");
-    const rec = delta.parsed.get(event);
+    if (event.kind === "tool_call" && event.payload.callId) {
+      state.seenToolCalls.add(`${event.agentId ?? ""}\0${event.payload.callId}`);
+    }
+    const rec = target.parsed.get(event);
     if (rec) {
       recordEventIndex(event, rec, state);
     }
   }
+  return ok({ parsed, state });
 }
 
 /**
@@ -168,149 +290,71 @@ export function translateClaudeCodeDelta(
   stamped: readonly StampedRecord[],
   options: ClaudeCodeTranslateOptions = {}
 ): Result<ClaudeCodeDeltaResult, UnknownFormatGeneration> {
-  const delta: DeltaAccumulator = {
-    events: [],
-    skipped: [],
-    requests: new Map(),
-    usedIds: new Set(),
-    requestIds: new Set(),
-    parentOf: new Map(),
-    parsed: new Map(),
-    meta: {
-      sessionId: state.sessionId,
-      title: state.title,
-      titleExplicit: state.titleExplicit,
-      cwd: state.cwd,
-      agentVersion: state.agentVersion,
-      startedAt: state.startedAt,
-      endedAt: state.endedAt
+  const target = createRecordStepTarget({ ...state.meta }, state.usedIds, state.requestIds);
+  let needsReset = false;
+  const hooks = {
+    beforeRecord: (uuid: string | undefined): boolean => !(uuid && state.parentWalkVisited.has(uuid)),
+    handleRequest: (key: string, rec: ClaudeCodeRecordValue): "merge" | "skip" | "reset" => {
+      const prev = state.requests.get(key);
+      return prev === undefined ? "merge" : wouldChangeRequest(prev, rec) ? "reset" : "skip";
     },
-    needsReset: false,
-    hasCompaction: false
+    beforeEmit: (id: string, kind: TranscriptEvent["kind"], agentId: string | undefined): boolean =>
+      !state.parentWalkVisited.has(id) && !(kind === "compaction" && state.emittedLanes.has(agentId ?? ""))
   };
-  const isUsed = (id: string): boolean => state.usedIds.has(id) || delta.usedIds.has(id);
-  const isRequestId = (id: string): boolean => state.requestIds.has(id) || delta.requestIds.has(id);
 
   for (const { record, ts } of stamped) {
-    const parsedRecord = parseAndClassifyClaudeCodeRecord(record);
-    if (!parsedRecord.ok) {
-      return parsedRecord;
-    }
-    if (delta.needsReset) {
+    if (needsReset) {
+      const check = parseAndClassifyClaudeCodeRecord(record);
+      if (!check.ok) {
+        return check;
+      }
       continue;
     }
-    const { rec, classified } = parsedRecord.value;
-
-    const uuid = rec.uuid;
-    if (uuid && state.parentWalkVisited.has(uuid)) {
-      delta.needsReset = true;
-      continue;
+    const step = processClaudeCodeRecord(target, record, ts, options, hooks);
+    if (!step.ok) {
+      return step;
     }
-    updateClaudeCodeSessionMeta(delta.meta, rec, ts);
-    const agentId = claudeCodeLaneOf(rec, record.file, options.agentForFile);
-    const parentId = rec.parentUuid;
-    if (uuid) {
-      delta.parentOf.set(uuid, parentId);
-    }
-
-    if (classified.requestKey !== undefined) {
-      const prevRequest = state.requests.get(classified.requestKey);
-      if (prevRequest !== undefined) {
-        if (wouldChangeRequest(prevRequest, rec)) {
-          delta.needsReset = true;
-          continue;
-        }
-      } else {
-        mergeRequest(
-          delta.requests,
-          delta.events,
-          delta.parsed,
-          rec,
-          record,
-          ts,
-          agentId,
-          classified.requestKey,
-          isUsed,
-          (id) => delta.usedIds.add(id),
-          (id) => delta.requestIds.add(id)
-        );
-      }
-    }
-    if (classified.promptTitle !== undefined && !agentId) {
-      rememberClaudeCodeTitle(delta.meta, classified.promptTitle);
-    }
-    if (classified.title !== undefined) {
-      rememberClaudeCodeTitle(delta.meta, classified.title.text, classified.title.explicit);
-    }
-    if (classified.skip !== undefined) {
-      skipRecord(delta.skipped, record, classified.skip);
-    }
-    for (let part = 0; part < classified.events.length; part++) {
-      const eventPart = classified.events[part]!;
-      let id = eventId(uuid, record, part);
-      if (isRequestId(id)) {
-        id = nextFreeIdWith(isUsed, lineId(record, part));
-      }
-      if (
-        state.parentWalkVisited.has(id) ||
-        (eventPart.kind === "compaction" && state.emittedLanes.has(agentId ?? ""))
-      ) {
-        delta.needsReset = true;
-        break;
-      }
-      if (eventPart.kind === "compaction") {
-        delta.hasCompaction = true;
-      }
-      delta.usedIds.add(id);
-      const event = baseEvent(record, eventPart.kind, eventPart.payload, {
-        id,
-        ts,
-        agentId,
-        parentId,
-        requestId: classified.requestKey
-      });
-      delta.events.push(event);
-      delta.parsed.set(event, rec);
-    }
+    needsReset = !step.value;
   }
-
-  if (delta.needsReset) {
+  if (needsReset) {
     return ok({ kind: "reset" });
   }
-  const deltaEventIds = new Set(delta.events.map((event) => event.id));
-  for (const id of deltaEventIds) {
-    if (state.parentWalkVisited.has(id)) {
-      return ok({ kind: "reset" });
-    }
+  const deltaEventIds = new Set(target.events.map((event) => event.id));
+  if ([...deltaEventIds].some((id) => state.parentWalkVisited.has(id))) {
+    return ok({ kind: "reset" });
   }
   const deltaVisited = new Set<string>();
   resolveParents(
-    delta.events,
+    target.events,
     (id) => state.emittedEventIds.has(id) || deltaEventIds.has(id),
-    (id) => (delta.parentOf.has(id) ? delta.parentOf.get(id) : state.parentOf.get(id)),
+    (id) => (target.parentOf.has(id) ? target.parentOf.get(id) : state.parentOf.get(id)),
     deltaVisited
   );
-  if (delta.hasCompaction) {
-    shadowRemoved(delta.events, delta.parsed);
-  }
-  for (let index = 0; index < delta.events.length; index++) {
-    const event = delta.events[index]!;
-    const agent = event.agentId ?? "";
-    if (event.kind === "tool_call" && event.payload.callId) {
-      state.seenToolCalls.add(`${agent}\0${event.payload.callId}`);
-    } else if (event.kind === "tool_result" && !state.seenToolCalls.has(`${agent}\0${event.payload.callId}`)) {
-      event.payload.orphan = true;
-    }
-    event.seq = state.eventCount + index;
+  shadowRemoved(target.events, target.parsed);
+  markOrphanToolResults(target.events, state.seenToolCalls);
+  for (let index = 0; index < target.events.length; index += 1) {
+    target.events[index]!.seq = state.eventCount + index;
   }
 
-  commitDelta(state, delta, deltaEventIds, deltaVisited);
-  return ok({
-    kind: "append",
-    events: delta.events,
-    capabilities: capabilitiesFromFlags(state.hasAnySystemPrompt, state.hasAnyTools),
-    agents: buildAgentsFromState(state, options.agentMeta),
-    session: buildSessionFromState(state),
-    ...definedFields({ agentVersion: state.agentVersion })
-  });
+  state.eventCount += target.events.length;
+  for (const [key, reqEvent] of target.requests) {
+    state.requests.set(key, snapshotOfRequest(reqEvent));
+  }
+  addAll(state.usedIds, target.usedIds);
+  addAll(state.requestIds, target.requestIds);
+  addAll(state.emittedEventIds, deltaEventIds);
+  addAll(state.parentWalkVisited, deltaVisited);
+  for (const [uuid, parentId] of target.parentOf) {
+    state.parentOf.set(uuid, parentId);
+  }
+  state.translateSkipped.push(...target.skipped);
+  state.meta = target.meta;
+  for (const event of target.events) {
+    state.emittedLanes.add(event.agentId ?? "");
+    const rec = target.parsed.get(event);
+    if (rec) {
+      recordEventIndex(event, rec, state);
+    }
+  }
+  return ok({ kind: "append", events: target.events });
 }

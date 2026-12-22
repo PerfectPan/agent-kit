@@ -150,20 +150,23 @@ describe("FileCheckpoint", () => {
 });
 
 describe("readJsonlDelta", () => {
-  it("holds committed offset before an unterminated malformed trailing line and parses cleanly once completed", async () => {
-    let text = '{"a":1}\n{"b":';
-    const store = memoryFs({ "/s.jsonl": text });
-
-    const first = await readJsonlDelta(
-      store.platform,
-      "/s.jsonl",
-      { offset: 0, line: 1, awaitingNewline: false },
-      encoder.encode(text).byteLength
-    );
-    expect(first.status).toBe("ok");
-    if (first.status !== "ok") {
-      return;
+  async function readOkDelta(
+    store: ReturnType<typeof memoryFs>,
+    text: string,
+    from: { readonly offset: number; readonly line: number; readonly awaitingNewline: boolean }
+  ) {
+    store.set("/s.jsonl", text, undefined);
+    const result = await readJsonlDelta(store.platform, "/s.jsonl", from, encoder.encode(text).byteLength);
+    expect(result.status).toBe("ok");
+    if (result.status !== "ok") {
+      throw new Error("expected ok delta");
     }
+    return result;
+  }
+
+  it("holds committed offset before an unterminated malformed trailing line and parses cleanly once completed", async () => {
+    const store = memoryFs({});
+    const first = await readOkDelta(store, '{"a":1}\n{"b":', { offset: 0, line: 1, awaitingNewline: false });
     expect(first.records).toHaveLength(1);
     expect(first.records[0]?.value).toEqual({ a: 1 });
     expect(first.skipped).toEqual([]);
@@ -173,13 +176,7 @@ describe("readJsonlDelta", () => {
     expect(first.position).toEqual({ offset: 8, line: 2, awaitingNewline: false });
 
     // Complete line 2 and append line 3.
-    text = '{"a":1}\n{"b":2}\n{"c":3}\n';
-    store.set("/s.jsonl", text, undefined);
-    const second = await readJsonlDelta(store.platform, "/s.jsonl", first.position, encoder.encode(text).byteLength);
-    expect(second.status).toBe("ok");
-    if (second.status !== "ok") {
-      return;
-    }
+    const second = await readOkDelta(store, '{"a":1}\n{"b":2}\n{"c":3}\n', first.position);
     expect(second.records.map((r) => ({ line: r.line, offset: r.offset, value: r.value }))).toEqual([
       { line: 2, offset: 8, value: { b: 2 } },
       { line: 3, offset: 16, value: { c: 3 } }
@@ -188,69 +185,20 @@ describe("readJsonlDelta", () => {
     expect(second.position).toEqual({ offset: 24, line: 4, awaitingNewline: false });
   });
 
-  it("handles an unterminated valid JSON line followed by newline or CRLF, and rejects same-line mutation", async () => {
-    let text = '{"a":1}';
-    const store = memoryFs({ "/s.jsonl": text });
-
-    const first = await readJsonlDelta(
-      store.platform,
-      "/s.jsonl",
-      { offset: 0, line: 1, awaitingNewline: false },
-      encoder.encode(text).byteLength
-    );
-    expect(first.status).toBe("ok");
-    if (first.status !== "ok") {
-      return;
-    }
+  it("triggers reset when bytes arrive after an unterminated valid JSON line or on concurrent truncation", async () => {
+    const store = memoryFs({});
+    const first = await readOkDelta(store, '{"a":1}', { offset: 0, line: 1, awaitingNewline: false });
     expect(first.records).toHaveLength(1);
     expect(first.position).toEqual({ offset: 7, line: 1, awaitingNewline: true });
 
-    // Appending CRLF + line 2 advances line number accurately.
-    text = '{"a":1}\r\n{"b":2}\r\n';
-    store.set("/s.jsonl", text, undefined);
-    const second = await readJsonlDelta(store.platform, "/s.jsonl", first.position, encoder.encode(text).byteLength);
-    expect(second.status).toBe("ok");
-    if (second.status !== "ok") {
-      return;
-    }
-    expect(second.records.map((r) => ({ line: r.line, offset: r.offset, value: r.value }))).toEqual([
-      { line: 2, offset: 9, value: { b: 2 } }
-    ]);
-    expect(second.position).toEqual({ offset: 18, line: 3, awaitingNewline: false });
+    // Idle read at the same size stays ok with no new records.
+    await readOkDelta(store, '{"a":1}', first.position);
 
-    // Non-newline bytes appended to an unterminated valid JSON line trigger `changed`.
-    text = '{"a":1}extra';
+    // Any additional bytes (LF, CRLF, or same-line edits) trigger a clean reset.
+    const text = '{"a":1}\r\n{"b":2}\r\n';
     store.set("/s.jsonl", text, undefined);
-    const mutated = await readJsonlDelta(store.platform, "/s.jsonl", first.position, encoder.encode(text).byteLength);
-    expect(mutated.status).toBe("changed");
-
-    // Split CRLF direction A: lone CR appended to unterminated JSON line triggers `changed` (splitLines keeps CR).
-    text = '{"a":1}\r';
-    store.set("/s.jsonl", text, undefined);
-    const loneCr = await readJsonlDelta(store.platform, "/s.jsonl", first.position, encoder.encode(text).byteLength);
-    expect(loneCr.status).toBe("changed");
-
-    // Split CRLF direction B: unterminated JSON line ending in bare CR followed by LF triggers `changed`.
-    const withCr = await readJsonlDelta(
-      store.platform,
-      "/s.jsonl",
-      { offset: 0, line: 1, awaitingNewline: false },
-      encoder.encode(text).byteLength
-    );
-    expect(withCr.status).toBe("ok");
-    if (withCr.status !== "ok") {
-      return;
-    }
-    expect(withCr.position.trailingCarriageReturn).toBe(true);
-    text = '{"a":1}\r\n';
-    store.set("/s.jsonl", text, undefined);
-    const completedCrlf = await readJsonlDelta(
-      store.platform,
-      "/s.jsonl",
-      withCr.position,
-      encoder.encode(text).byteLength
-    );
-    expect(completedCrlf.status).toBe("changed");
+    const grew = await readJsonlDelta(store.platform, "/s.jsonl", first.position, encoder.encode(text).byteLength);
+    expect(grew.status).toBe("changed");
 
     // Concurrent truncation between stat and read returns `changed`.
     const truncated = await readJsonlDelta(

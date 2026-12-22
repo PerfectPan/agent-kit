@@ -162,16 +162,49 @@ export async function verifyFileCheckpoint(
   return { status: "ok", stat };
 }
 
+/** Single-use opaque token store binding adapter-private incremental state to a session `(path, sessionId)`. */
+export interface IncrementalStateStore<T extends { readonly path: string; readonly sessionId: string | undefined }> {
+  save(state: T): object;
+  take(token: unknown, ref: { readonly path: string; readonly sessionId?: string }): T | undefined;
+}
+
+/** Creates an adapter-private `WeakMap` token store for incremental session state. */
+export function createIncrementalStateStore<
+  T extends { readonly path: string; readonly sessionId: string | undefined }
+>(): IncrementalStateStore<T> {
+  const states = new WeakMap<object, T>();
+  return {
+    save(state: T): object {
+      const token = Object.freeze({});
+      states.set(token, state);
+      return token;
+    },
+    take(token: unknown, ref: { readonly path: string; readonly sessionId?: string }): T | undefined {
+      // WeakMap bookkeeping guard: non-object keys cannot exist in the private token registry.
+      if (typeof token !== "object" || token === null) {
+        return undefined;
+      }
+      const state = states.get(token);
+      if (state === undefined) {
+        return undefined;
+      }
+      states.delete(token);
+      if (state.path !== ref.path || state.sessionId !== ref.sessionId) {
+        return undefined;
+      }
+      return state;
+    }
+  };
+}
+
 /** Read position inside an append-only JSONL file (UTF-8, `\n` or `\r\n`, optional BOM at offset 0). */
 export interface JsonlReadPosition {
   /** Committed byte offset (after the last complete line terminator, or after an unterminated valid JSON line). */
   readonly offset: number;
   /** 1-based line number at `offset` (or the line number of the unterminated valid line when `awaitingNewline`). */
   readonly line: number;
-  /** True when the last committed line was valid JSON without a trailing newline yet. */
+  /** True when the last committed line was valid JSON without a trailing newline yet; further bytes trigger reset. */
   readonly awaitingNewline: boolean;
-  /** True when that unterminated valid JSON line ended with a bare `\r` that a later `\n` would turn into CRLF. */
-  readonly trailingCarriageReturn?: boolean;
 }
 
 export type JsonlDeltaResult =
@@ -216,52 +249,25 @@ export async function readJsonlDelta(
     };
   }
 
+  if (from.awaitingNewline) {
+    // An unterminated valid JSON line at EOF is rare; any further bytes (LF, CRLF, or edits) fall back to reset.
+    return { status: "changed" };
+  }
+
   const rawBytes = await readBytes(platform, path, { start: from.offset, end: endSize }, options);
   if (rawBytes.byteLength < endSize - from.offset) {
     // Concurrent truncation shrank the file between `stat` and `readBytes`.
     return { status: "changed" };
   }
-  let slice = rawBytes;
-  let startOffset = from.offset;
-  let startLine = from.line;
-  let awaitingNewline = from.awaitingNewline;
-  let trailingCarriageReturn = from.trailingCarriageReturn === true;
-
-  if (awaitingNewline) {
-    const first = rawBytes[0];
-    if (first === 0x0a) {
-      if (trailingCarriageReturn) {
-        // Appending `\n` onto a bare `\r` turns it into CRLF, shortening the previous line's `source.length` by 1.
-        return { status: "changed" };
-      }
-      slice = rawBytes.subarray(1);
-      startOffset += 1;
-      startLine += 1;
-      awaitingNewline = false;
-      trailingCarriageReturn = false;
-    } else if (first === 0x0d) {
-      if (rawBytes.byteLength < 2 || rawBytes[1] !== 0x0a) {
-        // A lone `\r` (without `\n` yet) extends the previous line's `source.length` in full `splitLines`.
-        return { status: "changed" };
-      }
-      slice = rawBytes.subarray(2);
-      startOffset += 2;
-      startLine += 1;
-      awaitingNewline = false;
-      trailingCarriageReturn = false;
-    } else {
-      // Non-newline bytes appended onto an already-emitted unterminated JSON line mutate that line.
-      return { status: "changed" };
-    }
-  }
 
   const records: SourcedRecord[] = [];
   const skipped: SkippedRecord[] = [];
   let trailingSkip: SkippedRecord | undefined;
-  let committedOffset = startOffset;
-  let committedLine = startLine;
+  let committedOffset = from.offset;
+  let committedLine = from.line;
+  let awaitingNewline = false;
 
-  for await (const line of splitLines(singleChunk(slice), { startOffset, startLine })) {
+  for await (const line of splitLines(singleChunk(rawBytes), { startOffset: from.offset, startLine: from.line })) {
     options.signal?.throwIfAborted();
     const terminated = line.terminator.length > 0;
     if (!line.text.trim()) {
@@ -279,12 +285,10 @@ export async function readJsonlDelta(
       if (terminated) {
         committedOffset = line.offset + line.byteLength + line.terminator.length;
         committedLine = line.lineNumber + 1;
-        trailingCarriageReturn = false;
       } else {
         committedOffset = line.offset + line.byteLength;
         committedLine = line.lineNumber;
         awaitingNewline = true;
-        trailingCarriageReturn = line.text.endsWith("\r");
       }
     } catch {
       const skip: SkippedRecord = { reason: "invalid-json", source };
@@ -304,12 +308,11 @@ export async function readJsonlDelta(
     records,
     skipped,
     trailingSkip,
-    position: definedFields({
+    position: {
       offset: committedOffset,
       line: committedLine,
-      awaitingNewline,
-      trailingCarriageReturn: trailingCarriageReturn ? true : undefined
-    }),
+      awaitingNewline
+    },
     rawBytes
   };
 }

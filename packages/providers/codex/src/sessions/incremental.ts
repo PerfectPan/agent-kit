@@ -4,49 +4,43 @@ import {
   advanceFileCheckpoint,
   catchSessionRead,
   checkpointFromBytes,
+  createIncrementalStateStore,
   createTranscript,
   type FileCheckpoint,
   type IncrementalLoadOptions,
   type JsonlDeltaResult,
   type JsonlReadPosition,
+  markOrphanToolResults,
   mergeByTime,
   readBytes,
   readJsonlDelta,
+  readJsonlRecords,
   readProgress,
   type ReadProgress,
-  readSessionJsonl,
   type SessionPlatform,
   type SessionReadError,
   type SessionRef,
+  type SkippedRecord,
   sourceOf,
   timedRecord,
+  type TranscriptEvent,
   unknownFormatGeneration,
   verifyFileCheckpoint
 } from "@rivus/agent-kit-sessions/spi";
 import { CODEX_ID } from "../facts.js";
-import { FORK_REPLAY_START, stepForkReplay, trackForkReplayEnd } from "../records/fork-replay.js";
-import { codexPayload, codexRecord } from "../records/record.js";
 import {
   applyCodexSessionMeta,
+  applySpawnLinks,
+  buildCodexEvents,
   buildCodexSession,
   codexCapabilitiesFromFlags,
-  emptyCodexSessionFields,
-  shadowCompactions
-} from "./events.js";
-import {
-  applyOrphanToolResults,
-  applySpawnLinks,
-  buildAppendResponse,
-  buildEventsFromParts,
-  cloneSessionFields,
-  type CodexIncrementalState,
-  type CodexSpawnCandidate,
+  type CodexSessionFields,
+  type CodexTranslatedState,
   collectEventMetadata,
-  combineSkipped,
-  readState,
-  recordSpawnData,
-  saveState
-} from "./incremental-state.js";
+  collectSpawnData,
+  shadowCompactions,
+  translateCodexWithState
+} from "./events.js";
 import { createCodexTranslation } from "./translation.js";
 
 const AGENT = CODEX_ID;
@@ -54,9 +48,56 @@ const INITIAL_POSITION: JsonlReadPosition = { offset: 0, line: 1, awaitingNewlin
 
 type SessionFileStat = NonNullable<Awaited<ReturnType<SessionPlatform["fs"]["stat"]>>>;
 
+interface CodexIncrementalState extends CodexTranslatedState {
+  readonly path: string;
+  readonly sessionId: string | undefined;
+  readonly checkpoint: FileCheckpoint;
+  readonly position: JsonlReadPosition;
+  readonly lastObservedSize: number;
+  readonly allTimeless: boolean;
+  readonly lastTime: number | undefined;
+  readonly translateSkipped: readonly SkippedRecord[];
+  readonly jsonSkipped: readonly SkippedRecord[];
+  readonly trailingSkip: SkippedRecord | undefined;
+}
+
 type DeltaStepResult =
   | { readonly status: "reset" }
   | { readonly status: "result"; readonly value: Result<AdapterTranscriptUpdate, SessionReadError> };
+
+const stateStore = createIncrementalStateStore<CodexIncrementalState>();
+
+function combineSkipped(
+  translateSkipped: readonly SkippedRecord[],
+  jsonSkipped: readonly SkippedRecord[],
+  trailingSkip: SkippedRecord | undefined
+): SkippedRecord[] {
+  return trailingSkip === undefined
+    ? [...translateSkipped, ...jsonSkipped]
+    : [...translateSkipped, ...jsonSkipped, trailingSkip];
+}
+
+function buildAppendResponse(state: CodexIncrementalState, events: TranscriptEvent[]): AdapterTranscriptUpdate {
+  const session = buildCodexSession(state.session, state.path);
+  const capabilities = codexCapabilitiesFromFlags(session, state.flags);
+  const agents = applySpawnLinks(
+    state.translation.agents,
+    state.translation.agentByPath,
+    state.spawnCalls,
+    state.spawnCandidates
+  );
+  return {
+    kind: "append",
+    agent: CODEX_ID,
+    ...definedFields({ agentVersion: state.session.agentVersion || undefined }),
+    session,
+    capabilities,
+    agents,
+    events,
+    skipped: combineSkipped(state.translateSkipped, state.jsonSkipped, state.trailingSkip),
+    state: stateStore.save(state)
+  };
+}
 
 function stepIncremental(
   previous: CodexIncrementalState,
@@ -75,15 +116,22 @@ function stepIncremental(
   const nextJsonSkipped = delta.skipped.length > 0 ? [...previous.jsonSkipped, ...delta.skipped] : previous.jsonSkipped;
 
   if (delta.records.length === 0) {
-    const nextState: CodexIncrementalState = {
-      ...previous,
-      checkpoint: nextCheckpoint,
-      position: delta.position,
-      lastObservedSize: observedSize,
-      jsonSkipped: nextJsonSkipped,
-      trailingSkip: delta.trailingSkip
+    return {
+      status: "result",
+      value: ok(
+        buildAppendResponse(
+          {
+            ...previous,
+            checkpoint: nextCheckpoint,
+            position: delta.position,
+            lastObservedSize: observedSize,
+            jsonSkipped: nextJsonSkipped,
+            trailingSkip: delta.trailingSkip
+          },
+          []
+        )
+      )
     };
-    return { status: "result", value: ok(buildAppendResponse(nextState, [])) };
   }
 
   const timed = delta.records.map(timedRecord);
@@ -97,7 +145,7 @@ function stepIncremental(
     initial: previous.translation,
     rejectRetroactive: true
   });
-  const nextSession = cloneSessionFields(previous.session);
+  const nextSession: CodexSessionFields = { ...previous.session };
   let lastTime = previous.lastTime;
 
   for (const entry of timed) {
@@ -119,25 +167,20 @@ function stepIncremental(
     applyCodexSessionMeta(nextSession, outcome, ts);
   }
 
-  const { events: newEvents, emitted } = buildEventsFromParts(translation.parts);
+  const { events: newEvents, emitted } = buildCodexEvents(translation.parts);
   if (baseEventCount === 0 && newEvents.some((event) => event.kind === "compaction")) {
     shadowCompactions(newEvents, emitted);
   }
 
   const nextSpawnCalls = new Map(previous.spawnCalls);
   const nextSpawnCandidates = [...previous.spawnCandidates];
-  for (const event of newEvents) {
-    const info = emitted.get(event);
-    if (info !== undefined) {
-      recordSpawnData(event, info, nextSpawnCalls, nextSpawnCandidates);
-    }
-  }
+  collectSpawnData(newEvents, emitted, nextSpawnCalls, nextSpawnCandidates);
 
   const nextFlags = { ...previous.flags };
   collectEventMetadata(newEvents, nextSession, nextFlags);
 
   const nextSeenToolCalls = new Set(previous.seenToolCalls);
-  applyOrphanToolResults(newEvents, nextSeenToolCalls);
+  markOrphanToolResults(newEvents, nextSeenToolCalls);
   for (let index = 0; index < newEvents.length; index += 1) {
     newEvents[index]!.seq = baseEventCount + index;
   }
@@ -151,8 +194,8 @@ function stepIncremental(
       : previous.translateSkipped;
 
   const nextState: CodexIncrementalState = {
-    refPath: previous.refPath,
-    refSessionId: previous.refSessionId,
+    path: previous.path,
+    sessionId: previous.sessionId,
     checkpoint: nextCheckpoint,
     position: delta.position,
     lastObservedSize: observedSize,
@@ -181,98 +224,44 @@ function translateFullReset(
   signal: AbortSignal | undefined
 ): Result<AdapterTranscriptUpdate, SessionReadError> {
   const timed = delta.records.map(timedRecord);
-  let lastTime: number | undefined;
-  for (const entry of timed) {
-    if (entry.time !== undefined) {
-      lastTime = entry.time;
-    }
+  const lastTime = timed.findLast((entry) => entry.time !== undefined)?.time;
+  const translated = translateCodexWithState(
+    mergeByTime([timed]),
+    definedFields({ sessionId: ref.sessionId, path: ref.path }),
+    signal,
+    tracking !== undefined
+  );
+  if (!translated.ok) {
+    return translated;
   }
-  const stamped = mergeByTime([timed]);
-
-  let forkState = FORK_REPLAY_START;
-  const forkEndTracker = trackForkReplayEnd();
-  for (const [index, { record, ts }] of stamped.entries()) {
-    const rec = codexRecord(record.value);
-    const payload = codexPayload(rec?.payload);
-    const forkStep = stepForkReplay(forkState, rec, payload, ts);
-    forkEndTracker.step(forkStep, index);
-    forkState = forkStep.state;
-  }
-  const forkEnd = forkEndTracker.end(stamped.length, forkState);
-  const forkDecided = forkEndTracker.isDecided();
-
-  const translation = createCodexTranslation({ retain: true });
-  const sessionFields = emptyCodexSessionFields(ref.sessionId);
-
-  for (const [index, { record, ts }] of stamped.entries()) {
-    signal?.throwIfAborted();
-    const outcome = translation.step(record, ts, { replayed: index < forkEnd, justEnded: index === forkEnd });
-    if (!outcome.ok) {
-      return err(unknownFormatGeneration(AGENT, record));
-    }
-    applyCodexSessionMeta(sessionFields, outcome, ts);
-  }
-
-  const { events, emitted } = buildEventsFromParts(translation.parts);
-  shadowCompactions(events, emitted);
-
-  const spawnCalls = new Map<string, string>();
-  const spawnCandidates: CodexSpawnCandidate[] = [];
-  for (const event of events) {
-    const info = emitted.get(event);
-    if (info !== undefined) {
-      recordSpawnData(event, info, spawnCalls, spawnCandidates);
-    }
-  }
-  const agents = applySpawnLinks(translation.agents, translation.agentByPath, spawnCalls, spawnCandidates);
-
-  const flags = { hasToolSnapshot: false, hasHooks: false, hasCompactionTokens: false };
-  collectEventMetadata(events, sessionFields, flags);
-
-  const seenToolCalls = new Set<string>();
-  applyOrphanToolResults(events, seenToolCalls);
-  for (let index = 0; index < events.length; index += 1) {
-    events[index]!.seq = index;
-  }
-
-  const translateSkipped = translation.skipped.map(({ reason, record }) => ({ reason, source: sourceOf(record) }));
-  const skipped = combineSkipped(translateSkipped, delta.skipped, delta.trailingSkip);
-  const session = buildCodexSession(sessionFields, ref.path);
-  const capabilities = codexCapabilitiesFromFlags(session, flags);
-  const transcript = createTranscript(AGENT, capabilities, {
-    events,
-    skipped,
-    session,
-    agents,
-    ...definedFields({ agentVersion: sessionFields.agentVersion || undefined })
-  });
+  const { parsed, capabilities, state: core } = translated.value;
+  const skipped = combineSkipped(parsed.skipped, delta.skipped, delta.trailingSkip);
+  const transcript = createTranscript(AGENT, capabilities, { ...parsed, skipped });
 
   signal?.throwIfAborted();
-  if (tracking === undefined) {
+  if (tracking === undefined || core === undefined) {
     return ok({ kind: "reset", transcript, state: undefined });
   }
-
   const state: CodexIncrementalState = {
-    refPath: ref.path,
-    refSessionId: ref.sessionId,
+    path: ref.path,
+    sessionId: ref.sessionId,
     checkpoint: tracking.checkpoint,
     position: delta.position,
     lastObservedSize: tracking.observedSize,
-    forkDecided,
+    forkDecided: core.forkDecided,
     allTimeless: lastTime === undefined,
     lastTime,
-    translation: translation.snapshot(),
-    session: sessionFields,
-    flags,
-    spawnCalls,
-    spawnCandidates,
-    seenToolCalls,
-    translateSkipped,
+    translation: core.translation,
+    session: core.session,
+    flags: core.flags,
+    spawnCalls: core.spawnCalls,
+    spawnCandidates: core.spawnCandidates,
+    seenToolCalls: core.seenToolCalls,
+    translateSkipped: parsed.skipped,
     jsonSkipped: [...delta.skipped],
     trailingSkip: delta.trailingSkip
   };
-
-  return ok({ kind: "reset", transcript, state: saveState(state) });
+  return ok({ kind: "reset", transcript, state: stateStore.save(state) });
 }
 
 async function fullReset(
@@ -294,11 +283,7 @@ async function fullReset(
     progress
   });
   if (delta.status !== "ok") {
-    const read = await readSessionJsonl(guarded, ref.path, options);
-    if (!read.ok) {
-      return read;
-    }
-    const { records, skipped } = read.value;
+    const { records, skipped } = await readJsonlRecords(guarded, ref.path, { signal: options.signal, progress });
     const resetDelta: Extract<JsonlDeltaResult, { readonly status: "ok" }> = {
       status: "ok",
       records,
@@ -357,7 +342,7 @@ export function loadCodexIncremental(
 ): Promise<Result<AdapterTranscriptUpdate, SessionReadError>> {
   return catchSessionRead(platform, ref.path, options.signal, async (guarded) => {
     const progress = readProgress(options.onProgress);
-    const previous = readState(options.state, ref);
+    const previous = stateStore.take(options.state, ref);
     if (previous !== undefined) {
       const resumed = await tryResume(guarded, ref, previous, options.signal, progress);
       if (resumed !== undefined) {

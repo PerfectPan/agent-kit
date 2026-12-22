@@ -8,7 +8,7 @@ export interface DshTextRecords {
   skipped: SkippedRecord[];
 }
 
-export function pushParsedDshLine(
+function pushParsedDshLine(
   line: string,
   source: SourcePointer,
   records: SourcedRecord[],

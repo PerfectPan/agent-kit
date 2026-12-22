@@ -13,10 +13,12 @@ export {
 export {
   type FileCheckpoint,
   type FileCheckpointVerification,
+  type IncrementalStateStore,
   type JsonlDeltaResult,
   type JsonlReadPosition,
   advanceFileCheckpoint,
   checkpointFromBytes,
+  createIncrementalStateStore,
   readJsonlDelta,
   sameFileIdentity,
   verifyFileCheckpoint

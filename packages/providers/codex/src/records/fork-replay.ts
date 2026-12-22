@@ -50,6 +50,8 @@ export const FORK_REPLAY_START: ForkReplayState = { phase: "start" };
 export interface ForkReplayScan {
   /** The number of records at the start of the rollout that replay a parent session's history. */
   readonly end: number;
+  /** Whether the replay boundary is settled so later records cannot change `end`. */
+  readonly decided: boolean;
   readonly records: readonly (CodexRecordValue | undefined)[];
   readonly payloads: readonly (CodexPayloadValue | undefined)[];
 }
@@ -211,5 +213,5 @@ export function scanForkReplay(stamped: readonly StampedRecord[]): ForkReplaySca
     end.step(step, index);
     state = step.state;
   }
-  return { end: end.end(stamped.length, state), records, payloads };
+  return { end: end.end(stamped.length, state), decided: end.isDecided(), records, payloads };
 }
