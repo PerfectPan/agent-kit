@@ -218,14 +218,13 @@ async function restrictedPlugins(copy: string, env?: NodeJS.ProcessEnv): Promise
   const folder = "packages/sessions";
   const config = join(copy, folder, "vite.config.ts");
   const original = readFileSync(config, "utf8");
-  const restricted = original.replace(
-    "withBoundaryLint(lint, import.meta.url)",
-    '{ ...withBoundaryLint(lint, import.meta.url), plugins: ["typescript"] }'
-  );
-  if (restricted === original) {
-    throw new Error("The plugin fixture could not replace sessions' top-level plugins");
-  }
-  writeFileSync(config, restricted);
+  const restricted = [
+    'import { fmt, lint } from "@perfectpan/lint-config/vite-plus";',
+    'import { defineConfig } from "vite-plus";',
+    'import { withBoundaryLint } from "../../infra/architecture/lint.ts";',
+    'export default defineConfig({ fmt, lint: { ...withBoundaryLint(lint, import.meta.url), plugins: ["typescript"] } });'
+  ].join("\n");
+  writeFileSync(config, `${restricted}\n`);
   writeFileSync(join(copy, folder, "src/plugin-node.ts"), 'export { readFile } from "node:fs/promises";\n');
   writeFileSync(join(copy, folder, "src/plugin-plain.ts"), 'export { ok } from "@rivus/agent-kit-catalog/public";\n');
   try {
