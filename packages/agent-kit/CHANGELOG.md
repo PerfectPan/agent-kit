@@ -1,5 +1,18 @@
 # Change Log - @rivus/agent-kit
 
+## 0.32.0
+
+### Minor Changes
+
+- [#411](https://github.com/PerfectPan/agent-kit/pull/411) [`ed51d17`](https://github.com/PerfectPan/agent-kit/commit/ed51d172483810dbeddd707beb689dc65fba8fd0) Thanks [@nyx-cell](https://github.com/nyx-cell)! - Add incremental transcript reading (`loadTranscriptIncremental` and `applyTranscriptUpdate`) on `@rivus/agent-kit/transcript` with opaque `TranscriptCursor` support for Claude Code, Codex, and DeepSeek Harness, and automatic full-read `'reset'` fallback for all other adapters and invalidation cases.
+
+### Patch Changes
+
+- [#405](https://github.com/PerfectPan/agent-kit/pull/405) [`fe243a1`](https://github.com/PerfectPan/agent-kit/commit/fe243a17bc9fb2e2b06f829ff2c315e4505fecb6) Thanks [@renovate](https://github.com/apps/renovate)! - Updated dependency `@agentclientprotocol/sdk` to `2.12.1`.
+  Updated dependency `@decimalturn/toml-patch` to `^3.3.5`.
+
+- [#402](https://github.com/PerfectPan/agent-kit/pull/402) [`1075611`](https://github.com/PerfectPan/agent-kit/commit/107561158072e0c99b04a7eae2971721d7dcb3b4) Thanks [@github-actions](https://github.com/apps/github-actions)! - Update the LiteLLM price snapshot of `/cost/prices` to `2026-12-21+18414b517f4a120286cfdb5699a80882031db6ab+81d7beae5986`.
+
 ## 0.31.0
 
 ### Minor Changes
