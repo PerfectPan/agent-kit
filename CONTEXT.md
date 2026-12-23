@@ -68,6 +68,12 @@ The totals of a Session: turns, requests, tokens, durations, compactions and sub
 **Transcript**:
 The ordered TranscriptEvents of a Session, merged from all its files, with the records that were skipped.
 
+**TranscriptCursor**:
+An opaque handle returned by `loadTranscriptIncremental` that carries the resolved agent, path, and adapter-private state needed to advance from the previous read position. Each cursor is single-use; reusing a consumed cursor, passing one for another session, or passing an unknown handle falls back cleanly to a full `'reset'`.
+
+**TranscriptUpdate**:
+The result of one `loadTranscriptIncremental` step: either `{ kind: "append", events, session, capabilities, agents, skipped, cursor }` when only new tail events were added, or `{ kind: "reset", transcript, cursor }` whenever earlier events changed, the source was rewritten or truncated, or the adapter has no incremental reader. Folding updates with `applyTranscriptUpdate` yields the exact same `Transcript` as `loadTranscript`.
+
 **TranscriptEvent**:
 One event in a Transcript. Its `kind` is one of `user`, `assistant`, `reasoning`, `tool_call`, `tool_result`, `request`, `system`, `compaction`, `hook`, `unknown`, and it determines the type of its `payload` (`TranscriptEventPayloads` maps each kind to that type); a payload may carry fields of the agent's own beyond that type. Events form a flat list and reference each other by id.
 _Avoid_: thinking (use reasoning), message as the general word for an event

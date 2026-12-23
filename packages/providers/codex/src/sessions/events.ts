@@ -25,7 +25,7 @@ import { type CodexHistoryItemValue } from "../records/record.js";
 import { codexSessionStem } from "../layout.js";
 import { scanForkReplay } from "../records/fork-replay.js";
 import { textFrom } from "./response-items.js";
-import { createCodexTranslation } from "./translation.js";
+import { type CodexPart, type CodexStep, type CodexTranslationState, createCodexTranslation } from "./translation.js";
 import * as z from "zod/mini";
 
 const AGENT = CODEX_ID;
@@ -40,12 +40,7 @@ const BASE_CAPABILITIES: readonly Capability[] = [
   "subagents"
 ];
 
-/**
- * Everything a Codex transcript can list. `systemPrompt` is `session_meta.base_instructions.text`, which older
- * rollouts leave out. Tool schemas are the `additional_tools` items Codex records when it adds tools to the thread;
- * hooks are the `hook_started`/`hook_completed` events of configured hooks; `compactionTokens` is the input-token
- * count a `compacted` record snapshots. A transcript lists each only when its file records it.
- */
+/** Everything a Codex transcript can list; optional entries appear only when the rollout records them. */
 export const CODEX_CAPABILITIES: readonly Capability[] = [
   ...BASE_CAPABILITIES,
   "compactionTokens",
@@ -54,41 +49,55 @@ export const CODEX_CAPABILITIES: readonly Capability[] = [
   "toolSchemas"
 ];
 
-/** The capabilities one translated transcript shows. */
-export function codexCapabilities(session: TranscriptSession, events: readonly TranscriptEvent[]): Capability[] {
+export interface CodexCapabilityFlags {
+  readonly hasToolSnapshot: boolean;
+  readonly hasHooks: boolean;
+  readonly hasCompactionTokens: boolean;
+}
+
+/** Computes a transcript's capabilities from session metadata and precomputed event flags. */
+export function codexCapabilitiesFromFlags(session: TranscriptSession, flags: CodexCapabilityFlags): Capability[] {
   const seen = new Set<Capability>(BASE_CAPABILITIES);
   if (session.systemPrompt) {
     seen.add("systemPrompt");
   }
-  if (session.tools !== undefined || latestSnapshot(events, snapshotHasTools) !== undefined) {
+  if (session.tools !== undefined || flags.hasToolSnapshot) {
     seen.add("toolSchemas");
   }
-  if (events.some((event) => event.kind === "hook")) {
+  if (flags.hasHooks) {
     seen.add("hooks");
   }
-  if (
-    events.some(
-      (event) =>
-        event.kind === "compaction" && (event.payload.preTokens !== undefined || event.payload.postTokens !== undefined)
-    )
-  ) {
+  if (flags.hasCompactionTokens) {
     seen.add("compactionTokens");
   }
   return [...seen];
 }
 
+/** The capabilities one translated transcript shows. */
+export function codexCapabilities(session: TranscriptSession, events: readonly TranscriptEvent[]): Capability[] {
+  return codexCapabilitiesFromFlags(session, {
+    hasToolSnapshot: latestSnapshot(events, snapshotHasTools) !== undefined,
+    hasHooks: events.some((event) => event.kind === "hook"),
+    hasCompactionTokens: events.some(
+      (event) =>
+        event.kind === "compaction" && (event.payload.preTokens !== undefined || event.payload.postTokens !== undefined)
+    )
+  });
+}
+
 /** What the translator keeps per event about the item that produced it, for the passes after the loop. */
-interface CodexItemInfo {
-  /** The ids Codex gave the item: its own `id` and `call_id`, non-empty. */
+export interface CodexItemInfo {
   ids: readonly string[];
-  /** The `callId` of the event's payload, as the item emitter wrote it. */
   callId?: string;
-  /** The tool output of the event's payload, as the item emitter wrote it, read for the spawn link. */
   output?: unknown;
-  /** The `text` the event's payload carries, when the item gave it one. */
   text?: string;
-  /** The `replacement_history` of a `compacted` record. */
   history?: (CodexHistoryItemValue | undefined)[];
+}
+
+export interface CodexSpawnCandidate {
+  readonly callId: string;
+  readonly agentId: string | undefined;
+  readonly taskName: string | undefined;
 }
 
 export interface CodexTranslateOptions {
@@ -116,17 +125,14 @@ const ITEM_KIND: Readonly<Record<string, TranscriptEventKind>> = {
   agent_message: "system"
 };
 
-/** The event kind a history item was translated to; a call and its output share a `call_id` but not a kind. */
 function itemKind(item: CodexHistoryItemValue): TranscriptEventKind | undefined {
   const type = item.type ?? "";
   return type === "message" ? HISTORY_KIND[item.role ?? ""] : ITEM_KIND[type];
 }
 
 /**
- * The events a `replacement_history` keeps. Each item keeps at most one event, the latest one it matches that no
- * other item keeps, so two equal messages stay two only when the history has them twice. An item whose id an earlier
- * event carries matches by id; any other item (no id, or one Codex assigned anew) by role and text. Items matching by
- * id choose first, so a text match never takes the event an id names.
+ * Events a `replacement_history` keeps. Each item keeps at most one unclaimed event (latest match).
+ * Items matching an id seen earlier choose first so a role/text match never steals an id-matched event.
  */
 function keptEvents(
   candidates: readonly TranscriptEvent[],
@@ -163,7 +169,7 @@ function keptEvents(
 }
 
 /** A `compacted` record removes the earlier events of its lane that its `replacement_history` does not keep. */
-function shadowCompactions(
+export function shadowCompactions(
   events: readonly TranscriptEvent[],
   emitted: ReadonlyMap<TranscriptEvent, CodexItemInfo>
 ): void {
@@ -188,14 +194,10 @@ function shadowCompactions(
   }
 }
 
-/** A spawn result: the spawn_agent tool's JSON output, or the object it already was. */
 const SpawnResult = z.looseObject({ agent_id: lenient(z.string()), task_name: lenient(z.string()) });
-
-/** The spawn result as the transcript carries it: the object, or the JSON text of one. */
 const SpawnOutput = z.union([SpawnResult, lenient(z.string())]);
 
-/** The spawn result of a `spawn_agent` call, whichever way the transcript carried it; a malformed one reads as absent. */
-function spawnResultOf(output: unknown): z.output<typeof SpawnResult> | undefined {
+function spawnResultOf(output: unknown): { readonly agent_id?: string; readonly task_name?: string } | undefined {
   const decoded = z.safeParse(SpawnOutput, output).data;
   if (decoded === undefined) {
     return undefined;
@@ -211,97 +213,137 @@ function spawnResultOf(output: unknown): z.output<typeof SpawnResult> | undefine
   return decoded;
 }
 
-/**
- * Sets each subagent lane's `spawnEventId` to the `spawn_agent` call whose result names it: by `agent_id` (the
- * lane id), or by `task_name`, which newer Codex sets to the `agent_path` of the subagent's activity records.
- */
-function linkSpawns(
+/** Collects `spawn_agent` calls and result candidates from translated events for subagent lane linking. */
+export function collectSpawnData(
   events: readonly TranscriptEvent[],
-  agents: readonly Lane[],
-  agentByPath: ReadonlyMap<string, string>,
-  emitted: ReadonlyMap<TranscriptEvent, CodexItemInfo>
+  emitted: ReadonlyMap<TranscriptEvent, CodexItemInfo>,
+  spawnCalls: Map<string, string>,
+  spawnCandidates: CodexSpawnCandidate[]
 ): void {
-  const spawns = new Map<string, TranscriptEvent>();
   for (const event of events) {
+    const info = emitted.get(event);
+    if (info === undefined) {
+      continue;
+    }
     if (event.kind === "tool_call" && event.payload.name === "spawn_agent") {
-      spawns.set(emitted.get(event)?.callId ?? "", event);
-    }
-  }
-  const spawnOf = new Map<string, TranscriptEvent>();
-  for (const event of events) {
-    const spawn = event.kind === "tool_result" ? spawns.get(emitted.get(event)?.callId ?? "") : undefined;
-    const result = spawn ? spawnResultOf(emitted.get(event)?.output) : undefined;
-    const agentId = result?.agent_id ?? agentByPath.get(result?.task_name ?? "");
-    if (spawn && agentId && !spawnOf.has(agentId)) {
-      spawnOf.set(agentId, spawn);
-    }
-  }
-  for (const agent of agents) {
-    const spawn = spawnOf.get(agent.id);
-    if (agent.id !== MAIN_LANE_ID && spawn) {
-      agent.spawnEventId = spawn.id;
+      spawnCalls.set(info.callId ?? "", event.id);
+    } else if (event.kind === "tool_result") {
+      const result = spawnResultOf(info.output);
+      if (result !== undefined && (result.agent_id !== undefined || result.task_name !== undefined)) {
+        spawnCandidates.push({ callId: info.callId ?? "", agentId: result.agent_id, taskName: result.task_name });
+      }
     }
   }
 }
 
-/**
- * Translates the records of one rollout, stamped in file order (`mergeByTime([records])`), into transcript events.
- * The record dispatch — envelope resolution, the bare-item fallback, `codexRecordUsage` and its duplicate response
- * ids, the fork replay skips, request placement and its windows, `turn_aborted`'s interrupted request, the subagent
- * lanes and the item events — is `createCodexTranslation`'s, which the summarize pass shares; this function adds the
- * session extraction, the event identities and the passes after the loop.
- *
- * Event ids are the item's own `id`, else `L<line>`: a session is one rollout, so the line is unique, and the file
- * name would repeat its 70 characters on every id. Codex logs usage after the call's output, so each usage record
- * becomes a `request` placed before that output. `scanForkReplay` decides which records a forked rollout copied from
- * its parent, whose turn durations are skipped too.
- */
-export function translateCodexRecords(
-  stamped: readonly StampedRecord[],
-  options: CodexTranslateOptions = {}
-): Result<ParsedTranscript, UnknownFormatGeneration> {
-  const translation = createCodexTranslation({ retain: true });
-  const emitted = new Map<TranscriptEvent, CodexItemInfo>();
-  const replay = scanForkReplay(stamped);
-  let sessionId = options.sessionId;
-  let cwd: string | undefined;
-  let title: string | undefined;
-  let agentVersion: string | undefined;
-  let systemPrompt: string | undefined;
-  let seenMeta = false;
-  let startedAt: number | undefined;
-  let endedAt: number | undefined;
-
-  for (const [index, { record, ts }] of stamped.entries()) {
-    const outcome = translation.step(record, ts, { replayed: index < replay.end, justEnded: index === replay.end });
-    if (!outcome.ok) {
-      return err(unknownFormatGeneration(AGENT, record));
-    }
-    // A legacy header (no envelope) carries no event and no time the session keeps.
-    if (outcome.envelope !== undefined) {
-      startedAt = Math.min(startedAt ?? ts, ts);
-      endedAt = Math.max(endedAt ?? ts, ts);
-    }
-    if (outcome.envelope === "session_meta") {
-      // A forked or resumed rollout repeats earlier sessions' `session_meta`; the first one is this file's.
-      sessionId ??= outcome.payload.id ?? outcome.payload.session_id;
-      cwd ??= outcome.payload.cwd;
-      agentVersion ??= outcome.payload.cli_version;
-      if (!seenMeta) {
-        seenMeta = true;
-        systemPrompt = outcome.payload.base_instructions?.text;
-      }
-    }
-    if (outcome.envelope === undefined && outcome.rec?.record_type === undefined) {
-      // An older rollout's header names the session; a `record_type` marker names nothing.
-      sessionId ??= outcome.rec?.id;
-    }
-    if (!title && outcome.titleCandidate !== undefined) {
-      title = outcome.titleCandidate.slice(0, 80);
+/** Links each subagent lane to the `spawn_agent` call whose result names it, returning fresh lane copies. */
+export function applySpawnLinks(
+  agents: readonly Lane[],
+  agentByPath: ReadonlyMap<string, string>,
+  spawnCalls: ReadonlyMap<string, string>,
+  spawnCandidates: readonly CodexSpawnCandidate[]
+): Lane[] {
+  const spawnOf = new Map<string, string>();
+  for (const candidate of spawnCandidates) {
+    const spawnEventId = spawnCalls.get(candidate.callId);
+    const agentId = candidate.agentId ?? agentByPath.get(candidate.taskName ?? "");
+    if (spawnEventId && agentId && !spawnOf.has(agentId)) {
+      spawnOf.set(agentId, spawnEventId);
     }
   }
+  return agents.map((agent) => {
+    const spawnEventId = agent.id !== MAIN_LANE_ID ? spawnOf.get(agent.id) : undefined;
+    return spawnEventId === undefined ? { ...agent } : { ...agent, spawnEventId };
+  });
+}
 
-  const events = translation.parts.map((part) => {
+/** Running session metadata extracted across records of one Codex rollout. */
+export interface CodexSessionFields {
+  sessionId: string | undefined;
+  cwd: string | undefined;
+  title: string | undefined;
+  agentVersion: string | undefined;
+  systemPrompt: string | undefined;
+  seenMeta: boolean;
+  startedAt: number | undefined;
+  endedAt: number | undefined;
+  tools: unknown[] | undefined;
+}
+
+/** Updates running `session.tools` and capability flags from a batch of translated events. */
+export function collectEventMetadata(
+  events: readonly TranscriptEvent[],
+  session: CodexSessionFields,
+  flags: { hasToolSnapshot: boolean; hasHooks: boolean; hasCompactionTokens: boolean }
+): void {
+  for (const event of events) {
+    const snapshot = promptSnapshot(event);
+    if (snapshot !== undefined) {
+      if (event.agentId === undefined) {
+        session.tools = snapshot.tools;
+      }
+      if (snapshotHasTools(snapshot)) {
+        flags.hasToolSnapshot = true;
+      }
+    }
+    if (event.kind === "hook") {
+      flags.hasHooks = true;
+    }
+    if (
+      event.kind === "compaction" &&
+      (event.payload.preTokens !== undefined || event.payload.postTokens !== undefined)
+    ) {
+      flags.hasCompactionTokens = true;
+    }
+  }
+}
+
+/** Applies one stepped record's session metadata updates onto `fields`. */
+export function applyCodexSessionMeta(fields: CodexSessionFields, outcome: CodexStep, ts: number): void {
+  // A legacy header (no envelope) carries no event and no time the session keeps.
+  if (outcome.envelope !== undefined) {
+    fields.startedAt = Math.min(fields.startedAt ?? ts, ts);
+    fields.endedAt = Math.max(fields.endedAt ?? ts, ts);
+  }
+  if (outcome.envelope === "session_meta") {
+    // A forked or resumed rollout repeats earlier sessions' `session_meta`; the first one is this file's.
+    fields.sessionId ??= outcome.payload.id ?? outcome.payload.session_id;
+    fields.cwd ??= outcome.payload.cwd;
+    fields.agentVersion ??= outcome.payload.cli_version;
+    if (!fields.seenMeta) {
+      fields.seenMeta = true;
+      fields.systemPrompt = outcome.payload.base_instructions?.text;
+    }
+  }
+  if (outcome.envelope === undefined && outcome.rec?.record_type === undefined) {
+    // An older rollout's header names the session; a `record_type` marker names nothing.
+    fields.sessionId ??= outcome.rec?.id;
+  }
+  if (!fields.title && outcome.titleCandidate !== undefined) {
+    fields.title = outcome.titleCandidate.slice(0, 80);
+  }
+}
+
+/** Builds a `TranscriptSession` snapshot from running Codex session fields and optional fallback path. */
+export function buildCodexSession(fields: CodexSessionFields, path: string | undefined): TranscriptSession {
+  return definedFields({
+    id: fields.sessionId ?? (path === undefined ? undefined : codexSessionStem(path) || "unknown") ?? "unknown",
+    title: fields.title || undefined,
+    cwd: fields.cwd || undefined,
+    startedAt: fields.startedAt,
+    endedAt: fields.endedAt,
+    systemPrompt: fields.systemPrompt || undefined,
+    tools: fields.tools
+  });
+}
+
+/** Materializes `TranscriptEvent`s and their side-channel item info from translated `CodexPart`s. */
+export function buildCodexEvents(parts: readonly CodexPart[]): {
+  events: TranscriptEvent[];
+  emitted: Map<TranscriptEvent, CodexItemInfo>;
+} {
+  const emitted = new Map<TranscriptEvent, CodexItemInfo>();
+  const events = parts.map((part) => {
     const event = baseEvent(part.record, part.kind, part.payload, {
       id: part.id,
       ts: part.ts,
@@ -317,35 +359,102 @@ export function translateCodexRecords(
     });
     return event;
   });
+  return { events, emitted };
+}
 
-  shadowCompactions(events, emitted);
-  linkSpawns(events, translation.agents, translation.agentByPath, emitted);
-  // The main lane's latest snapshot carries the session's tool schemas, the way a later snapshot replaces an
-  // earlier one; a snapshot that records no `tools` clears them.
-  let tools: unknown[] | undefined;
-  for (const event of events) {
-    const snapshot = promptSnapshot(event);
-    if (event.agentId === undefined && snapshot !== undefined) {
-      tools = snapshot.tools;
+export interface CodexTranslatedState {
+  readonly forkDecided: boolean;
+  readonly translation: CodexTranslationState;
+  readonly session: CodexSessionFields;
+  readonly flags: CodexCapabilityFlags;
+  readonly spawnCalls: ReadonlyMap<string, string>;
+  readonly spawnCandidates: readonly CodexSpawnCandidate[];
+  readonly seenToolCalls: ReadonlySet<string>;
+}
+
+export interface CodexTranslatedResult {
+  readonly parsed: ParsedTranscript;
+  readonly capabilities: Capability[];
+  readonly state: CodexTranslatedState | undefined;
+}
+
+/**
+ * Shared full-translation path for both `load` and incremental `reset`: runs fork replay detection, record dispatch,
+ * compaction shadowing, subagent spawn linking, metadata/flag collection, orphan marking, and seq assignment.
+ */
+export function translateCodexWithState(
+  stamped: readonly StampedRecord[],
+  options: CodexTranslateOptions = {},
+  signal?: AbortSignal,
+  captureState = false
+): Result<CodexTranslatedResult, UnknownFormatGeneration> {
+  const translation = createCodexTranslation({ retain: true });
+  const replay = scanForkReplay(stamped);
+  const fields: CodexSessionFields = {
+    sessionId: options.sessionId,
+    cwd: undefined,
+    title: undefined,
+    agentVersion: undefined,
+    systemPrompt: undefined,
+    seenMeta: false,
+    startedAt: undefined,
+    endedAt: undefined,
+    tools: undefined
+  };
+
+  for (const [index, { record, ts }] of stamped.entries()) {
+    signal?.throwIfAborted();
+    const outcome = translation.step(record, ts, { replayed: index < replay.end, justEnded: index === replay.end });
+    if (!outcome.ok) {
+      return err(unknownFormatGeneration(AGENT, record));
     }
+    applyCodexSessionMeta(fields, outcome, ts);
   }
-  const session: TranscriptSession = definedFields({
-    id:
-      sessionId ?? (options.path === undefined ? undefined : codexSessionStem(options.path) || "unknown") ?? "unknown",
-    title: title || undefined,
-    cwd: cwd || undefined,
-    startedAt,
-    endedAt,
-    systemPrompt: systemPrompt || undefined,
-    tools
-  });
-  markOrphanToolResults(events);
+
+  const { events, emitted } = buildCodexEvents(translation.parts);
+  shadowCompactions(events, emitted);
+
+  const spawnCalls = new Map<string, string>();
+  const spawnCandidates: CodexSpawnCandidate[] = [];
+  collectSpawnData(events, emitted, spawnCalls, spawnCandidates);
+  const agents = applySpawnLinks(translation.agents, translation.agentByPath, spawnCalls, spawnCandidates);
+
+  const flags = { hasToolSnapshot: false, hasHooks: false, hasCompactionTokens: false };
+  collectEventMetadata(events, fields, flags);
+
+  const seenToolCalls = new Set<string>();
+  markOrphanToolResults(events, seenToolCalls);
   assignSeq(events);
-  return ok({
+
+  const session = buildCodexSession(fields, options.path);
+  const parsed: ParsedTranscript = {
     events,
     skipped: translation.skipped.map(({ reason, record }) => ({ reason, source: sourceOf(record) })),
     session,
-    agents: [...translation.agents],
-    ...(agentVersion ? { agentVersion } : {})
-  });
+    agents,
+    ...definedFields({ agentVersion: fields.agentVersion || undefined })
+  };
+  const state = captureState
+    ? {
+        forkDecided: replay.decided,
+        translation: translation.snapshot(),
+        session: fields,
+        flags,
+        spawnCalls,
+        spawnCandidates,
+        seenToolCalls
+      }
+    : undefined;
+  return ok({ parsed, capabilities: codexCapabilitiesFromFlags(session, flags), state });
+}
+
+/**
+ * Translates one rollout's records, stamped in file order (`mergeByTime([records])`), into transcript events.
+ */
+export function translateCodexRecords(
+  stamped: readonly StampedRecord[],
+  options: CodexTranslateOptions = {}
+): Result<ParsedTranscript, UnknownFormatGeneration> {
+  const result = translateCodexWithState(stamped, options, undefined, false);
+  return result.ok ? ok(result.value.parsed) : result;
 }

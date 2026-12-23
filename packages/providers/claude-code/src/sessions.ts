@@ -1,5 +1,5 @@
 import { CLAUDE_CODE_ID, CLAUDE_CODE_DISPLAY_NAME, CLAUDE_CODE_SESSION_SUFFIX } from "./facts.js";
-import { ok, type Result } from "@rivus/agent-kit-catalog/spi";
+import { definedFields, ok, type Result } from "@rivus/agent-kit-catalog/spi";
 
 import {
   CLAUDE_CODE_SESSION_FILES,
@@ -15,87 +15,174 @@ import {
   looksLikeClaudeCodeSession
 } from "./layout.js";
 import { previewClaudeCodeRecords } from "./sessions/preview.js";
-import { CLAUDE_CODE_CAPABILITIES, claudeCodeCapabilities, translateClaudeCodeRecords } from "./sessions/events.js";
+import {
+  CLAUDE_CODE_CAPABILITIES,
+  type ClaudeCodeTranslateOptions,
+  claudeCodeCapabilities,
+  translateClaudeCodeRecords
+} from "./sessions/events.js";
+import { loadClaudeCodeIncremental } from "./sessions/incremental.js";
 import { summarizeClaudeCodeRecords } from "./sessions/summarize.js";
 import type { SessionPromptsOptions, SessionRef, SessionSummaryWithPrompts } from "@rivus/agent-kit-sessions/spi";
 import {
+  catchIoFailure,
   catchSessionRead,
   createTranscript,
+  discoverSessions,
+  EDGE_BYTES,
   mergeByTime,
   mergeByTimeStream,
+  readBytes,
+  readJsonlRecords,
+  readJsonlStream,
+  readLines,
+  type ReadProgress,
+  readProgress,
   type SkippedRecord,
   type SourcedRecord,
   type TimedRecord,
-  type Transcript
+  timedRecord,
+  type Transcript,
+  walkFiles
 } from "@rivus/agent-kit-sessions/spi";
-import { timedRecord } from "@rivus/agent-kit-sessions/spi";
-import { discoverSessions } from "@rivus/agent-kit-sessions/spi";
-import { catchIoFailure } from "@rivus/agent-kit-sessions/spi";
-import { EDGE_BYTES, readLines } from "@rivus/agent-kit-sessions/spi";
-import { readJsonlRecords, readJsonlStream } from "@rivus/agent-kit-sessions/spi";
-import { readBytes, type ReadProgress, readProgress } from "@rivus/agent-kit-sessions/spi";
-import { walkFiles } from "@rivus/agent-kit-sessions/spi";
 import type { LoadOptions, SessionAdapter, SessionPlatform, SessionReadError } from "@rivus/agent-kit-sessions/spi";
 
 const AGENT = CLAUDE_CODE_ID;
 
 const UTF8_BOM = [0xef, 0xbb, 0xbf];
 
-async function wholeFile(platform: SessionPlatform, path: string, reason: string): Promise<SkippedRecord> {
-  const size = (await platform.fs.stat(path))?.size ?? 0;
-  return { reason, source: { file: path, offset: 0, length: size, line: 1 } };
+export interface SubagentFileStamp {
+  readonly path: string;
+  readonly followSymlinks: boolean;
+  readonly stat: Awaited<ReturnType<SessionPlatform["fs"]["stat"]>>;
+}
+
+export interface SubagentFiles {
+  readonly subagentDir: string;
+  readonly subagentPaths: string[];
+  readonly fileStamps: SubagentFileStamp[];
+  readonly groups: SourcedRecord[][];
+  readonly agentForFile: Map<string, string>;
+  readonly metas: Map<string, ClaudeCodeAgentMeta>;
+  readonly skipped: SkippedRecord[];
+}
+
+export async function listSubagentFiles(
+  platform: SessionPlatform,
+  dir: string,
+  signal: AbortSignal | undefined,
+  match: (name: string) => boolean = () => true
+): Promise<string[]> {
+  if ((await platform.fs.stat(dir, { followSymlinks: true }))?.kind !== "dir") {
+    return [];
+  }
+  return walkFiles(platform, dir, { match, maxDepth: CLAUDE_CODE_SUBAGENT_DEPTH }, { signal });
+}
+
+async function readWholeFile(
+  platform: SessionPlatform,
+  path: string,
+  reason: string
+): Promise<{ stamp: SubagentFileStamp; skipped: SkippedRecord }> {
+  const stat = await platform.fs.stat(path);
+  const size = stat?.size ?? 0;
+  return {
+    stamp: { path, followSymlinks: false, stat },
+    skipped: { reason, source: { file: path, offset: 0, length: size, line: 1 } }
+  };
 }
 
 /**
  * Reads the session's subagent directory. Meta files and files that hold no records become whole-file skipped
  * records; a meta file that is not JSON is skipped as `invalid-json` and gives its lane no title.
+ * When `collectStamps` is true, stats each file before reading so concurrent writes are caught on the next check.
  */
-async function readSubagents(
+export async function readSubagents(
   platform: SessionPlatform,
   sessionPath: string,
   signal: AbortSignal | undefined,
-  progress: ReadProgress
-): Promise<Subagents> {
-  const out: Subagents = { groups: [], agentForFile: new Map(), metas: new Map(), skipped: [] };
-  const dir = claudeCodeSubagentDir(sessionPath);
-  if ((await platform.fs.stat(dir, { followSymlinks: true }))?.kind !== "dir") {
-    return out;
-  }
-  const files = await walkFiles(platform, dir, { match: () => true, maxDepth: CLAUDE_CODE_SUBAGENT_DEPTH }, { signal });
+  progress: ReadProgress,
+  collectStamps = false
+): Promise<SubagentFiles> {
+  const subagentDir = claudeCodeSubagentDir(sessionPath);
+  const files = await listSubagentFiles(platform, subagentDir, signal);
+  const out: SubagentFiles = {
+    subagentDir,
+    subagentPaths: files,
+    fileStamps: [],
+    groups: [],
+    agentForFile: new Map(),
+    metas: new Map(),
+    skipped: []
+  };
   const metaFiles = new Set<string>();
+  const transcriptPaths: string[] = [];
+
   for (const path of files) {
     const kind = claudeCodeSubagentFile(path.slice(path.lastIndexOf("/") + 1));
     if (kind === "transcript") {
+      if (collectStamps) {
+        const stat = await platform.fs.stat(path, { followSymlinks: true });
+        out.fileStamps.push({ path, followSymlinks: true, stat });
+      }
       const { records, skipped } = await readJsonlRecords(platform, path, { signal, progress });
       out.agentForFile.set(path, claudeCodeAgentIdFromFile(path, records));
       out.groups.push(records);
       out.skipped.push(...skipped);
+      transcriptPaths.push(path);
     } else if (kind === "meta") {
       metaFiles.add(path);
     } else {
-      out.skipped.push(await wholeFile(platform, path, "journal"));
+      const whole = await readWholeFile(platform, path, "journal");
+      if (collectStamps) {
+        out.fileStamps.push(whole.stamp);
+      }
+      out.skipped.push(whole.skipped);
     }
   }
-  for (const [path, agentId] of out.agentForFile) {
+  for (const path of transcriptPaths) {
     const metaPath = claudeCodeMetaPath(path);
     if (!metaFiles.delete(metaPath)) {
       continue;
+    }
+    if (collectStamps) {
+      const stat = await platform.fs.stat(metaPath, { followSymlinks: true });
+      out.fileStamps.push({ path: metaPath, followSymlinks: true, stat });
     }
     const bytes = await readBytes(platform, metaPath, undefined, { signal, progress });
     // Like `splitLines`, the pointer starts after a UTF-8 byte order mark, so it addresses exactly the JSON text.
     const start = UTF8_BOM.every((byte, at) => bytes[at] === byte) ? UTF8_BOM.length : 0;
     const source = { file: metaPath, offset: start, length: bytes.byteLength - start, line: 1 };
     try {
-      out.metas.set(agentId, claudeCodeAgentMeta(JSON.parse(new TextDecoder().decode(bytes.subarray(start)))));
+      out.metas.set(
+        out.agentForFile.get(path)!,
+        claudeCodeAgentMeta(JSON.parse(new TextDecoder().decode(bytes.subarray(start))))
+      );
       out.skipped.push({ reason: "agent-meta", source });
     } catch {
       out.skipped.push({ reason: "invalid-json", source });
     }
   }
   for (const path of metaFiles) {
-    out.skipped.push(await wholeFile(platform, path, "agent-meta"));
+    const whole = await readWholeFile(platform, path, "agent-meta");
+    if (collectStamps) {
+      out.fileStamps.push(whole.stamp);
+    }
+    out.skipped.push(whole.skipped);
   }
   return out;
+}
+
+export function claudeCodeTranslateOptions(
+  ref: SessionRef,
+  nested: Pick<SubagentFiles, "agentForFile" | "metas">
+): ClaudeCodeTranslateOptions {
+  return definedFields({
+    sessionId: ref.sessionId,
+    path: ref.path,
+    agentForFile: (file: string) => nested.agentForFile.get(file),
+    agentMeta: nested.metas
+  });
 }
 
 async function loadClaudeCode(
@@ -116,12 +203,7 @@ async function loadClaudeCode(
   const { main, nested } = files.value;
   const translated = translateClaudeCodeRecords(
     mergeByTime([main.records, ...nested.groups].map((records) => records.map(timedRecord))),
-    {
-      sessionId: ref.sessionId,
-      path: ref.path,
-      agentForFile: (file) => nested.agentForFile.get(file),
-      agentMeta: nested.metas
-    }
+    claudeCodeTranslateOptions(ref, nested)
   );
   if (!translated.ok) {
     return translated;
@@ -141,15 +223,11 @@ async function subagentTranscriptFiles(
   sessionPath: string,
   signal: AbortSignal | undefined
 ): Promise<string[]> {
-  const dir = claudeCodeSubagentDir(sessionPath);
-  if ((await platform.fs.stat(dir, { followSymlinks: true }))?.kind !== "dir") {
-    return [];
-  }
-  return walkFiles(
+  return listSubagentFiles(
     platform,
-    dir,
-    { match: (name) => claudeCodeSubagentFile(name) === "transcript", maxDepth: CLAUDE_CODE_SUBAGENT_DEPTH },
-    { signal }
+    claudeCodeSubagentDir(sessionPath),
+    signal,
+    (name) => claudeCodeSubagentFile(name) === "transcript"
   );
 }
 
@@ -269,15 +347,9 @@ export const claudeCodeSessionAdapter: SessionAdapter = {
     return false;
   },
   load: loadClaudeCode,
+  loadIncremental: (platform, ref, options = {}) => loadClaudeCodeIncremental(platform, ref, options, loadClaudeCode),
   summarize: (platform, ref, options = {}) => summarizeClaudeCode(platform, ref, options.signal, options.prompts)
 };
-
-interface Subagents {
-  groups: SourcedRecord[][];
-  agentForFile: Map<string, string>;
-  metas: Map<string, ClaudeCodeAgentMeta>;
-  skipped: SkippedRecord[];
-}
 
 export {
   CLAUDE_CODE_CAPABILITIES,

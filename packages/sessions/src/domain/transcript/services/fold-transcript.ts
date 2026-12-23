@@ -194,6 +194,41 @@ export function finishPass(
   return prompts === undefined ? summary : { ...summary, prompts };
 }
 
+function tallyRequestPart(
+  payload: Extract<TranscriptEventBody, { kind: "request" }>["payload"],
+  totals: SummaryTotals,
+  seen?: Set<Capability>
+): void {
+  addRequest(totals, requestUsage({ payload }));
+  addRequestDuration(totals, payload.durationMs);
+  seen?.add("requests");
+  if (payload.usage !== undefined) {
+    seen?.add("usage");
+  }
+  if (payload.durationMs !== undefined && Number.isFinite(payload.durationMs)) {
+    seen?.add("durations");
+  }
+}
+
+function tallySystemPart(
+  payload: Extract<TranscriptEventBody, { kind: "system" }>["payload"],
+  totals: SummaryTotals,
+  seen?: Set<Capability>
+): void {
+  if (payload.type === "turn_duration") {
+    addTurnDuration(totals, payload.durationMs);
+    if (payload.durationMs !== undefined && Number.isFinite(payload.durationMs)) {
+      seen?.add("durations");
+    }
+  }
+  if (payload.text !== undefined) {
+    seen?.add("systemPrompt");
+  }
+  if (Array.isArray(payload.tools)) {
+    seen?.add("toolSchemas");
+  }
+}
+
 /** Updates running summary totals, prompts, and (when provided) observed capabilities for a single translated event. */
 export function tallyTranscriptPart(
   part: TranscriptEventBody,
@@ -202,15 +237,7 @@ export function tallyTranscriptPart(
   seen?: Set<Capability>
 ): void {
   if (part.kind === "request") {
-    addRequest(totals, requestUsage({ payload: part.payload }));
-    addRequestDuration(totals, part.payload.durationMs);
-    seen?.add("requests");
-    if (part.payload.usage !== undefined) {
-      seen?.add("usage");
-    }
-    if (part.payload.durationMs !== undefined && Number.isFinite(part.payload.durationMs)) {
-      seen?.add("durations");
-    }
+    tallyRequestPart(part.payload, totals, seen);
   } else if (part.kind === "compaction") {
     totals.compactions += 1;
     seen?.add("compaction");
@@ -220,18 +247,7 @@ export function tallyTranscriptPart(
   } else if (part.kind === "reasoning") {
     seen?.add("reasoning");
   } else if (part.kind === "system") {
-    if (part.payload.type === "turn_duration") {
-      addTurnDuration(totals, part.payload.durationMs);
-      if (part.payload.durationMs !== undefined && Number.isFinite(part.payload.durationMs)) {
-        seen?.add("durations");
-      }
-    }
-    if (part.payload.text !== undefined) {
-      seen?.add("systemPrompt");
-    }
-    if (Array.isArray(part.payload.tools)) {
-      seen?.add("toolSchemas");
-    }
+    tallySystemPart(part.payload, totals, seen);
   } else if (part.kind === "tool_result" && part.payload.isError === true) {
     totals.failedTools += 1;
   } else if (part.kind === "user" && isPrompt({ kind: part.kind, payload: part.payload })) {

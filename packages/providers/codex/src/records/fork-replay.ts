@@ -50,6 +50,8 @@ export const FORK_REPLAY_START: ForkReplayState = { phase: "start" };
 export interface ForkReplayScan {
   /** The number of records at the start of the rollout that replay a parent session's history. */
   readonly end: number;
+  /** Whether the replay boundary is settled so later records cannot change `end`. */
+  readonly decided: boolean;
   readonly records: readonly (CodexRecordValue | undefined)[];
   readonly payloads: readonly (CodexPayloadValue | undefined)[];
 }
@@ -82,6 +84,58 @@ function secondOf(ts: number): number {
   return Math.floor(ts / 1000);
 }
 
+function stepForkOpen(
+  state: ForkReplayState,
+  rec: CodexRecordValue | undefined,
+  payload: ForkReplayPayload | undefined,
+  ts: number | undefined
+): ForkReplayStep {
+  const created = uuidV7Time(turnStartId(rec, payload));
+  if (created !== undefined && state.forkTime !== undefined) {
+    return created >= state.forkTime
+      ? { state: { phase: "own" }, replayed: false }
+      : { state: { phase: "turns", forkTime: state.forkTime }, replayed: true };
+  }
+  if (isUsageRecord(rec, payload)) {
+    return { state: { phase: "second", second: ts === undefined ? undefined : secondOf(ts) }, replayed: undefined };
+  }
+  return { state, replayed: undefined };
+}
+
+function stepForkSecond(
+  state: ForkReplayState,
+  rec: CodexRecordValue | undefined,
+  payload: ForkReplayPayload | undefined,
+  ts: number | undefined
+): ForkReplayStep {
+  if (state.second === undefined) {
+    if (isUsageRecord(rec, payload)) {
+      return {
+        state: ts === undefined ? { phase: "second-replay" } : { phase: "second-replay", second: secondOf(ts) },
+        replayed: true,
+        settled: true
+      };
+    }
+    return { state: ts === undefined ? state : { phase: "second", second: secondOf(ts) }, replayed: undefined };
+  }
+  if (ts === undefined || !isUsageRecord(rec, payload)) {
+    return { state, replayed: undefined };
+  }
+  return secondOf(ts) === state.second
+    ? { state: { phase: "second-replay", second: secondOf(ts) }, replayed: true, settled: true }
+    : { state: { phase: "own" }, replayed: false, settled: false };
+}
+
+function stepForkSecondReplay(state: ForkReplayState, ts: number | undefined): ForkReplayStep {
+  if (state.second === undefined) {
+    return { state: ts === undefined ? state : { phase: "second-replay", second: secondOf(ts) }, replayed: true };
+  }
+  if (ts === undefined) {
+    return { state, replayed: true };
+  }
+  return secondOf(ts) === state.second ? { state, replayed: true } : { state: { phase: "own" }, replayed: false };
+}
+
 /**
  * Advances the replay rule by one parsed record, with its parsed payload and time in epoch milliseconds. A `ts` of
  * `undefined` marks a record of the leading run that carries no time of its own: the batch rule stamps that whole
@@ -107,51 +161,18 @@ export function stepForkReplay(
     }
     case "own":
       return { state, replayed: false };
-    case "open": {
-      const created = uuidV7Time(turnStartId(rec, payload));
-      if (created !== undefined && state.forkTime !== undefined) {
-        return created >= state.forkTime
-          ? { state: { phase: "own" }, replayed: false }
-          : { state: { phase: "turns", forkTime: state.forkTime }, replayed: true };
-      }
-      if (isUsageRecord(rec, payload)) {
-        return { state: { phase: "second", second: ts === undefined ? undefined : secondOf(ts) }, replayed: undefined };
-      }
-      return { state, replayed: undefined };
-    }
+    case "open":
+      return stepForkOpen(state, rec, payload, ts);
     case "turns": {
       const created = uuidV7Time(turnStartId(rec, payload));
       return created !== undefined && created >= (state.forkTime ?? 0)
         ? { state: { phase: "own" }, replayed: false }
         : { state, replayed: true };
     }
-    case "second": {
-      if (state.second === undefined) {
-        if (isUsageRecord(rec, payload)) {
-          return {
-            state: ts === undefined ? { phase: "second-replay" } : { phase: "second-replay", second: secondOf(ts) },
-            replayed: true,
-            settled: true
-          };
-        }
-        return { state: ts === undefined ? state : { phase: "second", second: secondOf(ts) }, replayed: undefined };
-      }
-      if (ts === undefined || !isUsageRecord(rec, payload)) {
-        return { state, replayed: undefined };
-      }
-      return secondOf(ts) === state.second
-        ? { state: { phase: "second-replay", second: secondOf(ts) }, replayed: true, settled: true }
-        : { state: { phase: "own" }, replayed: false, settled: false };
-    }
-    case "second-replay": {
-      if (state.second === undefined) {
-        return { state: ts === undefined ? state : { phase: "second-replay", second: secondOf(ts) }, replayed: true };
-      }
-      if (ts === undefined) {
-        return { state, replayed: true };
-      }
-      return secondOf(ts) === state.second ? { state, replayed: true } : { state: { phase: "own" }, replayed: false };
-    }
+    case "second":
+      return stepForkSecond(state, rec, payload, ts);
+    case "second-replay":
+      return stepForkSecondReplay(state, ts);
   }
 }
 
@@ -211,5 +232,5 @@ export function scanForkReplay(stamped: readonly StampedRecord[]): ForkReplaySca
     end.step(step, index);
     state = step.state;
   }
-  return { end: end.end(stamped.length, state), records, payloads };
+  return { end: end.end(stamped.length, state), decided: end.isDecided(), records, payloads };
 }

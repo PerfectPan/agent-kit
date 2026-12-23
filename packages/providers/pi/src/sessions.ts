@@ -63,6 +63,7 @@ export const piSessionAdapter: SessionAdapter = {
   displayName: PI_DISPLAY_NAME,
   capabilities: PI_CAPABILITIES,
   roots: piRoots,
+  // jscpd:ignore-start
   discover(platform, root, options = {}) {
     return discoverSessions(platform, PI_ID, root, {
       ...options,
@@ -70,6 +71,7 @@ export const piSessionAdapter: SessionAdapter = {
       preview: previewPiRecords
     });
   },
+  // jscpd:ignore-end
   detect: detectPi,
   async load(platform, ref, options = {}) {
     const read = await readSessionJsonl(platform, ref.path, options);

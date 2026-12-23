@@ -162,6 +162,23 @@ async function detectAuth(
   return resolveAuthState(observations);
 }
 
+async function probeVersion(
+  run: Run,
+  recipe: ProbeRecipe,
+  commandPath: string,
+  problems: ProbeProblem[]
+): Promise<Version | undefined> {
+  if (recipe.version === undefined || !run.versionProbe) {
+    return undefined;
+  }
+  const probed = await runProbe(run.platform, { purpose: "version", path: commandPath, ...recipe.version }, run);
+  if ("problem" in probed) {
+    problems.push(probed.problem);
+    return undefined;
+  }
+  return probed.value;
+}
+
 async function detectOne(run: Run, recipe: ProbeRecipe): Promise<Installation> {
   const { platform, check } = run;
   const expand = (paths: ProbeRecipe["configPaths"]): string[] =>
@@ -193,16 +210,8 @@ async function detectOne(run: Run, recipe: ProbeRecipe): Promise<Installation> {
       : await filterAsync(existingApps, (path) => mayBeBundle(platform, path, appBundleIds, run.signal));
   const appPath = apps[0];
 
-  let version: Version | undefined;
   const probesVersion = command !== undefined && recipe.version !== undefined && run.versionProbe;
-  if (command !== undefined && recipe.version && probesVersion) {
-    const probed = await runProbe(platform, { purpose: "version", path: command.path, ...recipe.version }, run);
-    if ("problem" in probed) {
-      problems.push(probed.problem);
-    } else {
-      version = probed.value;
-    }
-  }
+  const version = command === undefined ? undefined : await probeVersion(run, recipe, command.path, problems);
 
   const evidence: Evidence[] = [
     ...(command ? [{ kind: "command", ...command } as const] : []),

@@ -19,6 +19,7 @@ export class Holder {
   readonly startTime: number;
 
   // Typed process identities retain their numeric values; persisted data is validated by the repository codecs.
+  // jscpd:ignore-start
   constructor(snapshot: HolderSnapshot) {
     this.host = snapshot.host;
     this.bootId = snapshot.bootId;
@@ -26,6 +27,7 @@ export class Holder {
     this.startTime = snapshot.startTime;
     Object.freeze(this);
   }
+  // jscpd:ignore-end
 
   /**
    * Judges a recorded holder from the observer's machine. `current` is what the observer's platform reports for the

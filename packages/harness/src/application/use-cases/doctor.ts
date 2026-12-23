@@ -30,7 +30,7 @@ import { type LedgerReadError, loadLedger } from "../services/ledger-session.js"
 import { EVENT_LIST_MEMBER_KEYS, memberKeysLookup, observe, registrationLookup } from "../services/observe.js";
 import { type HarnessServices, planSetup, type PlanSetup, requireUserScope } from "./plan-install.js";
 import { resolvePath } from "../services/resolve-path.js";
-import { ArtifactFiles, LedgerLock } from "../ports.js";
+import { ArtifactFiles, LedgerLock, type LedgerScope } from "../ports.js";
 
 /** One finding, in the shape of dotagents' checks: `fix` is left to a later `doctor --fix`. */
 export interface Check {
@@ -118,12 +118,14 @@ const HookListElement = z.looseObject({
 const NamedHookGroup = z.looseObject({ hooks: z.array(z.unknown()) });
 const NamedHooks = z.record(z.string(), z.unknown());
 
-function collectNamedHooks(
-  content: unknown,
-  kind: "json-entry" | "toml-entry",
-  path: string,
-  pointer: string
-): Omit<FoundHook, "own">[] {
+interface HookFileTarget {
+  readonly kind: "json-entry" | "toml-entry";
+  readonly path: string;
+  readonly pointer: string;
+}
+
+function collectNamedHooks(content: unknown, target: HookFileTarget): Omit<FoundHook, "own">[] {
+  const { kind, path, pointer } = target;
   const found: Omit<FoundHook, "own">[] = [];
   const root = NamedHooks.safeParse(content);
   if (!root.success) {
@@ -170,6 +172,33 @@ function collectNamedHooks(
   return found;
 }
 
+function collectEventListHooks(content: unknown, target: HookFileTarget): Omit<FoundHook, "own">[] {
+  const { kind, path, pointer } = target;
+  const found: Omit<FoundHook, "own">[] = [];
+  // Parse each element on its own, like the grouped and flat paths do: one invalid entry drops itself, not the
+  // file's other hooks.
+  for (const element of Array.isArray(content) ? content : []) {
+    const { event, command, timeout } = HookListElement.safeParse(element).data ?? {};
+    if (event === undefined || command === undefined) {
+      continue;
+    }
+    found.push({
+      event,
+      command,
+      hook: { timeout },
+      locator: {
+        kind,
+        path,
+        pointer,
+        member: elementMember([event, command]),
+        memberIn: "element",
+        memberKeys: EVENT_LIST_MEMBER_KEYS
+      }
+    });
+  }
+  return found;
+}
+
 /** The command hooks in one file, by the event the file names them under. */
 function hooksInFile(
   source: HookSource,
@@ -179,35 +208,13 @@ function hooksInFile(
     const kind = source.format === "toml" ? "toml-entry" : "json-entry";
     const pointer =
       source.pointer ?? (source.layout === "event-map" || source.layout === "named-hooks" ? "" : "/hooks");
-    const read = yield* Effect.orElseSucceed((yield* ArtifactFiles).read({ kind, path, pointer }), () => undefined);
+    const target: HookFileTarget = { kind, path, pointer };
+    const read = yield* Effect.orElseSucceed((yield* ArtifactFiles).read(target), () => undefined);
     if (source.layout === "named-hooks") {
-      return collectNamedHooks(read?.content, kind, path, pointer);
+      return collectNamedHooks(read?.content, target);
     }
     if (source.layout === "event-list") {
-      const found: Omit<FoundHook, "own">[] = [];
-      // Parse each element on its own, like the grouped and flat paths do: one invalid entry drops itself, not the
-      // file's other hooks.
-      const content = read?.content;
-      for (const element of Array.isArray(content) ? content : []) {
-        const { event, command, timeout } = HookListElement.safeParse(element).data ?? {};
-        if (event === undefined || command === undefined) {
-          continue;
-        }
-        found.push({
-          event,
-          command,
-          hook: { timeout },
-          locator: {
-            kind,
-            path,
-            pointer,
-            member: elementMember([event, command]),
-            memberIn: "element",
-            memberKeys: EVENT_LIST_MEMBER_KEYS
-          }
-        });
-      }
-      return found;
+      return collectEventListHooks(read?.content, target);
     }
     const events = HookEvents.safeParse(read?.content);
     const found: Omit<FoundHook, "own">[] = [];
@@ -319,6 +326,65 @@ function bridgeHooks(
   });
 }
 
+function checkLedger(scope: LedgerScope, setup: PlanSetup, owner: OwnerSnapshot | undefined) {
+  return Effect.gen(function* () {
+    const checks: Check[] = [];
+    const loaded = yield* Effect.result(
+      loadLedger(scope, undefined, yield* memberKeysLookup(setup.adapters, setup.context))
+    );
+    if (loaded._tag === "Failure") {
+      checks.push({
+        name: "ledger",
+        status: "error",
+        message: `the ledger cannot be used: ${ledgerMessage(loaded.failure)}`
+      });
+      return checks;
+    }
+    const { ledger } = loaded.success;
+    checks.push({
+      name: "ledger",
+      status: "ok",
+      message: `revision ${ledger.revision}, ${ledger.entries().length} entries`
+    });
+    if (ledger.pending.length > 0) {
+      checks.push({
+        name: "pending",
+        status: "warn",
+        message: `${ledger.pending.length} operations of an interrupted change; the next change probes them`
+      });
+    }
+    for (const entry of ledger.entries()) {
+      if (owner !== undefined && !entry.heldBy(owner)) {
+        continue;
+      }
+      const found = yield* Effect.result(observe(entry.locator, registrationLookup(setup.adapters, setup.context)));
+      if (found._tag === "Failure") {
+        checks.push({
+          name: "drift",
+          status: "error",
+          message: `cannot read: ${found.failure._tag}`,
+          locator: entry.locator
+        });
+        continue;
+      }
+      const seen = found.success;
+      if (seen !== undefined && isBrokenSymlink(seen)) {
+        checks.push({
+          name: "broken-symlink",
+          status: "warn",
+          message: "the symlink points nowhere",
+          locator: entry.locator
+        });
+      }
+      const status = threeWayVerify(definedFields({ ledger: entry.contentHash, actual: seen?.hash }));
+      if (status !== "in-sync") {
+        checks.push({ name: "drift", status: "warn", message: status, locator: entry.locator });
+      }
+    }
+    return checks;
+  });
+}
+
 /**
  * Reports, without changing anything an agent reads: whether the ledger is readable and has unfinished operations,
  * whether the LedgerLock is free (and what its holder recorded), owned Artifacts that drifted from the ledger or are
@@ -335,60 +401,7 @@ export function doctor(options: DoctorOptions): Effect.Effect<readonly Check[], 
     const scope = yield* ledgerScope(options);
     const setup = yield* planSetup(options);
     const platform = yield* PlatformService;
-    const checks: Check[] = [];
-
-    const loaded = yield* Effect.result(
-      loadLedger(scope, undefined, yield* memberKeysLookup(setup.adapters, setup.context))
-    );
-    if (loaded._tag === "Failure") {
-      checks.push({
-        name: "ledger",
-        status: "error",
-        message: `the ledger cannot be used: ${ledgerMessage(loaded.failure)}`
-      });
-    } else {
-      const { ledger } = loaded.success;
-      checks.push({
-        name: "ledger",
-        status: "ok",
-        message: `revision ${ledger.revision}, ${ledger.entries().length} entries`
-      });
-      if (ledger.pending.length > 0) {
-        checks.push({
-          name: "pending",
-          status: "warn",
-          message: `${ledger.pending.length} operations of an interrupted change; the next change probes them`
-        });
-      }
-      for (const entry of ledger.entries()) {
-        if (options.owner !== undefined && !entry.heldBy(options.owner)) {
-          continue;
-        }
-        const found = yield* Effect.result(observe(entry.locator, registrationLookup(setup.adapters, setup.context)));
-        if (found._tag === "Failure") {
-          checks.push({
-            name: "drift",
-            status: "error",
-            message: `cannot read: ${found.failure._tag}`,
-            locator: entry.locator
-          });
-          continue;
-        }
-        const seen = found.success;
-        if (seen !== undefined && isBrokenSymlink(seen)) {
-          checks.push({
-            name: "broken-symlink",
-            status: "warn",
-            message: "the symlink points nowhere",
-            locator: entry.locator
-          });
-        }
-        const status = threeWayVerify(definedFields({ ledger: entry.contentHash, actual: seen?.hash }));
-        if (status !== "in-sync") {
-          checks.push({ name: "drift", status: "warn", message: status, locator: entry.locator });
-        }
-      }
-    }
+    const checks: Check[] = [...(yield* checkLedger(scope, setup, options.owner))];
 
     const lock = yield* Effect.result(Effect.scoped((yield* LedgerLock).acquire(scope, { waitMs: 0 })));
     if (lock._tag === "Success") {

@@ -76,38 +76,21 @@ type StepResult =
   | { readonly status: "skipped"; readonly loaded: LoadedLedger; readonly failure: TargetChanged }
   | { readonly status: "failed"; readonly loaded: LoadedLedger; readonly failure: ApplyFailed };
 
-/**
- * Applies a plan while the caller holds the scope's LedgerLock and `loaded` is the ledger read under it: re-checks
- * every precondition before writing anything, keeps the pre-images the plan asks for, records every step as pending,
- * then runs the steps in order. Each step re-checks its precondition, writes and records its outcome in one
- * uninterruptible region, so interruption lands only between steps and leaves the steps that did not run pending for
- * the next holder to probe. A step that finds its target changed, or fails, ends the apply; nothing is retried.
- */
-export function applyLocked(
+function preflightSteps(
   record: PlanRecord,
-  start: LoadedLedger
-): Effect.Effect<
-  ApplyReport,
-  ApplyInstallError,
-  ArtifactFiles | AgentCli | LedgerRepository | ExternalOwner | PlatformService
-> {
+  ledger: LoadedLedger["ledger"],
+  steps: PlanRecord["aggregate"]["steps"],
+  registrations: ReturnType<typeof registrationLookup>
+) {
   return Effect.gen(function* () {
-    const plan = record.aggregate;
-    const { planId, steps } = plan;
-    const ledger = start.ledger;
-    const stale = plan.staleAgainst(ledger);
-    if (stale !== undefined) {
-      return yield* Effect.fail(stale satisfies PlanStale);
-    }
+    const planId = record.aggregate.planId;
     const repository = yield* LedgerRepository;
     const files = yield* ArtifactFiles;
-    const registrations = registrationLookup(record.adapters, record.context);
     const preImages: Record<string, PreImage> = {};
-    const createdDirs = new Set<string>();
     const { createdConfigFiles, revokedConfigFiles } = yield* collectConfigFileProvenance(ledger, steps, registrations);
     const absentConfigFiles = new Set<string>();
     const inspectedConfigFiles = new Set<string>();
-    const missingAncestors = yield* collectMissingAncestors(steps, plan.toSnapshot().target.roots);
+    const missingAncestors = yield* collectMissingAncestors(steps, record.aggregate.toSnapshot().target.roots);
     for (const step of steps) {
       const check = yield* checkPrecondition(step, ledger.entry(step.locator), registrations);
       if (!check.matches) {
@@ -140,6 +123,38 @@ export function applyLocked(
         }
       }
     }
+    return { preImages, createdConfigFiles, revokedConfigFiles, absentConfigFiles, missingAncestors };
+  });
+}
+
+/**
+ * Applies a plan while the caller holds the scope's LedgerLock and `loaded` is the ledger read under it: re-checks
+ * every precondition before writing anything, keeps the pre-images the plan asks for, records every step as pending,
+ * then runs the steps in order. Each step re-checks its precondition, writes and records its outcome in one
+ * uninterruptible region, so interruption lands only between steps and leaves the steps that did not run pending for
+ * the next holder to probe. A step that finds its target changed, or fails, ends the apply; nothing is retried.
+ */
+export function applyLocked(
+  record: PlanRecord,
+  start: LoadedLedger
+): Effect.Effect<
+  ApplyReport,
+  ApplyInstallError,
+  ArtifactFiles | AgentCli | LedgerRepository | ExternalOwner | PlatformService
+> {
+  return Effect.gen(function* () {
+    const plan = record.aggregate;
+    const { planId, steps } = plan;
+    const ledger = start.ledger;
+    const stale = plan.staleAgainst(ledger);
+    if (stale !== undefined) {
+      return yield* Effect.fail(stale satisfies PlanStale);
+    }
+    const files = yield* ArtifactFiles;
+    const registrations = registrationLookup(record.adapters, record.context);
+    const createdDirs = new Set<string>();
+    const { preImages, createdConfigFiles, revokedConfigFiles, absentConfigFiles, missingAncestors } =
+      yield* preflightSteps(record, ledger, steps, registrations);
     const begun = yield* fromResult(
       ledger.begin(plan, {
         at: yield* nowIso,

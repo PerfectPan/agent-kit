@@ -15,18 +15,7 @@ const bundleProcessLockZod = (id: string, importer: string | undefined): boolean
 export default defineConfig({
   // The shared fmt skips the generated CHANGELOG.*.
   fmt,
-  lint: withBoundaryLint(
-    {
-      ...lint,
-      ignorePatterns: ["dist/**"],
-      // it.effect and it.live are test blocks that the standalone-expect rule does not know by default.
-      rules: {
-        ...lint.rules,
-        "vitest/no-standalone-expect": ["error", { additionalTestBlockFunctions: ["it.effect", "it.live"] }]
-      }
-    },
-    import.meta.url
-  ),
+  lint: withBoundaryLint({ ...lint, ignorePatterns: ["dist/**"] }, import.meta.url),
   pack: {
     entry,
     format: "esm",

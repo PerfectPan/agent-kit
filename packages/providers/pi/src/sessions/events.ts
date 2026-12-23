@@ -176,6 +176,41 @@ function emitPiAssistantParts(
   }
 }
 
+function emitPiToolMessage(
+  record: SourcedRecord,
+  ts: number,
+  entry: PiEntryValue,
+  message: PiMessageValue,
+  emit: (event: TranscriptEvent) => TranscriptEvent
+): boolean {
+  if (message.role === "toolResult") {
+    const text = joinedPartText(piContentParts(message.content));
+    const payload = definedFields({
+      callId: message.toolCallId ?? "",
+      output: text || undefined,
+      isError: message.isError === true ? true : undefined
+    });
+    emit(baseEvent(record, "tool_result", payload, { ts }));
+    return true;
+  }
+  if (message.role === "bashExecution") {
+    const callId = entry.id ?? lineId(record, 0);
+    const exitCode = message.exitCode;
+    const isError = message.cancelled === true || (exitCode !== undefined && exitCode !== 0);
+    const call = { callId, name: "bash", args: { command: message.command ?? "" } };
+    const result = definedFields({
+      callId,
+      output: message.output ?? "",
+      exitCode,
+      isError: isError ? true : undefined
+    });
+    emit(baseEvent(record, "tool_call", call, { id: lineId(record, 0), ts }));
+    emit(baseEvent(record, "tool_result", result, { id: lineId(record, 1), ts }));
+    return true;
+  }
+  return false;
+}
+
 function emitPiMessage(
   record: SourcedRecord,
   ts: number,
@@ -214,42 +249,7 @@ function emitPiMessage(
     emitPiAssistantParts(piContentParts(message.content), record, ts, requestKey, emit);
     return;
   }
-  if (message.role === "toolResult") {
-    const text = joinedPartText(piContentParts(message.content));
-    emit(
-      baseEvent(
-        record,
-        "tool_result",
-        definedFields({
-          callId: message.toolCallId ?? "",
-          output: text || undefined,
-          isError: message.isError === true ? true : undefined
-        }),
-        { ts }
-      )
-    );
-    return;
-  }
-  if (message.role === "bashExecution") {
-    const callId = entry.id ?? lineId(record, 0);
-    const exitCode = message.exitCode;
-    const isError = message.cancelled === true || (exitCode !== undefined && exitCode !== 0);
-    emit(
-      baseEvent(
-        record,
-        "tool_call",
-        { callId, name: "bash", args: { command: message.command ?? "" } },
-        { id: lineId(record, 0), ts }
-      )
-    );
-    emit(
-      baseEvent(
-        record,
-        "tool_result",
-        definedFields({ callId, output: message.output ?? "", exitCode, isError: isError ? true : undefined }),
-        { id: lineId(record, 1), ts }
-      )
-    );
+  if (emitPiToolMessage(record, ts, entry, message, emit)) {
     return;
   }
   if (message.role === "custom") {

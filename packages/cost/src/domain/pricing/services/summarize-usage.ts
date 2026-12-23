@@ -90,6 +90,34 @@ function totals({ costUsd, paired, ...rest }: Tally): UsageGroup {
   });
 }
 
+function addRecord(
+  groups: Map<string, Tally>,
+  record: UsageRecord,
+  pricing: Pricing,
+  byAgent: boolean,
+  byModel: boolean
+): void {
+  const parts = priceRecord(record, pricing).parts;
+  const paired =
+    parts.length === 1 && record.granularity === "request"
+      ? pairOf(parts[0]!.usage.outputTokens, record.durationMs)
+      : undefined;
+  const touched = new Set<Tally>();
+  for (const part of parts) {
+    const agent = byAgent ? record.agent : undefined;
+    const model = byModel ? part.model : undefined;
+    const key = JSON.stringify([agent ?? null, model ?? null]);
+    const group = groups.get(key) ?? tally(agent, model);
+    groups.set(key, group);
+    add(group, part.usage, part.cost?.costUsd);
+    pair(group, paired);
+    if (!touched.has(group)) {
+      touched.add(group);
+      group.entries += 1;
+    }
+  }
+}
+
 /**
  * Totals of `records` in the window, as presence summarizes its sources: tokens, how many records contributed, and
  * the sum of the costs that `priceRecord` gives their parts, per group. A group's cost is absent when none of its
@@ -121,25 +149,7 @@ export function summarize(
       continue;
     }
     entries += 1;
-    const parts = priceRecord(record, pricing).parts;
-    const paired =
-      parts.length === 1 && record.granularity === "request"
-        ? pairOf(parts[0]!.usage.outputTokens, record.durationMs)
-        : undefined;
-    const touched = new Set<Tally>();
-    for (const part of parts) {
-      const agent = byAgent ? record.agent : undefined;
-      const model = byModel ? part.model : undefined;
-      const key = JSON.stringify([agent ?? null, model ?? null]);
-      const group = groups.get(key) ?? tally(agent, model);
-      groups.set(key, group);
-      add(group, part.usage, part.cost?.costUsd);
-      pair(group, paired);
-      if (!touched.has(group)) {
-        touched.add(group);
-        group.entries += 1;
-      }
-    }
+    addRecord(groups, record, pricing, byAgent, byModel);
   }
   const total = tally();
   for (const group of groups.values()) {

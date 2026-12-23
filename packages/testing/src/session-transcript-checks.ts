@@ -21,22 +21,22 @@ import {
 } from "@rivus/agent-kit-sessions/public";
 import { isEqual, isPlainObject } from "es-toolkit";
 
-import type { ConformanceCheck, ConformanceSession, SessionAdapterFixtures } from "./session-adapter-conformance.js";
+import {
+  check,
+  type ConformanceCheck,
+  type ConformanceSession,
+  type SessionAdapterFixtures
+} from "./session-adapter-conformance.js";
+import { verifyIncrementalEquivalence } from "./session-incremental-checks.js";
 
 /** Capabilities a transcript lists exactly when its own files hold that content. */
 const PRESENCE_CAPABILITIES: readonly Capability[] = ["systemPrompt", "toolSchemas"];
 
-function value<T>(result: Result<T, { readonly _tag: string }>, what: string): T {
+export function okValue<T>(result: Result<T, { readonly _tag: string }>, what: string): T {
   if (!result.ok) {
     throw new Error(`${what} failed: ${result.error._tag}`);
   }
   return result.value;
-}
-
-function check(condition: boolean, message: string): asserts condition {
-  if (!condition) {
-    throw new Error(message);
-  }
 }
 
 function capabilitySeen(transcript: Transcript, capability: Capability): boolean {
@@ -189,7 +189,7 @@ export function transcriptConformanceChecks(
 ): ConformanceCheck[] {
   const { platform } = fixtures;
   const load = async (session: ConformanceSession): Promise<Transcript> =>
-    value(await adapter.load(platform, refOf(session)), `load ${session.path}`);
+    okValue(await adapter.load(platform, refOf(session)), `load ${session.path}`);
   const eachTranscript = async (
     test: (transcript: Transcript, session: ConformanceSession) => void | Promise<void>
   ) => {
@@ -202,7 +202,7 @@ export function transcriptConformanceChecks(
     prompts?: SessionPromptsOptions,
     requestUsage?: boolean
   ): Promise<unknown> =>
-    value(
+    okValue(
       await summarizeSession(
         platform,
         refOf(session),
@@ -320,7 +320,7 @@ export function transcriptConformanceChecks(
       run: () =>
         eachTranscript(async (transcript) => {
           for (const event of transcript.events) {
-            const original = value(await readOriginal(platform, event.source), `readOriginal ${event.id}`);
+            const original = okValue(await readOriginal(platform, event.source), `readOriginal ${event.id}`);
             check(isEqual(original, event.original), `${event.id}: the record at its source pointer differs`);
           }
         })
@@ -374,6 +374,13 @@ export function transcriptConformanceChecks(
           const plain = await summarizeOne(session);
           check(!("requestUsage" in (plain as object)), `${session.path}: requestUsage is present without the option`);
         })
+    },
+    {
+      name: "loads incrementally like load() across initial read, steady refresh, and growing prefixes",
+      run: () =>
+        eachTranscript((_transcript, session) =>
+          verifyIncrementalEquivalence(adapter, platform, session, refOf(session))
+        )
     }
   ];
 }

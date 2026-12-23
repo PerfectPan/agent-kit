@@ -143,6 +143,24 @@ export function locatorsOverlap(a: ArtifactLocatorSnapshot, b: ArtifactLocatorSn
   return isWithin(a.path, b.path) || isWithin(b.path, a.path);
 }
 
+function memberProblem(locator: ArtifactLocatorSnapshot, structured: boolean): string | undefined {
+  if (locator.member !== undefined && (!structured || locator.member === "")) {
+    return structured ? "member is empty" : `${locator.kind} takes no member`;
+  }
+  if (locator.memberIn !== undefined && locator.member === undefined) {
+    return "memberIn without a member";
+  }
+  if (locator.memberKeys !== undefined) {
+    if (locator.memberIn !== undefined && locator.memberIn !== "element") {
+      return "memberKeys only address an element";
+    }
+    if (locator.memberKeys.length === 0 || locator.memberKeys.some((key) => key === "")) {
+      return "memberKeys has an empty key";
+    }
+  }
+  return undefined;
+}
+
 export class ArtifactLocator {
   readonly #snapshot: ArtifactLocatorSnapshot;
   private constructor(snapshot: ArtifactLocatorSnapshot) {
@@ -177,19 +195,9 @@ export class ArtifactLocator {
     if (structured && locator.pointer?.split("/").some((segment) => ARRAY_INDEX.test(segment))) {
       return "pointer names an array index; address the element by `member`";
     }
-    if (locator.member !== undefined && (!structured || locator.member === "")) {
-      return structured ? "member is empty" : `${locator.kind} takes no member`;
-    }
-    if (locator.memberIn !== undefined && locator.member === undefined) {
-      return "memberIn without a member";
-    }
-    if (locator.memberKeys !== undefined) {
-      if (locator.memberIn !== undefined && locator.memberIn !== "element") {
-        return "memberKeys only address an element";
-      }
-      if (locator.memberKeys.length === 0 || locator.memberKeys.some((key) => key === "")) {
-        return "memberKeys has an empty key";
-      }
+    const issue = memberProblem(locator, structured);
+    if (issue !== undefined) {
+      return issue;
     }
     return locator.pointer === "" ? "pointer is empty" : undefined;
   }

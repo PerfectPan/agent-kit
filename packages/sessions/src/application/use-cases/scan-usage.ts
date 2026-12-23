@@ -69,6 +69,34 @@ export interface UsageScan extends AsyncIterable<UsageRecord | UsageDecodeFailur
   readonly state: UsageScanState;
 }
 
+function countSourceIds(listing: readonly UsageSource[]): Map<string, number> {
+  const ids = new Map<string, number>();
+  for (const source of listing) {
+    const id = `${source.agent} ${source.id}`;
+    ids.set(id, (ids.get(id) ?? 0) + 1);
+  }
+  return ids;
+}
+
+function classifyScanRecord(
+  item: UsageRecord,
+  providers: UsageProviders,
+  window: ReturnType<typeof restoreUsageWindow>,
+  skip: UsageScanMark | undefined,
+  skipped: number,
+  mark: UsageScanMark | undefined
+): { readonly emit: boolean; readonly skipped: number; readonly mark: UsageScanMark | undefined } {
+  const decoder = lookupService(item.agent, providers.usage);
+  const usageKey = decoder.ok ? decoder.value.usageKey(item) : undefined;
+  if (usageKey !== undefined) {
+    return { emit: window.count(item, usageKey), skipped, mark };
+  }
+  if (skip !== undefined && keylessRecordRead(skip, item.timestamp, skipped)) {
+    return { emit: false, skipped: skipped + (item.timestamp === skip.time ? 1 : 0), mark };
+  }
+  return { emit: true, skipped, mark: nextMark(mark, item.timestamp) };
+}
+
 /**
  * Scans the usage of every source `listUsageSources` finds, continuing each from its cursor in `state`, so a scan that
  * runs again reads only what was written since. A source last written more than 30 minutes ago, as its decode finds it,
@@ -147,11 +175,7 @@ export function scanUsage(
           yield item;
         }
       }
-      const ids = new Map<string, number>();
-      for (const source of listing) {
-        const id = `${source.agent} ${source.id}`;
-        ids.set(id, (ids.get(id) ?? 0) + 1);
-      }
+      const ids = countSourceIds(listing);
       for (const source of listing) {
         const { key, known } = sources.take(source, (ids.get(`${source.agent} ${source.id}`) ?? 0) > 1);
         let from = known?.cursor;
@@ -176,20 +200,12 @@ export function scanUsage(
               yield item;
               continue;
             }
-            const decoder = lookupService(item.agent, options.providers.usage);
-            const usageKey = decoder.ok ? decoder.value.usageKey(item) : undefined;
-            if (usageKey !== undefined && window.count(item, usageKey)) {
+            const next = classifyScanRecord(item, options.providers, window, skip, skipped, mark);
+            skipped = next.skipped;
+            mark = next.mark;
+            if (next.emit) {
               yield item;
             }
-            if (usageKey !== undefined) {
-              continue;
-            }
-            if (skip !== undefined && keylessRecordRead(skip, item.timestamp, skipped)) {
-              skipped += item.timestamp === skip.time ? 1 : 0;
-              continue;
-            }
-            mark = nextMark(mark, item.timestamp);
-            yield item;
           }
           sources.set(key, entry());
           current = undefined;

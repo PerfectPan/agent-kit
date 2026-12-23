@@ -1,55 +1,28 @@
-import { definedFields, err, ok, type Result } from "@rivus/agent-kit-catalog/spi";
+import { definedFields } from "@rivus/agent-kit-catalog/spi";
 import {
-  type Lane,
-  type LoadOptions,
-  MAIN_LANE_ID,
   type SessionAdapter,
   type SessionHead,
   type SessionListError,
   type SessionListFailure,
   type SessionPlatform,
   type SessionPromptsOptions,
-  type SessionReadError,
   type SessionRef,
-  type Transcript,
-  type TranscriptEvent,
-  createTranscript,
   EDGE_BYTES,
-  finalizeTranscriptEvents,
   readBytes,
   readFailed,
   rootFailure,
   SESSION_TITLE_MAX,
-  unknownFormatGeneration,
   walkFiles
 } from "@rivus/agent-kit-sessions/spi";
 
 import { DSH_DISPLAY_NAME, DSH_ID } from "./facts.js";
-import {
-  DSH_SESSION_FILES,
-  dshIsCompressed,
-  dshRoots,
-  dshSessionIdOf,
-  latestGenerationKeeper,
-  resolveDshChildPath
-} from "./layout.js";
-import { type DshSubagentCatalogValue, dshEventOf, isDshSessionHeader } from "./records.js";
+import { DSH_SESSION_FILES, dshIsCompressed, dshRoots, latestGenerationKeeper } from "./layout.js";
+import { dshEventOf, isDshSessionHeader } from "./records.js";
 import { readDshHead } from "./records/zstd.js";
-import {
-  DSH_CAPABILITIES,
-  createDshTranslation,
-  dshCapabilities,
-  dshInheritedSeedEndIndex
-} from "./sessions/events.js";
+import { DSH_CAPABILITIES } from "./sessions/events.js";
+import { loadDsh, loadDshIncremental } from "./sessions/incremental.js";
 import { previewDshText } from "./sessions/preview.js";
-import {
-  appendAll,
-  mergeLaneEvents,
-  readDshRecords,
-  runDshRecords,
-  summarizeDsh,
-  undecodable
-} from "./sessions/summarize.js";
+import { summarizeDsh, undecodable } from "./sessions/summarize.js";
 
 function failure(path: string, error: SessionListError): SessionListFailure {
   return { ref: { agent: DSH_ID, path }, error };
@@ -99,6 +72,48 @@ async function readPlainTailLastAt(
   }
 }
 
+async function discoverDshEntry(
+  platform: SessionPlatform,
+  path: string,
+  signal: AbortSignal | undefined
+): Promise<SessionHead | SessionListFailure | undefined> {
+  try {
+    const stat = await platform.fs.stat(path, { followSymlinks: true });
+    if (stat?.kind !== "file") {
+      return undefined;
+    }
+    const head = await readDshHead(platform, path, stat.size, { signal });
+    if (head === undefined || "undecodable" in head) {
+      return failure(
+        path,
+        head === undefined
+          ? readFailed(path, "the session file could not be decoded")
+          : undecodable(path, head.undecodable)
+      );
+    }
+    // A compressed head that holds no complete frame, or whose decoded prefix exceeds the preview budget, has
+    // nothing to preview: the head keeps the file's mtime as its last activity, like a compressed tail does.
+    const preview = previewDshText("text" in head ? head.text : "");
+    // Local subagent sessions are attached as lanes on their parent transcript, so hide them from the top-level list
+    // while keeping standalone manual forks (which carry `parentSession` without `origin: "subagent"`) visible.
+    if (preview.origin === "subagent") {
+      return undefined;
+    }
+    // A plain log's tail holds its last activity; the head alone would report only the start. A compressed tail is
+    // not a frame boundary, so a compressed log keeps the file's mtime as its last activity.
+    if (!dshIsCompressed(path) && stat.size > EDGE_BYTES) {
+      const time = await readPlainTailLastAt(platform, path, stat.size, signal);
+      if (time !== undefined) {
+        preview.lastAt = preview.lastAt === undefined ? time : Math.max(preview.lastAt, time);
+      }
+    }
+    return headOf(path, preview, stat);
+  } catch (error) {
+    signal?.throwIfAborted();
+    return failure(path, readFailed(path, String(error), error));
+  }
+}
+
 /**
  * Discovery reads the frames in each file's first 64 KB, then previews the decoded prefix. It never reads a whole
  * log, so a large session costs one head slice.
@@ -143,151 +158,11 @@ async function* discoverDsh(
   options.onTotal?.(paths.length);
   for (const path of paths) {
     options.signal?.throwIfAborted();
-    try {
-      const stat = await platform.fs.stat(path, { followSymlinks: true });
-      if (stat?.kind !== "file") {
-        continue;
-      }
-      const head = await readDshHead(platform, path, stat.size, { signal: options.signal });
-      if (head === undefined || "undecodable" in head) {
-        yield failure(
-          path,
-          head === undefined
-            ? readFailed(path, "the session file could not be decoded")
-            : undecodable(path, head.undecodable)
-        );
-        continue;
-      }
-      // A compressed head that holds no complete frame, or whose decoded prefix exceeds the preview budget, has
-      // nothing to preview: the head keeps the file's mtime as its last activity, like a compressed tail does.
-      const preview = previewDshText("text" in head ? head.text : "");
-      // Local subagent sessions are attached as lanes on their parent transcript, so hide them from the top-level list
-      // while keeping standalone manual forks (which carry `parentSession` without `origin: "subagent"`) visible.
-      if (preview.origin === "subagent") {
-        continue;
-      }
-      // A plain log's tail holds its last activity; the head alone would report only the start. A compressed tail is
-      // not a frame boundary, so a compressed log keeps the file's mtime as its last activity.
-      if (!dshIsCompressed(path) && stat.size > EDGE_BYTES) {
-        const time = await readPlainTailLastAt(platform, path, stat.size, options.signal);
-        if (time !== undefined) {
-          preview.lastAt = preview.lastAt === undefined ? time : Math.max(preview.lastAt, time);
-        }
-      }
-      yield headOf(path, preview, stat);
-    } catch (error) {
-      options.signal?.throwIfAborted();
-      yield failure(path, readFailed(path, String(error), error));
+    const entry = await discoverDshEntry(platform, path, options.signal);
+    if (entry !== undefined) {
+      yield entry;
     }
   }
-}
-
-function unavailableLane(entry: DshSubagentCatalogValue, parentId: string): Lane {
-  return definedFields({
-    id: entry.childId,
-    parentId,
-    title: entry.label,
-    unavailable: true as const
-  });
-}
-
-async function loadDsh(
-  platform: SessionPlatform,
-  ref: SessionRef,
-  options: LoadOptions = {}
-): Promise<Result<Transcript, SessionReadError>> {
-  const split = await readDshRecords(platform, ref, options.signal);
-  if (!split.ok) {
-    return split;
-  }
-  const { records, skipped } = split.value;
-  if (records.length === 0) {
-    return err(unknownFormatGeneration(DSH_ID, { file: ref.path, offset: 0, length: 0, line: 1 }));
-  }
-  const translation = createDshTranslation(
-    definedFields({
-      retain: true,
-      sessionId: ref.sessionId,
-      inheritedSeedEndIndex: dshInheritedSeedEndIndex(records)
-    })
-  );
-  const ran = runDshRecords(records, translation);
-  if (!ran.ok) {
-    return ran;
-  }
-  const parsed = translation.finish();
-  appendAll(parsed.skipped, skipped);
-
-  const visited = new Set<string>([parsed.session.id, dshSessionIdOf(ref.path)]);
-  const eventGroups: (readonly TranscriptEvent[])[] = [parsed.events];
-
-  async function attachChildren(
-    parentPath: string,
-    parentLaneId: string,
-    entries: readonly DshSubagentCatalogValue[]
-  ): Promise<void> {
-    for (const entry of entries) {
-      options.signal?.throwIfAborted();
-      if (entry.mode === "external" || visited.has(entry.childId)) {
-        continue;
-      }
-      visited.add(entry.childId);
-      const childPath = await resolveDshChildPath(platform, parentPath, entry.childId, options.signal);
-      if (childPath === undefined) {
-        parsed.agents.push(unavailableLane(entry, parentLaneId));
-        continue;
-      }
-      const childSplit = await readDshRecords(
-        platform,
-        { agent: DSH_ID, path: childPath, sessionId: entry.childId },
-        options.signal
-      );
-      if (!childSplit.ok || childSplit.value.records.length === 0) {
-        parsed.agents.push(unavailableLane(entry, parentLaneId));
-        continue;
-      }
-      const childTranslation = createDshTranslation({
-        retain: true,
-        sessionId: entry.childId,
-        agentId: entry.childId,
-        inheritedSeedEndIndex: dshInheritedSeedEndIndex(childSplit.value.records),
-        stripInheritedSeed: true
-      });
-      const childRan = runDshRecords(childSplit.value.records, childTranslation);
-      if (!childRan.ok) {
-        parsed.agents.push(unavailableLane(entry, parentLaneId));
-        continue;
-      }
-      const childParsed = childTranslation.finish();
-      parsed.agents.push(
-        definedFields({
-          id: entry.childId,
-          parentId: parentLaneId,
-          title: entry.label,
-          systemPrompt: childTranslation.systemPrompt()
-        })
-      );
-      eventGroups.push(childParsed.events);
-      appendAll(parsed.skipped, childParsed.skipped);
-      appendAll(parsed.skipped, childSplit.value.skipped);
-      await attachChildren(childPath, entry.childId, childTranslation.subagents());
-    }
-  }
-
-  await attachChildren(ref.path, MAIN_LANE_ID, translation.subagents());
-
-  if (eventGroups.length > 1) {
-    const merged = mergeLaneEvents(eventGroups);
-    finalizeTranscriptEvents(merged);
-    parsed.events = merged;
-    const lastEvent = merged.at(-1);
-    if (lastEvent !== undefined) {
-      parsed.session.endedAt =
-        parsed.session.endedAt === undefined ? lastEvent.ts : Math.max(parsed.session.endedAt, lastEvent.ts);
-    }
-  }
-
-  return ok(createTranscript(DSH_ID, dshCapabilities(parsed), parsed));
 }
 
 async function detectDsh(platform: SessionPlatform, ref: SessionRef): Promise<boolean> {
@@ -332,6 +207,7 @@ export const dshSessionAdapter: SessionAdapter = {
   discover: discoverDsh,
   detect: detectDsh,
   load: loadDsh,
+  loadIncremental: loadDshIncremental,
   summarize: (platform, ref, options = {}) =>
     summarizeDsh(platform, ref, options.signal, options.prompts as SessionPromptsOptions | undefined)
 };

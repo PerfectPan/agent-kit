@@ -1,11 +1,24 @@
 import { definedFields } from "@rivus/agent-kit-catalog/spi";
-import type { SkippedRecord, SourcedRecord } from "@rivus/agent-kit-sessions/spi";
+import type { SkippedRecord, SourcedRecord, SourcePointer } from "@rivus/agent-kit-sessions/spi";
 
 const encoder = new TextEncoder();
 
 export interface DshTextRecords {
   records: SourcedRecord[];
   skipped: SkippedRecord[];
+}
+
+function pushParsedDshLine(
+  line: string,
+  source: SourcePointer,
+  records: SourcedRecord[],
+  skipped: SkippedRecord[]
+): void {
+  try {
+    records.push({ ...source, value: JSON.parse(line) as unknown });
+  } catch {
+    skipped.push({ reason: "invalid-json", source });
+  }
 }
 
 /**
@@ -28,11 +41,7 @@ export function splitDshRecords(text: string, file: string, codec: "zstd" | unde
         line: index + 1,
         codec
       });
-      try {
-        records.push({ ...source, value: JSON.parse(line) as unknown });
-      } catch {
-        skipped.push({ reason: "invalid-json", source });
-      }
+      pushParsedDshLine(line, source, records, skipped);
     }
     offset += length + 1;
   }

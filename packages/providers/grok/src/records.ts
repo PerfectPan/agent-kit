@@ -375,6 +375,45 @@ function modelUsageWithCost(modelUsage: GrokTurnUsageValue["modelUsage"]): Recor
   return out;
 }
 
+function buildGrokTurnUsageRecord(
+  record: Parameters<typeof sourceOf>[0],
+  sessionId: string,
+  ts: number,
+  usage: Usage,
+  promptId: string | undefined,
+  raw: GrokTurnUsageValue | undefined,
+  model: string | undefined
+): UsageRecord {
+  const turn: UsageRecord = {
+    agent: GROK_ID,
+    sessionId,
+    granularity: "turn",
+    timestamp: ts,
+    usage,
+    source: sourceOf(record)
+  };
+  if (promptId) {
+    turn.requestId = promptId;
+  }
+  const modelCalls = raw?.modelCalls;
+  if (modelCalls !== undefined) {
+    turn.modelCalls = modelCalls;
+  }
+  if (model) {
+    turn.model = model;
+  }
+  const byModel = modelUsageWithCost(raw?.modelUsage);
+  if (byModel) {
+    turn.usageByModel = byModel;
+  }
+  const costUsd = grokCostUsd(raw?.costUsdTicks);
+  if (costUsd !== undefined) {
+    turn.costUsd = costUsd;
+    turn.costSource = "agent";
+  }
+  return turn;
+}
+
 /**
  * Grok's usage over one session's `updates.jsonl`. Grok records usage only per turn (`turn_completed.usage` sums the
  * turn's model calls, including subagents that finished within it), so each record has `granularity: "turn"`,
@@ -405,35 +444,7 @@ export function grokUsageLines(file: UsageFile, saved?: unknown): UsageLineDecod
       if (!usage) {
         return ok([]);
       }
-      const turn: UsageRecord = {
-        agent: GROK_ID,
-        sessionId: file.sessionId,
-        granularity: "turn",
-        timestamp: ts,
-        usage,
-        source: sourceOf(record)
-      };
-      const promptId = update.prompt_id;
-      if (promptId) {
-        turn.requestId = promptId;
-      }
-      const modelCalls = raw?.modelCalls;
-      if (modelCalls !== undefined) {
-        turn.modelCalls = modelCalls;
-      }
-      if (model) {
-        turn.model = model;
-      }
-      const byModel = modelUsageWithCost(raw?.modelUsage);
-      if (byModel) {
-        turn.usageByModel = byModel;
-      }
-      const costUsd = grokCostUsd(raw?.costUsdTicks);
-      if (costUsd !== undefined) {
-        turn.costUsd = costUsd;
-        turn.costSource = "agent";
-      }
-      return ok([turn]);
+      return ok([buildGrokTurnUsageRecord(record, file.sessionId, ts, usage, update.prompt_id, raw, model)]);
     },
     end() {
       return [];

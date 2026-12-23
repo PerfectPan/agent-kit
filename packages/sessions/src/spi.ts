@@ -11,6 +11,19 @@ export {
   thrown
 } from "./application/services/files/io-failure.js";
 export {
+  type FileCheckpoint,
+  type FileCheckpointVerification,
+  type IncrementalStateStore,
+  type JsonlDeltaResult,
+  type JsonlReadPosition,
+  advanceFileCheckpoint,
+  checkpointFromBytes,
+  createIncrementalStateStore,
+  readJsonlDelta,
+  sameFileIdentity,
+  verifyFileCheckpoint
+} from "./application/services/files/checkpoint.js";
+export {
   type JsonlRecords,
   readJsonlRecords,
   readJsonlStream,
@@ -82,8 +95,12 @@ export {
   sqliteQueryFloor
 } from "./application/services/usage-decoders/sqlite.js";
 export {
+  type AdapterTranscriptAppend,
+  type AdapterTranscriptReset,
+  type AdapterTranscriptUpdate,
   type DecodeUsageOptions,
   type DiscoverOptions,
+  type IncrementalLoadOptions,
   type LoadOptions,
   type SessionAdapter,
   type SessionPlatform,
@@ -101,6 +118,7 @@ export {
 } from "./application/spi.js";
 export { type ReadFailed, type SessionNotFound } from "./domain/session/errors/session-read-error.js";
 export { SESSION_TITLE_MAX } from "./domain/session/factories/session-head.js";
+export { parseJson } from "./lib/json.js";
 export { basenamePath, belowRoot, dirnamePath, joinPath } from "./lib/paths.js";
 export {
   type SessionHead,

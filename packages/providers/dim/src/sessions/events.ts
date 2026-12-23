@@ -2,6 +2,7 @@ import { definedFields } from "@rivus/agent-kit-catalog/spi";
 import {
   baseEvent,
   finalizeTranscriptEvents,
+  parseJson,
   shadowBefore,
   skipRecord,
   sqliteSource,
@@ -80,6 +81,7 @@ export function dimPartSteps(message: DimMessageValue): DimPartStep[] {
 }
 
 /** The `compaction` payload of one checkpoint: the trigger and the token estimates DimCode recorded with it. */
+// jscpd:ignore-start
 function dimCompactionPayload(checkpoint: DimCheckpointValue): CompactionPayload {
   return definedFields({
     trigger: checkpoint.trigger,
@@ -88,6 +90,7 @@ function dimCompactionPayload(checkpoint: DimCheckpointValue): CompactionPayload
     summary: checkpoint.summary
   });
 }
+// jscpd:ignore-end
 
 /** The `request` payload of one ledger row: a settled usage event of the run, which stays as the response id. */
 function dimRequestPayload(row: DimLedgerRowValue, usage: Usage, durationMs: number | undefined): RequestPayload {
@@ -130,14 +133,7 @@ export interface DimLaneEvents {
 
 /** The parsed `usage` column of a ledger row, the original its request event keeps; not JSON reads as `undefined`. */
 function dimLedgerJson(value: string | undefined): unknown {
-  if (value === undefined) {
-    return undefined;
-  }
-  try {
-    return JSON.parse(value) as unknown;
-  } catch {
-    return undefined;
-  }
+  return parseJson(value);
 }
 
 /**

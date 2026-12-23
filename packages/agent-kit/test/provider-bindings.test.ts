@@ -7,7 +7,7 @@ import * as acp from "@rivus/agent-kit-acp/public";
 import * as testing from "@rivus/agent-kit-testing/public";
 import { listSessions, sessionAdapterHome } from "../src/sessions.js";
 import { detectAgents } from "../src/discovery.js";
-import { loadTranscript, summarizeSession } from "../src/transcript.js";
+import { loadTranscript, loadTranscriptIncremental, summarizeSession } from "../src/transcript.js";
 import { scanUsage } from "../src/transcript/usage.js";
 import { readHookEvent } from "../src/harness/events.js";
 import { planInstall, verify, uninstall, doctor } from "../src/harness.js";
@@ -19,6 +19,7 @@ vi.mock("@rivus/agent-kit-sessions/public", async (original) => ({
   listSessions: vi.fn<typeof sessions.listSessions>(),
   sessionAdapterHome: vi.fn<typeof sessions.sessionAdapterHome>(),
   loadTranscript: vi.fn<typeof sessions.loadTranscript>(),
+  loadTranscriptIncremental: vi.fn<typeof sessions.loadTranscriptIncremental>(),
   summarizeSession: vi.fn<typeof sessions.summarizeSession>(),
   scanUsage: vi.fn<typeof sessions.scanUsage>()
 }));
@@ -115,6 +116,14 @@ const bindings: readonly {
       void loadTranscript(platform, { path: "/session" }, { providers });
     },
     read: () => captured(sessions.loadTranscript, 2)
+  },
+  {
+    name: "loadTranscriptIncremental",
+    services: ["sessions", "identity"],
+    call: (providers) => {
+      void loadTranscriptIncremental(platform, { path: "/session" }, { providers });
+    },
+    read: () => captured(sessions.loadTranscriptIncremental, 2)
   },
   {
     name: "summarizeSession",

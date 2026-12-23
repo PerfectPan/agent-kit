@@ -229,7 +229,13 @@ export function boundaryLintOf(folder: string): BoundaryLint {
   };
 }
 
-/** Adds the boundary rules to a package's lint block; `configUrl` is the `import.meta.url` of its `vite.config.ts`. */
+// `@effect/vitest` test blocks that oxlint's standalone-expect rule does not recognize by default.
+const EFFECT_TEST_BLOCKS = ["it.effect", "it.effect.each", "it.live"];
+
+/**
+ * Adds the boundary rules and `@effect/vitest` test-block allowlist to a package's lint block;
+ * `configUrl` is the `import.meta.url` of its `vite.config.ts`.
+ */
 export function withBoundaryLint(lint: OxlintConfig, configUrl: string): OxlintConfig {
   const folder = relative(ROOT, realpathSync(dirname(fileURLToPath(configUrl))))
     .split("\\")
@@ -237,6 +243,10 @@ export function withBoundaryLint(lint: OxlintConfig, configUrl: string): OxlintC
   const boundary = boundaryLintOf(folder);
   return {
     ...lint,
+    rules: {
+      "vitest/no-standalone-expect": ["error", { additionalTestBlockFunctions: EFFECT_TEST_BLOCKS }],
+      ...lint.rules
+    },
     jsPlugins: [...(lint.jsPlugins ?? []), ...boundary.jsPlugins],
     settings: { ...lint.settings, ...boundary.settings },
     overrides: [...(lint.overrides ?? []), ...boundary.overrides]
@@ -248,26 +258,20 @@ export function packageViteConfig(
   configUrl: string,
   options: {
     readonly ignoreFixtures?: boolean;
-    readonly effectTestBlocks?: readonly string[];
+    readonly testTimeout?: number;
     readonly windowsTestTimeout?: number;
   } = {}
 ): UserConfig {
-  const lintConfig: OxlintConfig =
-    options.effectTestBlocks === undefined
-      ? sharedLint
-      : {
-          ...sharedLint,
-          rules: {
-            ...sharedLint.rules,
-            "vitest/no-standalone-expect": ["error", { additionalTestBlockFunctions: [...options.effectTestBlocks] }]
-          }
-        };
   const config: UserConfig = {
     fmt: options.ignoreFixtures ? { ...sharedFmt, ignorePatterns: ["test/fixtures/**"] } : sharedFmt,
-    lint: withBoundaryLint(lintConfig, configUrl)
+    lint: withBoundaryLint(sharedLint, configUrl)
   };
-  if (options.windowsTestTimeout !== undefined) {
-    config.test = { testTimeout: process.platform === "win32" ? options.windowsTestTimeout : 5_000 };
+  const timeout =
+    process.platform === "win32"
+      ? (options.windowsTestTimeout ?? options.testTimeout)
+      : (options.testTimeout ?? (options.windowsTestTimeout !== undefined ? 5_000 : undefined));
+  if (timeout !== undefined) {
+    config.test = { testTimeout: timeout };
   }
   return defineConfig(config);
 }

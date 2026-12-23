@@ -113,9 +113,14 @@ for await (const item of listSessions(platform, { agents: ["claude-code", "codex
 ```
 
 `listSessions` reads only the head and tail of each file. `loadTranscript` reads every file of one session and
-returns its ordered `events`, its subagent lanes (`agents`) and the records it skipped; it returns the complete
-session — there is no live file-following API, and a compaction marks the events it replaced with `shadowedBy` only
-after the whole session is read. `summarizeSession` reads the agent's bounded summarize pass where it has one and
+returns its ordered `events`, its subagent lanes (`agents`) and the records it skipped. For consumers that follow a
+growing session, `loadTranscriptIncremental(platform, target, { from })` advances from an opaque `TranscriptCursor`
+and returns either `{ kind: "append", events, session, capabilities, agents, skipped, cursor }` (reading only newly
+appended bytes or frames on Claude Code, Codex and DeepSeek Harness) or `{ kind: "reset", transcript, cursor }`
+whenever earlier events changed (such as compaction shadowing, retroactive request placement, or out-of-order
+subagents), the source was truncated or rewritten, the cursor is stale/mismatched, or the adapter has no incremental
+support; `applyTranscriptUpdate(current, update)` folds either result onto the caller's `Transcript` with strict
+equivalence to `loadTranscript`. `summarizeSession` reads the agent's bounded summarize pass where it has one and
 folds the loaded transcript otherwise, with the same numbers either way; the pass's memory grows with the session's
 requests, lanes and tool calls, not with the file's bytes. It takes `prompts: { limit, maxChars }` to return the
 main lane's user prompts in the same read: a record's prompt text joins its own text blocks — not the text the host

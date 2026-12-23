@@ -107,6 +107,30 @@ export function validateLedgerSnapshot(snapshot: LedgerSnapshot): Result<Restore
   return ok({ entries, pending, kept });
 }
 
+function recordRemovalOperation(
+  entry: LedgerEntrySnapshot | undefined,
+  op: PendingOperationSnapshot,
+  revision: number,
+  at: string
+): { readonly entry: LedgerEntrySnapshot | undefined; readonly event: ArtifactRemoved } {
+  const event: ArtifactRemoved = {
+    _tag: "ArtifactRemoved",
+    owner: op.owner,
+    locator: op.locator,
+    removal: op.removal ?? "delete",
+    revision
+  };
+  if (op.removal !== "release" || entry === undefined) {
+    return { entry: undefined, event };
+  }
+  const owners = entry.owners.length > 1 ? entry.owners.filter((owner) => owner !== op.owner) : entry.owners;
+  const activeOwner = owners.includes(entry.activeOwner) ? entry.activeOwner : (owners[0] ?? entry.activeOwner);
+  return {
+    entry: { ...entry, owners, activeOwner, agents: op.agents, appliedAt: at, entryRevision: revision },
+    event
+  };
+}
+
 /**
  * The entry after a completed operation. The first pre-image stays for the entry's whole life, so uninstall restores
  * what was there before any owner. Owners share only the recorded content: an operation that keeps it adds its owner
@@ -120,22 +144,7 @@ function recordLedgerOperation(
   at: string
 ): { readonly entry: LedgerEntrySnapshot | undefined; readonly event?: LedgerEvent } {
   if (op.action === "remove") {
-    const event: ArtifactRemoved = {
-      _tag: "ArtifactRemoved",
-      owner: op.owner,
-      locator: op.locator,
-      removal: op.removal ?? "delete",
-      revision
-    };
-    if (op.removal !== "release" || entry === undefined) {
-      return { entry: undefined, event };
-    }
-    const owners = entry.owners.length > 1 ? entry.owners.filter((owner) => owner !== op.owner) : entry.owners;
-    const activeOwner = owners.includes(entry.activeOwner) ? entry.activeOwner : (owners[0] ?? entry.activeOwner);
-    return {
-      entry: { ...entry, owners, activeOwner, agents: op.agents, appliedAt: at, entryRevision: revision },
-      event
-    };
+    return recordRemovalOperation(entry, op, revision, at);
   }
   if (op.resultHash === undefined) {
     return { entry };

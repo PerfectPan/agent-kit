@@ -15,6 +15,8 @@ import {
 
 import { DSH_ID, DSH_SESSION_VERSION } from "../facts.js";
 import {
+  type DshHeaderValue,
+  type DshStepStarts,
   type DshSubagentCatalogValue,
   dshCompactionOf,
   dshContentParts,
@@ -36,9 +38,12 @@ import {
   dshHookInvokedPayload,
   dshHookResultPayload,
   dshInheritedSeedEndIndex,
+  dshPromptSnapshotPayload,
+  dshToolResultPayload,
   dshUserPayload,
   emitDshAssistant,
-  mergeDshSubagentCatalog
+  mergeDshSubagentCatalog,
+  shadowBySeqs
 } from "./parts.js";
 
 export { DSH_CAPABILITIES, dshCapabilities, dshInheritedSeedEndIndex };
@@ -67,6 +72,21 @@ const BOOKKEEPING = new Set([
   "session/title-llm-request"
 ]);
 
+export interface DshTranslationSnapshot {
+  readonly header: DshHeaderValue | undefined;
+  readonly recordIndex: number;
+  readonly first: boolean;
+  readonly seqLines: ReadonlyMap<number, number>;
+  readonly stepStarts: DshStepStarts;
+  readonly catalog: ReadonlyMap<string, DshSubagentCatalogValue>;
+  readonly title: string | undefined;
+  readonly systemPrompt: string | undefined;
+  readonly tools: readonly unknown[] | undefined;
+  readonly model: string | undefined;
+  readonly startedAt: number | undefined;
+  readonly endedAt: number | undefined;
+}
+
 export interface DshTranslationOptions {
   readonly retain: boolean;
   readonly sessionId?: string;
@@ -76,39 +96,14 @@ export interface DshTranslationOptions {
   readonly inheritedSeedEndIndex?: number;
   /** When true, skip events within `1..inheritedSeedEndIndex` instead of retaining them. */
   readonly stripInheritedSeed?: boolean;
+  /** Previously captured snapshot to continue translating from; prior events are not kept in the new buffer. */
+  readonly initial?: DshTranslationSnapshot;
 }
 
 export interface DshTranslation extends RecordTranslation {
   readonly subagents: () => readonly DshSubagentCatalogValue[];
   readonly systemPrompt: () => string | undefined;
-}
-
-function shadowBySeqs(
-  events: readonly TranscriptEvent[],
-  seqLines: ReadonlyMap<number, number>,
-  seqs: readonly number[] | undefined,
-  compaction: TranscriptEvent
-): void {
-  if (seqs === undefined) {
-    return;
-  }
-  const lines = new Set<number>();
-  for (const seq of seqs) {
-    const line = seqLines.get(seq);
-    if (line !== undefined) {
-      lines.add(line);
-    }
-  }
-  for (const event of events) {
-    if (
-      event !== compaction &&
-      event.kind !== "compaction" &&
-      event.shadowedBy === undefined &&
-      lines.has(event.source.line)
-    ) {
-      event.shadowedBy = compaction.id;
-    }
-  }
+  readonly snapshot: () => DshTranslationSnapshot;
 }
 
 interface DshState {
@@ -153,6 +148,77 @@ function emitDshCompaction(
   return compaction;
 }
 
+function emitDshMessage(
+  state: DshState,
+  record: SourcedRecord,
+  ts: number,
+  event: NonNullable<ReturnType<typeof dshEventOf>>
+): void {
+  const { buffer, eventFields } = state;
+  if (event.type === "user/message") {
+    const message = dshUserMessageOf(event.data);
+    if (message === undefined) {
+      buffer.skip(record, "user-message-without-body");
+    } else {
+      buffer.emit(baseEvent(record, "user", dshUserPayload(message), eventFields(record, ts)));
+    }
+    return;
+  }
+  const message = dshMessageDataOf(event.data);
+  if (event.type === "tool/result") {
+    if (message === undefined) {
+      buffer.skip(record, "tool-result-without-body");
+      return;
+    }
+    buffer.emit(baseEvent(record, "tool_result", dshToolResultPayload(message), eventFields(record, ts)));
+    return;
+  }
+  const text = message === undefined ? "" : joinedPartText(dshContentParts(message.content));
+  if (event.type === "system/message") {
+    if (text) {
+      state.systemPrompt = text;
+    }
+    buffer.emit(
+      baseEvent(record, "system", definedFields({ type: "system", text: text || undefined }), eventFields(record, ts))
+    );
+    return;
+  }
+  buffer.emit(
+    baseEvent(
+      record,
+      "system",
+      definedFields({ type: "developer", text: text || undefined, injected: true }),
+      eventFields(record, ts)
+    )
+  );
+}
+
+function emitDshRequestHeader(state: DshState, record: SourcedRecord, ts: number, data: unknown): void {
+  const parsed = dshRequestHeaderOf(data);
+  state.model = parsed?.config?.model;
+  if (parsed?.tools !== undefined) {
+    state.tools = parsed.tools;
+  }
+  state.buffer.emit(baseEvent(record, "system", dshPromptSnapshotPayload(parsed), state.eventFields(record, ts)));
+}
+
+function emitDshCompactionSummary(state: DshState, record: SourcedRecord, ts: number, data: unknown): void {
+  const compaction = emitDshCompaction(state, record, ts, data);
+  // The summarization call never goes through the agent loop, so its usage rides on the event itself; count it
+  // as its own request, as the usage decoder does, so the summary's totals and the usage totals agree. A prune
+  // records no model call and never carries usage, so it produces no request.
+  const usage = dshUsageOf(compaction?.usage);
+  if (usage !== undefined) {
+    const id = state.eventId(record, 1);
+    const request: RequestPayload = definedFields({
+      granularity: "request" as const,
+      model: compaction?.model,
+      usage
+    });
+    state.buffer.emit(baseEvent(record, "request", request, state.eventFields(record, ts, 1, `request:${id}`)));
+  }
+}
+
 function dispatchDshEvent(
   state: DshState,
   record: SourcedRecord,
@@ -162,104 +228,24 @@ function dispatchDshEvent(
 ): void {
   const { buffer, eventId, eventFields } = state;
   switch (event.type) {
-    case "user/message": {
-      const message = dshUserMessageOf(event.data);
-      if (message === undefined) {
-        buffer.skip(record, "user-message-without-body");
-        break;
-      }
-      buffer.emit(baseEvent(record, "user", dshUserPayload(message), eventFields(record, ts)));
+    case "user/message":
+    case "tool/result":
+    case "system/message":
+    case "developer/message":
+      emitDshMessage(state, record, ts, event);
       break;
-    }
     case "assistant/message":
       emitDshAssistant(record, ts, event.data, state.model, state.stepStarts, eventId, eventFields, buffer.emit);
       break;
-    case "tool/result": {
-      const message = dshMessageDataOf(event.data);
-      if (message === undefined) {
-        buffer.skip(record, "tool-result-without-body");
-        break;
-      }
-      const content = joinedPartText(dshContentParts(message.content));
-      buffer.emit(
-        baseEvent(
-          record,
-          "tool_result",
-          definedFields({
-            callId: message.toolCallId ?? "",
-            output: content || undefined,
-            isError: message.isError === true ? true : undefined
-          }),
-          eventFields(record, ts)
-        )
-      );
+    case "request/header":
+      emitDshRequestHeader(state, record, ts, event.data);
       break;
-    }
-    case "system/message": {
-      const message = dshMessageDataOf(event.data);
-      const text = message === undefined ? "" : joinedPartText(dshContentParts(message.content));
-      if (text) {
-        state.systemPrompt = text;
-      }
-      buffer.emit(
-        baseEvent(record, "system", definedFields({ type: "system", text: text || undefined }), eventFields(record, ts))
-      );
-      break;
-    }
-    case "developer/message": {
-      const message = dshMessageDataOf(event.data);
-      const text = message === undefined ? "" : joinedPartText(dshContentParts(message.content));
-      buffer.emit(
-        baseEvent(
-          record,
-          "system",
-          definedFields({ type: "developer", text: text || undefined, injected: true }),
-          eventFields(record, ts)
-        )
-      );
-      break;
-    }
-    case "request/header": {
-      const parsed = dshRequestHeaderOf(event.data);
-      state.model = parsed?.config?.model;
-      if (parsed?.tools !== undefined) {
-        state.tools = parsed.tools;
-      }
-      buffer.emit(
-        baseEvent(
-          record,
-          "system",
-          definedFields({
-            type: "prompt_snapshot",
-            provider: parsed?.config?.provider,
-            model: parsed?.config?.model,
-            tools: parsed?.tools === undefined ? undefined : [...parsed.tools]
-          }),
-          eventFields(record, ts)
-        )
-      );
-      break;
-    }
     case "compaction/prune":
       emitDshCompaction(state, record, ts, event.data);
       break;
-    case "compaction/summary": {
-      const compaction = emitDshCompaction(state, record, ts, event.data);
-      // The summarization call never goes through the agent loop, so its usage rides on the event itself; count it
-      // as its own request, as the usage decoder does, so the summary's totals and the usage totals agree. A prune
-      // records no model call and never carries usage, so it produces no request.
-      const usage = dshUsageOf(compaction?.usage);
-      if (usage !== undefined) {
-        const id = eventId(record, 1);
-        const request: RequestPayload = definedFields({
-          granularity: "request" as const,
-          model: compaction?.model,
-          usage
-        });
-        buffer.emit(baseEvent(record, "request", request, eventFields(record, ts, 1, `request:${id}`)));
-      }
+    case "compaction/summary":
+      emitDshCompactionSummary(state, record, ts, event.data);
       break;
-    }
     case "step/start":
       if (event.time !== undefined && Number.isFinite(event.time)) {
         dshRememberStepStart(state.stepStarts, dshStepBoundaryOf(event.data), event.time);
@@ -301,14 +287,23 @@ function dispatchDshEvent(
 
 /** One harness session log into transcript events. */
 export function createDshTranslation(options: DshTranslationOptions): DshTranslation {
+  const initial = options.initial;
   const agentId = options.agentId ?? MAIN_LANE_ID;
   const isChildLane = agentId !== MAIN_LANE_ID;
   const seedEndIndex = options.inheritedSeedEndIndex ?? -1;
   const buffer = createTranslationBuffer(options.retain);
-  const seqLines = new Map<number, number>();
-  let header: ReturnType<typeof dshHeaderOf>;
-  let recordIndex = 0;
-  let first = true;
+  const seqLines = initial === undefined ? new Map<number, number>() : new Map(initial.seqLines);
+  let header: DshHeaderValue | undefined = initial?.header;
+  let recordIndex = initial?.recordIndex ?? 0;
+  let first = initial?.first ?? true;
+  let startedAt = initial?.startedAt;
+  let endedAt = initial?.endedAt;
+
+  function noteTime(ts: number): void {
+    buffer.noteTime(ts);
+    startedAt = startedAt === undefined ? ts : Math.min(startedAt, ts);
+    endedAt = endedAt === undefined ? ts : Math.max(endedAt, ts);
+  }
 
   function eventId(record: SourcedRecord, part = 0): string {
     const base = lineId(record, part);
@@ -333,14 +328,17 @@ export function createDshTranslation(options: DshTranslationOptions): DshTransla
     retain: options.retain,
     buffer,
     seqLines,
-    stepStarts: dshStepStarts(),
-    catalog: new Map<string, DshSubagentCatalogValue>(),
+    stepStarts:
+      initial === undefined
+        ? dshStepStarts()
+        : { keyed: { ...initial.stepStarts.keyed }, unkeyed: initial.stepStarts.unkeyed },
+    catalog: initial === undefined ? new Map<string, DshSubagentCatalogValue>() : new Map(initial.catalog),
     eventId,
     eventFields,
-    title: undefined,
-    systemPrompt: undefined,
-    tools: undefined,
-    model: undefined
+    title: initial?.title,
+    systemPrompt: initial?.systemPrompt,
+    tools: initial?.tools,
+    model: initial?.model
   };
 
   function step(record: SourcedRecord, ts: number): Result<readonly TranscriptEvent[], UnknownFormatGeneration> {
@@ -358,7 +356,7 @@ export function createDshTranslation(options: DshTranslationOptions): DshTransla
       }
       if (header === undefined) {
         header = headerValue;
-        buffer.noteTime(headerValue.createdAt ?? ts);
+        noteTime(headerValue.createdAt ?? ts);
         first = false;
       }
       buffer.skip(record, "session-header");
@@ -381,7 +379,7 @@ export function createDshTranslation(options: DshTranslationOptions): DshTransla
     if (event.seq !== undefined) {
       seqLines.set(event.seq, record.line);
     }
-    buffer.noteTime(event.time ?? ts);
+    noteTime(event.time ?? ts);
     dispatchDshEvent(state, record, ts, event, inInheritedSeed);
     return ok(parts);
   }
@@ -391,6 +389,20 @@ export function createDshTranslation(options: DshTranslationOptions): DshTransla
     skipped: buffer.skipped,
     subagents: () => [...state.catalog.values()],
     systemPrompt: () => state.systemPrompt,
+    snapshot: () => ({
+      header,
+      recordIndex,
+      first,
+      seqLines: new Map(seqLines),
+      stepStarts: { keyed: { ...state.stepStarts.keyed }, unkeyed: state.stepStarts.unkeyed },
+      catalog: new Map(state.catalog),
+      title: state.title,
+      systemPrompt: state.systemPrompt,
+      tools: state.tools,
+      model: state.model,
+      startedAt,
+      endedAt
+    }),
     step,
     finish: () =>
       buffer.finish(

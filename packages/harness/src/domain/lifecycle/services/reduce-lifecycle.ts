@@ -54,6 +54,37 @@ export function lifecycleStatus(state: LifecycleState, clock: LifecycleClock): L
   return busy && stale ? "unknown" : current.status;
 }
 
+function reduceSubagent(
+  current: LifecycleState,
+  event: LifecycleEvent,
+  subagent: NonNullable<LifecycleEvent["subagent"]>,
+  clock: LifecycleClock,
+  busy: boolean,
+  open: readonly BlockSource[]
+): LifecycleState {
+  const source: BlockSource =
+    subagent.id === undefined ? { kind: "subagent", raisedAt: clock.now } : { kind: "subagent", id: subagent.id };
+  // An open id-less block's events are not signs of life (see `BlockSource`): its update time stays as it was.
+  const updatedAt = unmatchable(open) ? current.updatedAt : clock.now;
+  if (event.phase === "blocked" && event.blocker === "permission" && current.status !== "idle") {
+    return definedFields({
+      ...current,
+      status: "blocked",
+      blockedBy: withBlocker(open, source),
+      updatedAt
+    } satisfies LifecycleState);
+  }
+  if (!busy || event.phase === "unknown") {
+    return current;
+  }
+  const still = event.phase === "blocked" ? open : open.filter((blocker) => !answers(blocker, source));
+  if (still.length > 0) {
+    return definedFields({ ...current, blockedBy: still, updatedAt });
+  }
+  const working: LifecycleState = { status: "working", endedTurns: current.endedTurns, updatedAt: clock.now };
+  return current.turnId === undefined ? working : { ...working, turnId: current.turnId };
+}
+
 /**
  * Folds one hook event into a session's state. Hooks lose events (Claude Code sends no `Stop` when the user
  * interrupts; some agents send nothing when a permission prompt is cancelled), so the TTL bounds every busy status.
@@ -80,29 +111,7 @@ export function reduceLifecycle(state: LifecycleState, event: LifecycleEvent, cl
   }
   const open = current.status === "blocked" ? (current.blockedBy ?? [MAIN]) : [];
   if (event.subagent !== undefined) {
-    const source: BlockSource =
-      event.subagent.id === undefined
-        ? { kind: "subagent", raisedAt: clock.now }
-        : { kind: "subagent", id: event.subagent.id };
-    // An open id-less block's events are not signs of life (see `BlockSource`): its update time stays as it was.
-    const updatedAt = unmatchable(open) ? current.updatedAt : clock.now;
-    if (event.phase === "blocked" && event.blocker === "permission" && current.status !== "idle") {
-      return definedFields({
-        ...current,
-        status: "blocked",
-        blockedBy: withBlocker(open, source),
-        updatedAt
-      } satisfies LifecycleState);
-    }
-    if (!busy || event.phase === "unknown") {
-      return current;
-    }
-    const still = event.phase === "blocked" ? open : open.filter((blocker) => !answers(blocker, source));
-    if (still.length > 0) {
-      return definedFields({ ...current, blockedBy: still, updatedAt });
-    }
-    const working: LifecycleState = { status: "working", endedTurns: current.endedTurns, updatedAt: clock.now };
-    return current.turnId === undefined ? working : { ...working, turnId: current.turnId };
+    return reduceSubagent(current, event, event.subagent, clock, busy, open);
   }
 
   const newTurn = turnId !== undefined && turnId !== current.turnId;

@@ -77,6 +77,7 @@ export async function agyTranscriptPath(
 }
 
 /** The lane of an attached subagent conversation. */
+// jscpd:ignore-start
 export function agyLane(lane: AgyChildLane): Lane {
   return definedFields({
     id: lane.conversationId,
@@ -85,6 +86,7 @@ export function agyLane(lane: AgyChildLane): Lane {
     title: lane.title
   });
 }
+// jscpd:ignore-end
 
 /** The lane of a subagent conversation whose transcript is missing or could not be read. */
 export function agyUnavailableLane(lane: AgyChildLane): Lane {

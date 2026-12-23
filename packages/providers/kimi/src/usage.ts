@@ -44,6 +44,40 @@ function restore(saved: unknown): KimiSaved {
   });
 }
 
+function decodeKimiStepEnd(
+  value: Record<string, unknown>,
+  record: SourcedRecord,
+  file: UsageFile,
+  state: KimiSaved
+): UsageRecord | undefined {
+  const event = (value["event"] ?? {}) as Record<string, unknown>;
+  if (event["type"] !== "step.end") {
+    return undefined;
+  }
+  const parsedUsage = kimiUsageOfRecord(event["usage"]);
+  const mapped = parsedUsage === undefined ? undefined : kimiUsageOf(parsedUsage);
+  const counts = mapped === undefined ? undefined : compactUsage(mapped);
+  if (counts === undefined) {
+    return undefined;
+  }
+  const rawTurnId = event["turnId"];
+  const turnId = typeof rawTurnId === "string" || typeof rawTurnId === "number" ? String(rawTurnId) : undefined;
+  const promptId = turnId === undefined ? undefined : state.turnPrompts[turnId];
+  const responseId = typeof event["messageId"] === "string" ? (event["messageId"] as string) : undefined;
+  const time = typeof value["time"] === "number" ? (value["time"] as number) : file.mtimeMs;
+  return definedFields({
+    agent: KIMI_ID,
+    sessionId: file.sessionId,
+    granularity: "request" as const,
+    requestId: promptId,
+    responseId,
+    timestamp: time,
+    model: state.model,
+    usage: counts,
+    source: sourceOf(record)
+  });
+}
+
 /** The line decoder of one wire file: a state the cursor carries, and one record per finished step. */
 export function kimiUsageLines(file: UsageFile, saved?: unknown): UsageLineDecoder {
   const state = restore(saved);
@@ -74,36 +108,11 @@ export function kimiUsageLines(file: UsageFile, saved?: unknown): UsageLineDecod
         }
         return ok([]);
       }
-      if (type !== "context.append_loop_event") {
+      if (type !== "context.append_loop_event" || value === undefined) {
         return ok([]);
       }
-      const event = (value?.["event"] ?? {}) as Record<string, unknown>;
-      if (event["type"] !== "step.end") {
-        return ok([]);
-      }
-      const parsedUsage = kimiUsageOfRecord(event["usage"]);
-      const mapped = parsedUsage === undefined ? undefined : kimiUsageOf(parsedUsage);
-      const counts = mapped === undefined ? undefined : compactUsage(mapped);
-      if (counts === undefined) {
-        return ok([]);
-      }
-      const rawTurnId = event["turnId"];
-      const turnId = typeof rawTurnId === "string" || typeof rawTurnId === "number" ? String(rawTurnId) : undefined;
-      const promptId = turnId === undefined ? undefined : state.turnPrompts[turnId];
-      const responseId = typeof event["messageId"] === "string" ? (event["messageId"] as string) : undefined;
-      const time = typeof value?.["time"] === "number" ? (value["time"] as number) : file.mtimeMs;
-      const decoded: UsageRecord = definedFields({
-        agent: KIMI_ID,
-        sessionId: file.sessionId,
-        granularity: "request" as const,
-        requestId: promptId,
-        responseId,
-        timestamp: time,
-        model: state.model,
-        usage: counts,
-        source: sourceOf(record)
-      });
-      return ok([decoded]);
+      const decoded = decodeKimiStepEnd(value, record, file, state);
+      return ok(decoded === undefined ? [] : [decoded]);
     },
     end() {
       return [];

@@ -47,6 +47,73 @@ interface CopilotTranslation {
   finish(fallbackSessionId: string): ParsedTranscript;
 }
 
+interface SessionStartUpdate {
+  readonly sessionId?: string;
+  readonly cwd?: string;
+  readonly startedAt?: number;
+}
+
+function readCopilotSessionStart(
+  envelope: NonNullable<ReturnType<typeof copilotRecordOf>>,
+  record: SourcedRecord,
+  ts: number
+):
+  | { readonly ok: true; readonly update: SessionStartUpdate }
+  | { readonly ok: false; readonly error: UnknownFormatGeneration } {
+  const start = copilotSessionStartOf(envelope);
+  if (!isSupportedCopilotVersion(start?.version)) {
+    return {
+      ok: false,
+      error: {
+        _tag: "UnknownFormatGeneration",
+        agent: COPILOT_ID,
+        file: record.file,
+        line: record.line
+      }
+    };
+  }
+  return {
+    ok: true,
+    update: definedFields({
+      sessionId: start?.sessionId !== undefined && start.sessionId !== "" ? start.sessionId : undefined,
+      cwd: start?.cwd !== undefined && start.cwd !== "" ? start.cwd : undefined,
+      startedAt: ts > 0 ? ts : undefined
+    })
+  };
+}
+
+function resolveCopilotLaneId(agentId: string | undefined): string | undefined {
+  return agentId !== undefined && agentId !== "" && agentId !== COPILOT_ID ? agentId : undefined;
+}
+
+function isJournalReplay(
+  envelope: NonNullable<ReturnType<typeof copilotRecordOf>>,
+  hasPreviousSegment: boolean,
+  seenIds: ReadonlySet<string>
+): boolean {
+  return (
+    (hasPreviousSegment && envelope.checkpoint === true) || (envelope.id !== undefined && seenIds.has(envelope.id))
+  );
+}
+
+function nonEmpty(value: string | undefined): string | undefined {
+  return value !== undefined && value !== "" ? value : undefined;
+}
+
+function recordSubagentStart(
+  envelope: NonNullable<ReturnType<typeof copilotRecordOf>>,
+  laneId: string | undefined,
+  toolCallEvents: ReadonlyMap<string, string>,
+  ensureSubagentLane: (agentId: string, parentId?: string, spawnEventId?: string, title?: string) => void
+): void {
+  if (laneId === undefined) {
+    return;
+  }
+  const start = copilotSubagentStartOf(envelope);
+  const spawnEventId = start?.callId === undefined ? undefined : toolCallEvents.get(start.callId);
+  ensureSubagentLane(laneId, start?.parentId, spawnEventId, start?.title);
+}
+
 export function createCopilotTranslation({ retain }: { readonly retain: boolean }): CopilotTranslation {
   const events: TranscriptEvent[] = [];
   const skipped: ParsedTranscript["skipped"] = [];
@@ -106,10 +173,7 @@ export function createCopilotTranslation({ retain }: { readonly retain: boolean 
       }
 
       // Skip checkpoint replays or duplicate record ids carried over from a rotated journal segment.
-      if (
-        (hasPreviousSegment && envelope.checkpoint === true) ||
-        (envelope.id !== undefined && seenIds.has(envelope.id))
-      ) {
+      if (isJournalReplay(envelope, hasPreviousSegment, seenIds)) {
         if (retain) {
           skipRecord(skipped, record, "journal-replay");
         }
@@ -120,10 +184,7 @@ export function createCopilotTranslation({ retain }: { readonly retain: boolean 
       }
 
       const ts = copilotRecordTime(envelope) ?? 0;
-      const laneId =
-        envelope.agentId !== undefined && envelope.agentId !== "" && envelope.agentId !== COPILOT_ID
-          ? envelope.agentId
-          : undefined;
+      const laneId = resolveCopilotLaneId(envelope.agentId);
       if (laneId !== undefined) {
         ensureSubagentLane(laneId);
       }
@@ -145,39 +206,22 @@ export function createCopilotTranslation({ retain }: { readonly retain: boolean 
       let emitted = false;
       switch (envelope.type) {
         case "session.start": {
-          const start = copilotSessionStartOf(envelope);
-          if (!isSupportedCopilotVersion(start?.version)) {
-            return {
-              ok: false,
-              error: {
-                _tag: "UnknownFormatGeneration",
-                agent: COPILOT_ID,
-                file: record.file,
-                line: record.line
-              }
-            };
+          const started = readCopilotSessionStart(envelope, record, ts);
+          if (!started.ok) {
+            return started;
           }
-          if (start?.sessionId !== undefined && start.sessionId !== "") {
-            sessionId = start.sessionId;
-          }
-          if (start?.cwd !== undefined && start.cwd !== "") {
-            cwd = start.cwd;
-          }
-          if (ts > 0 && startedAt === undefined) {
-            startedAt = ts;
-          }
+          sessionId = started.update.sessionId ?? sessionId;
+          cwd = started.update.cwd ?? cwd;
+          startedAt ??= started.update.startedAt;
           break;
         }
         case "session.resume": {
-          const resumed = copilotResumeCwdOf(envelope);
-          if (resumed !== undefined && resumed !== "") {
-            cwd = resumed;
-          }
+          cwd = nonEmpty(copilotResumeCwdOf(envelope)) ?? cwd;
           break;
         }
         case "system.message": {
-          const content = copilotContentOf(envelope);
-          if (content !== undefined && content !== "") {
+          const content = nonEmpty(copilotContentOf(envelope));
+          if (content !== undefined) {
             hasSystemPrompt = true;
             emit({ kind: "system", payload: { type: "prompt_snapshot", systemPrompt: content } });
             emitted = true;
@@ -194,11 +238,7 @@ export function createCopilotTranslation({ retain }: { readonly retain: boolean 
           emitted = emitCopilotCompaction(envelope, events, emit);
           break;
         case "subagent.started": {
-          const start = copilotSubagentStartOf(envelope);
-          if (laneId !== undefined) {
-            const spawnEventId = start?.callId === undefined ? undefined : toolCallEvents.get(start.callId);
-            ensureSubagentLane(laneId, start?.parentId, spawnEventId, start?.title);
-          }
+          recordSubagentStart(envelope, laneId, toolCallEvents, ensureSubagentLane);
           break;
         }
         default:

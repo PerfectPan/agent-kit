@@ -81,6 +81,84 @@ export function emitCopilotCompaction(
   return emitted;
 }
 
+function emitCopilotUserMessage(envelope: CopilotEnvelope, emit: CopilotEmit): boolean {
+  const msg = copilotUserMessageOf(envelope);
+  if (msg === undefined) {
+    return false;
+  }
+  const text = msg.content !== undefined && msg.content !== "" ? msg.content : undefined;
+  if (text === undefined && !msg.hasAttachments && !msg.hasSubmittedTask) {
+    return false;
+  }
+  const injected = msg.source !== undefined || msg.isAutopilotContinuation === true;
+  emit({ kind: "user", payload: definedFields({ text, injected: injected ? true : undefined }) });
+  return true;
+}
+
+function emitCopilotAssistantMessage(envelope: CopilotEnvelope, emit: CopilotEmit): boolean {
+  const msg = copilotAssistantMessageOf(envelope);
+  if (msg === undefined) {
+    return false;
+  }
+  let emitted = false;
+  if (msg.reasoningText !== undefined && msg.reasoningText !== "") {
+    emit({ kind: "reasoning", payload: { text: msg.reasoningText } }, msg.requestId);
+    emitted = true;
+  } else if (msg.reasoningOpaque === true) {
+    emit({ kind: "reasoning", payload: { redacted: true } }, msg.requestId);
+    emitted = true;
+  }
+  if (msg.content !== undefined && msg.content !== "") {
+    emit({ kind: "assistant", payload: { text: msg.content } }, msg.requestId);
+    emitted = true;
+  }
+  return emitted;
+}
+
+function emitCopilotToolStart(
+  envelope: CopilotEnvelope,
+  retain: boolean,
+  toolCallEvents: Map<string, string>,
+  emit: CopilotEmit
+): boolean {
+  const start = copilotToolStartOf(envelope);
+  if (start?.callId === undefined || start.name === undefined) {
+    return false;
+  }
+  const event = emit({
+    kind: "tool_call",
+    payload: definedFields({
+      callId: start.callId,
+      name: start.name,
+      title: start.title !== undefined && start.title !== start.name ? start.title : undefined,
+      args: start.args
+    })
+  });
+  if (retain && event !== undefined) {
+    toolCallEvents.set(start.callId, event.id);
+  }
+  return true;
+}
+
+function emitCopilotToolComplete(envelope: CopilotEnvelope, emit: CopilotEmit): boolean {
+  const end = copilotToolEndOf(envelope);
+  if (end?.callId === undefined) {
+    return false;
+  }
+  const isError =
+    end.success === false || end.error !== undefined || (end.exitCode !== undefined && end.exitCode !== 0);
+  emit({
+    kind: "tool_result",
+    payload: definedFields({
+      callId: end.callId,
+      output: end.output,
+      isError: isError ? true : undefined,
+      exitCode: end.exitCode
+    })
+  });
+  return true;
+}
+
 export function emitCopilotMessageOrTool(
   envelope: CopilotEnvelope,
   retain: boolean,
@@ -88,75 +166,14 @@ export function emitCopilotMessageOrTool(
   emit: CopilotEmit
 ): boolean {
   switch (envelope.type) {
-    case "user.message": {
-      const msg = copilotUserMessageOf(envelope);
-      if (msg === undefined) {
-        return false;
-      }
-      const text = msg.content !== undefined && msg.content !== "" ? msg.content : undefined;
-      if (text === undefined && !msg.hasAttachments && !msg.hasSubmittedTask) {
-        return false;
-      }
-      const injected = msg.source !== undefined || msg.isAutopilotContinuation === true;
-      emit({ kind: "user", payload: definedFields({ text, injected: injected ? true : undefined }) });
-      return true;
-    }
-    case "assistant.message": {
-      const msg = copilotAssistantMessageOf(envelope);
-      if (msg === undefined) {
-        return false;
-      }
-      let emitted = false;
-      if (msg.reasoningText !== undefined && msg.reasoningText !== "") {
-        emit({ kind: "reasoning", payload: { text: msg.reasoningText } }, msg.requestId);
-        emitted = true;
-      } else if (msg.reasoningOpaque === true) {
-        emit({ kind: "reasoning", payload: { redacted: true } }, msg.requestId);
-        emitted = true;
-      }
-      if (msg.content !== undefined && msg.content !== "") {
-        emit({ kind: "assistant", payload: { text: msg.content } }, msg.requestId);
-        emitted = true;
-      }
-      return emitted;
-    }
-    case "tool.execution_start": {
-      const start = copilotToolStartOf(envelope);
-      if (start?.callId === undefined || start.name === undefined) {
-        return false;
-      }
-      const event = emit({
-        kind: "tool_call",
-        payload: definedFields({
-          callId: start.callId,
-          name: start.name,
-          title: start.title !== undefined && start.title !== start.name ? start.title : undefined,
-          args: start.args
-        })
-      });
-      if (retain && event !== undefined) {
-        toolCallEvents.set(start.callId, event.id);
-      }
-      return true;
-    }
-    case "tool.execution_complete": {
-      const end = copilotToolEndOf(envelope);
-      if (end?.callId === undefined) {
-        return false;
-      }
-      const isError =
-        end.success === false || end.error !== undefined || (end.exitCode !== undefined && end.exitCode !== 0);
-      emit({
-        kind: "tool_result",
-        payload: definedFields({
-          callId: end.callId,
-          output: end.output,
-          isError: isError ? true : undefined,
-          exitCode: end.exitCode
-        })
-      });
-      return true;
-    }
+    case "user.message":
+      return emitCopilotUserMessage(envelope, emit);
+    case "assistant.message":
+      return emitCopilotAssistantMessage(envelope, emit);
+    case "tool.execution_start":
+      return emitCopilotToolStart(envelope, retain, toolCallEvents, emit);
+    case "tool.execution_complete":
+      return emitCopilotToolComplete(envelope, emit);
     default:
       return false;
   }

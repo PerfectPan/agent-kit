@@ -24,6 +24,7 @@ import { DSH_ID } from "../facts.js";
 import { dshSessionIdOf, resolveDshChildPath } from "../layout.js";
 import { type DshSubagentCatalogValue, dshEventOf, dshHeaderOf } from "../records.js";
 import { readDshText } from "../records/zstd.js";
+import { localUnvisitedChildren, openDshChild } from "./children.js";
 import { type DshTranslation, createDshTranslation, dshInheritedSeedEndIndex } from "./events.js";
 import { splitDshRecords } from "./read.js";
 
@@ -159,42 +160,23 @@ export async function summarizeDsh(
   let subagentCount = 0;
 
   async function summarizeChildren(parentPath: string, entries: readonly DshSubagentCatalogValue[]): Promise<void> {
-    for (const entry of entries) {
-      signal?.throwIfAborted();
-      if (entry.mode === "external" || visited.has(entry.childId)) {
-        continue;
-      }
-      visited.add(entry.childId);
+    for (const entry of localUnvisitedChildren(entries, visited, signal)) {
       subagentCount += 1;
       seen.add("subagents");
       const childPath = await resolveDshChildPath(platform, parentPath, entry.childId, signal);
       if (childPath === undefined) {
         continue;
       }
-      const childSplit = await readDshRecords(
-        platform,
-        { agent: DSH_ID, path: childPath, sessionId: entry.childId },
-        signal
-      );
-      if (!childSplit.ok || childSplit.value.records.length === 0) {
+      const opened = await openDshChild(platform, childPath, entry.childId, false, signal);
+      if (opened === undefined) {
         continue;
       }
-      const childTranslation = createDshTranslation({
-        retain: false,
-        sessionId: entry.childId,
-        agentId: entry.childId,
-        inheritedSeedEndIndex: dshInheritedSeedEndIndex(childSplit.value.records),
-        stripInheritedSeed: true
-      });
       const childParts: TranscriptEvent[] = [];
-      const childRan = runDshRecords(childSplit.value.records, childTranslation, (parts) => {
-        appendAll(childParts, parts);
-      });
-      if (!childRan.ok) {
+      if (!runDshRecords(opened.split.records, opened.translation, (parts) => appendAll(childParts, parts)).ok) {
         continue;
       }
       laneGroups.push(childParts);
-      await summarizeChildren(childPath, childTranslation.subagents());
+      await summarizeChildren(childPath, opened.translation.subagents());
     }
   }
 

@@ -30,6 +30,36 @@ for await (const item of listSessions(platform, { agents: ["claude-code", "codex
 }
 ```
 
+## 增量读取活跃会话
+
+持续跟随正在写入的会话日志时，可使用 `loadTranscriptIncremental` 与 `applyTranscriptUpdate`，避免每次刷新都从头重读或重解压完整日志：
+
+```ts title="增量推进活跃会话记录"
+import { applyTranscriptUpdate, loadTranscriptIncremental } from "@rivus/agent-kit/transcript";
+import type { Transcript, TranscriptCursor } from "@rivus/agent-kit/transcript";
+
+let current: Transcript | undefined;
+let cursor: TranscriptCursor | undefined;
+
+const step = await loadTranscriptIncremental(platform, ref, { from: cursor });
+if (step.ok) {
+  cursor = step.value.cursor;
+  current = applyTranscriptUpdate(current, step.value);
+  // step.value.kind is "append" on steady-state tail growth, or "reset" on full replacement
+}
+```
+
+- **结果形状**：`kind: "append"` 仅携带新增解析的 `events`，并附带更新后的 `session`、`capabilities`、`agents`、`skipped` 与新的不透明 `cursor`；`kind: "reset"` 携带完整的 `transcript` 与新的 `cursor`。按序使用 `applyTranscriptUpdate` 折叠增量结果，与直接调用 `loadTranscript` 严格等价。
+- **失效与回退规则**：遇到文件截断/缩小、文件身份（inode）变化、头尾原地覆写、影响早期事件的 compaction、回溯插入请求、乱序到达的子代理文件、重复/跨会话游标，或尚未实现增量读取的适配器时，自动安全回退为 `kind: "reset"`，不会静默丢失事件。
+- **各适配器支持情况**：
+
+| Agent                                    | 增量读取策略                                                                                                                       |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Claude Code (`claude-code`)              | 主会话与子代理 JSONL 按尾部字节偏移续读；时间单调的中途新增子代理文件直接增量并入，不重读历史文件                                  |
+| Codex (`codex`)                          | Rollout JSONL 按尾部字节偏移续读，跨次保持 `turn_context`、service tier 与子代理关联；跨轮回溯插入请求或 compaction 时回退 `reset` |
+| DeepSeek Harness (`dsh`)                 | 多帧 Zstandard 按帧边界续读（仅解压新增帧）及明文 JSONL 尾部续读，跨帧保持 `request/header` 与 `step/start` 上下文                 |
+| 其余内置 Agent（整文件 JSON、SQLite 等） | 自动通过 `loadTranscript` 安全回退为 `kind: "reset"`                                                                               |
+
 ## 轻量摘要与提示词
 
 如果只需要回合数、用户提示词或逐请求计费字段，而不必把完整对话事件全部留在内存中，可以使用 `summarizeSession`：

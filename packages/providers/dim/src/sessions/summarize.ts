@@ -68,31 +68,14 @@ function tallyDimMessageSteps(
   }
 }
 
-/** One lane's rows into the running numbers: its message rows in pages, its ledger rows in pages, its checkpoints. */
-function summarizeDimLane(
+function summarizeDimLedger(
   database: SqliteDatabase,
   sessionId: string,
-  main: boolean,
   forkFilter: DimForkFilter | undefined,
   totals: ReturnType<typeof emptyTotals>,
-  sink: ReturnType<typeof emptyPrompts>,
   seen: Set<Capability>,
   signal: AbortSignal | undefined
 ): void {
-  for (let offset = 0; ; offset += PAGE) {
-    signal?.throwIfAborted();
-    const rows = dimMessagePage(database, sessionId, PAGE, offset);
-    for (const row of rows) {
-      const message = row.value;
-      if (message === undefined || (forkFilter !== undefined && isForkedMessage(message, forkFilter))) {
-        continue;
-      }
-      tallyDimMessageSteps(dimPartSteps(message), main, totals, sink, seen);
-    }
-    if (rows.length < PAGE) {
-      break;
-    }
-  }
   const runDurations = dimRunDurations(database, sessionId);
   const consumedRuns = new Set<string>();
   for (let offset = 0; ; offset += PAGE) {
@@ -120,6 +103,15 @@ function summarizeDimLane(
       break;
     }
   }
+}
+
+function summarizeDimCheckpoints(
+  database: SqliteDatabase,
+  sessionId: string,
+  forkFilter: DimForkFilter | undefined,
+  totals: ReturnType<typeof emptyTotals>,
+  seen: Set<Capability>
+): void {
   for (const checkpoint of dimCheckpoints(database, sessionId)?.checkpoints ?? []) {
     if (forkFilter !== undefined && isForkedCheckpoint(checkpoint, forkFilter)) {
       continue;
@@ -130,6 +122,35 @@ function summarizeDimLane(
       seen.add("compactionTokens");
     }
   }
+}
+
+/** One lane's rows into the running numbers: its message rows in pages, its ledger rows in pages, its checkpoints. */
+function summarizeDimLane(
+  database: SqliteDatabase,
+  sessionId: string,
+  main: boolean,
+  forkFilter: DimForkFilter | undefined,
+  totals: ReturnType<typeof emptyTotals>,
+  sink: ReturnType<typeof emptyPrompts>,
+  seen: Set<Capability>,
+  signal: AbortSignal | undefined
+): void {
+  for (let offset = 0; ; offset += PAGE) {
+    signal?.throwIfAborted();
+    const rows = dimMessagePage(database, sessionId, PAGE, offset);
+    for (const row of rows) {
+      const message = row.value;
+      if (message === undefined || (forkFilter !== undefined && isForkedMessage(message, forkFilter))) {
+        continue;
+      }
+      tallyDimMessageSteps(dimPartSteps(message), main, totals, sink, seen);
+    }
+    if (rows.length < PAGE) {
+      break;
+    }
+  }
+  summarizeDimLedger(database, sessionId, forkFilter, totals, seen, signal);
+  summarizeDimCheckpoints(database, sessionId, forkFilter, totals, seen);
 }
 
 interface DimSummaryLane {

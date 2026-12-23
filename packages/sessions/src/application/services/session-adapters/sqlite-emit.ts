@@ -75,21 +75,91 @@ export function emitRequestEvent(
   );
 }
 
-export function emitAssistantPart(
+export interface AssistantPartOptions {
+  readonly part: SqliteSessionPart | undefined;
+  readonly partValue: unknown;
+  readonly partSource: SourcePointer;
+  readonly partId: string;
+  readonly fallbackCallId: string;
+  readonly fallbackTs: number;
+  readonly requestKey: string;
+  readonly role: string;
+  readonly inline: boolean;
+}
+
+function emitTextPart(
   state: TranslateState,
-  options: {
-    readonly part: SqliteSessionPart | undefined;
-    readonly partValue: unknown;
-    readonly partSource: SourcePointer;
-    readonly partId: string;
-    readonly fallbackCallId: string;
-    readonly fallbackTs: number;
-    readonly requestKey: string;
-    readonly role: string;
-    readonly inline: boolean;
-  }
+  kind: "assistant" | "reasoning",
+  part: SqliteSessionPart,
+  options: AssistantPartOptions,
+  ts: number
 ): void {
-  const { part, partValue, partSource, partId, fallbackCallId, fallbackTs, requestKey, role, inline } = options;
+  state.events.push(
+    baseEvent(
+      { ...options.partSource, value: options.partValue },
+      kind,
+      { text: part.text ?? "" },
+      definedFields({ id: options.inline ? options.partId : undefined, ts, requestId: options.requestKey })
+    )
+  );
+}
+
+function emitAssistantCompaction(
+  state: TranslateState,
+  part: SqliteSessionPart,
+  options: AssistantPartOptions,
+  ts: number
+): void {
+  if (options.inline) {
+    return;
+  }
+  const { partSource, partValue, requestKey, role } = options;
+  const sourceKey = compactionSourceKey(partSource.sqlite!.table, partSource.sqlite!.rowid);
+  const payload = rememberCompaction(state.compactions, part, role, sourceKey);
+  if (payload === undefined) {
+    skipRow(state, partSource, `compaction:${part.timelineStatus}`);
+  } else {
+    state.events.push(
+      baseEvent(
+        { ...partSource, value: partValue },
+        "compaction",
+        payload,
+        definedFields({ ts, requestId: requestKey })
+      )
+    );
+  }
+}
+
+function emitToolPart(state: TranslateState, part: SqliteSessionPart, options: AssistantPartOptions, ts: number): void {
+  const { partSource, partValue, partId, fallbackCallId, requestKey } = options;
+  const callId = part.callID ?? part.id ?? fallbackCallId;
+  const toolState = part.state;
+  state.events.push(
+    baseEvent(
+      { ...partSource, value: partValue },
+      "tool_call",
+      definedFields({ callId, name: part.tool ?? part.name ?? "tool", args: toolState?.input }),
+      { id: partId, ts, requestId: requestKey }
+    )
+  );
+  if (toolState?.status === "completed" || toolState?.status === "error") {
+    state.events.push(
+      baseEvent(
+        { ...partSource, value: partValue },
+        "tool_result",
+        definedFields({
+          callId,
+          output: toolOutputOf(toolState),
+          isError: toolState.status === "error" || toolState.error !== undefined ? true : undefined
+        }),
+        { id: `${partId}:result`, ts: toolEndTime(part, ts), requestId: requestKey }
+      )
+    );
+  }
+}
+
+export function emitAssistantPart(state: TranslateState, options: AssistantPartOptions): void {
+  const { part, partSource, fallbackTs, inline } = options;
   if (part === undefined) {
     if (!inline) {
       skipRow(state, partSource, "invalid-part");
@@ -97,67 +167,12 @@ export function emitAssistantPart(
     return;
   }
   const ts = partStartTime(part, fallbackTs);
-  if (part.type === "text") {
-    state.events.push(
-      baseEvent(
-        { ...partSource, value: partValue },
-        "assistant",
-        { text: part.text ?? "" },
-        definedFields({ id: inline ? partId : undefined, ts, requestId: requestKey })
-      )
-    );
-  } else if (part.type === "reasoning") {
-    state.events.push(
-      baseEvent(
-        { ...partSource, value: partValue },
-        "reasoning",
-        { text: part.text ?? "" },
-        definedFields({ id: inline ? partId : undefined, ts, requestId: requestKey })
-      )
-    );
+  if (part.type === "text" || part.type === "reasoning") {
+    emitTextPart(state, part.type === "text" ? "assistant" : "reasoning", part, options, ts);
   } else if (part.type === "compaction") {
-    if (inline) {
-      return;
-    }
-    const sourceKey = compactionSourceKey(partSource.sqlite!.table, partSource.sqlite!.rowid);
-    const payload = rememberCompaction(state.compactions, part, role, sourceKey);
-    if (payload === undefined) {
-      skipRow(state, partSource, `compaction:${part.timelineStatus}`);
-    } else {
-      state.events.push(
-        baseEvent(
-          { ...partSource, value: partValue },
-          "compaction",
-          payload,
-          definedFields({ ts, requestId: requestKey })
-        )
-      );
-    }
+    emitAssistantCompaction(state, part, options, ts);
   } else if (part.type === "tool") {
-    const callId = part.callID ?? part.id ?? fallbackCallId;
-    const toolState = part.state;
-    state.events.push(
-      baseEvent(
-        { ...partSource, value: partValue },
-        "tool_call",
-        definedFields({ callId, name: part.tool ?? part.name ?? "tool", args: toolState?.input }),
-        { id: partId, ts, requestId: requestKey }
-      )
-    );
-    if (toolState?.status === "completed" || toolState?.status === "error") {
-      state.events.push(
-        baseEvent(
-          { ...partSource, value: partValue },
-          "tool_result",
-          definedFields({
-            callId,
-            output: toolOutputOf(toolState),
-            isError: toolState.status === "error" || toolState.error !== undefined ? true : undefined
-          }),
-          { id: `${partId}:result`, ts: toolEndTime(part, ts), requestId: requestKey }
-        )
-      );
-    }
+    emitToolPart(state, part, options, ts);
   } else if (!inline) {
     skipRow(state, partSource, `part:${part.type}`);
   }
