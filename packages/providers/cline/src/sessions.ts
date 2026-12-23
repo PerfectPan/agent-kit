@@ -9,6 +9,7 @@ import {
   listSubdirectory,
   markOrphanToolResults,
   mergeByTime,
+  parseJson,
   readEdgesResult,
   readProgress,
   sessionHead,
@@ -29,13 +30,7 @@ import { importedClineHistory, inheritedClineIds } from "./records/accounting.js
 import { readClineManifest, readClineSnapshot, type ClineFile } from "./records/read.js";
 import { CLINE_CAPABILITIES, translateClineFile } from "./sessions/events.js";
 
-function json(text: string): unknown {
-  try {
-    return JSON.parse(text) as unknown;
-  } catch {
-    return undefined;
-  }
-}
+const json = parseJson;
 
 async function* discoverMain(
   platform: SessionPlatform,

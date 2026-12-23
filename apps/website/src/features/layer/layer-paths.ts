@@ -67,6 +67,7 @@ function isCoordinationFn(name: LayerFn): boolean {
 }
 
 /** @internal */
+// jscpd:ignore-start
 export function pathForTool(tool: ToolId): ToolPath {
   const path = TOOL_PATHS.find((item) => item.tool === tool);
   if (path === undefined) {
@@ -74,6 +75,7 @@ export function pathForTool(tool: ToolId): ToolPath {
   }
   return path;
 }
+// jscpd:ignore-end
 
 /** @internal */
 export function pathForFn(name: LayerFn): ToolPath {

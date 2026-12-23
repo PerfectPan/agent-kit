@@ -1,17 +1,14 @@
 import { definedFields, ok, type Result } from "@rivus/agent-kit-catalog/spi";
 import {
-  inheritTimes,
   MAIN_LANE_ID,
   markOrphanToolResults,
   promptSnapshot,
   snapshotHasSystemPrompt,
-  snapshotHasTools,
-  timedRecord
+  snapshotHasTools
 } from "@rivus/agent-kit-sessions/spi";
 import type {
   Lane,
   SkippedRecord,
-  SourcedRecord,
   StampedRecord,
   TranscriptEvent,
   TranscriptEventOf,
@@ -28,6 +25,7 @@ import {
   type ClaudeCodeTranslateOptions,
   createRecordStepTarget,
   type InitialTranslationOutput,
+  nextFreeIdWith,
   parseAndClassifyClaudeCodeRecord,
   processClaudeCodeRecord,
   resolveParents,
@@ -109,6 +107,7 @@ function wouldChangeRequest(prev: RequestSnapshot, rec: ClaudeCodeRecordValue): 
 }
 
 function recordEventIndex(event: TranscriptEvent, rec: ClaudeCodeRecordValue, state: ClaudeCodeTranslatorState): void {
+  state.emittedLanes.add(event.agentId ?? "");
   if (event.kind === "tool_call" && event.payload.callId) {
     state.calls.set(event.payload.callId, definedFields({ id: event.id, agentId: event.agentId }));
   }
@@ -165,74 +164,7 @@ export const buildSessionFromState = (state: ClaudeCodeTranslatorState): Transcr
     tools: state.mainTools
   });
 
-export interface StampedBatch {
-  readonly stamped: StampedRecord[];
-  readonly lastKnownTs: number | undefined;
-  readonly maxTs: number | undefined;
-}
-
-export function stampNewRecords(
-  records: readonly SourcedRecord[],
-  prevCount: number,
-  prevTs: number | undefined
-): { status: "reset" } | ({ status: "ok" } & StampedBatch) {
-  if (records.length === 0) {
-    return { status: "ok", stamped: [], lastKnownTs: prevTs, maxTs: undefined };
-  }
-  const timed = records.map(timedRecord);
-  if (prevTs === undefined && prevCount > 0 && timed.some((e) => e.time !== undefined)) {
-    return { status: "reset" };
-  }
-  const inherited = prevTs === undefined ? inheritTimes(timed.map((e) => e.time)) : undefined;
-  let lastKnownTs = prevTs;
-  let maxTs: number | undefined;
-  const stamped = timed.map((e, i) => {
-    lastKnownTs = e.time ?? lastKnownTs;
-    const ts = inherited ? inherited[i]! : lastKnownTs!;
-    maxTs = maxTs === undefined ? ts : Math.max(maxTs, ts);
-    return { record: e.record, ts };
-  });
-  return { status: "ok", stamped, lastKnownTs, maxTs };
-}
-
-export function mergeStamped(groups: readonly (readonly StampedRecord[])[]): StampedRecord[] {
-  const cursor = groups.map(() => 0);
-  const out: StampedRecord[] = [];
-  for (;;) {
-    let pick = -1;
-    for (let i = 0; i < groups.length; i += 1) {
-      const at = cursor[i]!;
-      if (at < groups[i]!.length && (pick < 0 || groups[i]![at]!.ts < groups[pick]![cursor[pick]!]!.ts)) {
-        pick = i;
-      }
-    }
-    if (pick < 0) {
-      return out;
-    }
-    out.push(groups[pick]![cursor[pick]!]!);
-    cursor[pick]! += 1;
-  }
-}
-
-export function isSafeMultiFileOrder(
-  groupOrder: readonly string[],
-  stampedByPath: ReadonlyMap<string, StampedBatch>,
-  prevMax: ReadonlyMap<string, number | undefined>
-): boolean {
-  if (groupOrder.length <= 1) {
-    return true;
-  }
-  return groupOrder.every((path, g) =>
-    (stampedByPath.get(path)?.stamped ?? []).every(({ ts }) =>
-      groupOrder.every((other, h) => {
-        const max = h === g ? undefined : prevMax.get(other);
-        return max === undefined || !(max > ts || (max === ts && h > g));
-      })
-    )
-  );
-}
-
-/** Initial translation that also captures the state needed to append later records without re-reading prior bytes. */
+/** Initial translation that captures the state needed to append later main-file records without re-reading prior bytes. */
 export function translateClaudeCodeInitial(
   stamped: readonly StampedRecord[],
   options: ClaudeCodeTranslateOptions = {}
@@ -244,7 +176,7 @@ export function translateClaudeCodeInitial(
   const { parsed, target, emittedEventIds, parentWalkVisited } = initial.value;
   const state: ClaudeCodeTranslatorState = {
     eventCount: parsed.events.length,
-    requests: new Map(),
+    requests: new Map([...target.requests].map(([key, req]) => [key, snapshotOfRequest(req)])),
     usedIds: target.usedIds,
     requestIds: target.requestIds,
     emittedEventIds,
@@ -264,11 +196,7 @@ export function translateClaudeCodeInitial(
     fallbackId: options.path === undefined ? "unknown" : claudeCodeSessionStem(options.path) || "unknown",
     meta: target.meta
   };
-  for (const [key, reqEvent] of target.requests) {
-    state.requests.set(key, snapshotOfRequest(reqEvent));
-  }
   for (const event of parsed.events) {
-    state.emittedLanes.add(event.agentId ?? "");
     if (event.kind === "tool_call" && event.payload.callId) {
       state.seenToolCalls.add(`${event.agentId ?? ""}\0${event.payload.callId}`);
     }
@@ -281,9 +209,8 @@ export function translateClaudeCodeInitial(
 }
 
 /**
- * Translates newly appended stamped records on top of `state`. Returns `{ kind: "reset" }` without mutating `state`
- * whenever a new record could alter a previously emitted event (request update, parent resolution, or compaction
- * shadowing on an existing lane). Format-generation errors are still returned directly.
+ * Translates newly appended main-file records on top of `state`. Returns `{ kind: "reset" }` without mutating `state`
+ * whenever a new record could alter an emitted event (request update, parent backfill, or compaction on an existing lane).
  */
 export function translateClaudeCodeDelta(
   state: ClaudeCodeTranslatorState,
@@ -296,7 +223,12 @@ export function translateClaudeCodeDelta(
     beforeRecord: (uuid: string | undefined): boolean => !(uuid && state.parentWalkVisited.has(uuid)),
     handleRequest: (key: string, rec: ClaudeCodeRecordValue): "merge" | "skip" | "reset" => {
       const prev = state.requests.get(key);
-      return prev === undefined ? "merge" : wouldChangeRequest(prev, rec) ? "reset" : "skip";
+      if (prev !== undefined) {
+        return wouldChangeRequest(prev, rec) ? "reset" : "skip";
+      }
+      return !target.requests.has(key) && state.parentWalkVisited.has(nextFreeIdWith(target.isUsed, `request:${key}`))
+        ? "reset"
+        : "merge";
     },
     beforeEmit: (id: string, kind: TranscriptEvent["kind"], agentId: string | undefined): boolean =>
       !state.parentWalkVisited.has(id) && !(kind === "compaction" && state.emittedLanes.has(agentId ?? ""))
@@ -320,9 +252,6 @@ export function translateClaudeCodeDelta(
     return ok({ kind: "reset" });
   }
   const deltaEventIds = new Set(target.events.map((event) => event.id));
-  if ([...deltaEventIds].some((id) => state.parentWalkVisited.has(id))) {
-    return ok({ kind: "reset" });
-  }
   const deltaVisited = new Set<string>();
   resolveParents(
     target.events,
@@ -350,7 +279,6 @@ export function translateClaudeCodeDelta(
   state.translateSkipped.push(...target.skipped);
   state.meta = target.meta;
   for (const event of target.events) {
-    state.emittedLanes.add(event.agentId ?? "");
     const rec = target.parsed.get(event);
     if (rec) {
       recordEventIndex(event, rec, state);

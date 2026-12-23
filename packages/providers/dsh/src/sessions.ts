@@ -1,40 +1,28 @@
-import { definedFields, err, ok, type Result } from "@rivus/agent-kit-catalog/spi";
+import { definedFields } from "@rivus/agent-kit-catalog/spi";
 import {
-  type LoadOptions,
   type SessionAdapter,
   type SessionHead,
   type SessionListError,
   type SessionListFailure,
   type SessionPlatform,
   type SessionPromptsOptions,
-  type SessionReadError,
   type SessionRef,
-  type Transcript,
-  type TranscriptEvent,
-  createTranscript,
   EDGE_BYTES,
   readBytes,
   readFailed,
   rootFailure,
   SESSION_TITLE_MAX,
-  unknownFormatGeneration,
   walkFiles
 } from "@rivus/agent-kit-sessions/spi";
 
 import { DSH_DISPLAY_NAME, DSH_ID } from "./facts.js";
-import { DSH_SESSION_FILES, dshIsCompressed, dshRoots, dshSessionIdOf, latestGenerationKeeper } from "./layout.js";
+import { DSH_SESSION_FILES, dshIsCompressed, dshRoots, latestGenerationKeeper } from "./layout.js";
 import { dshEventOf, isDshSessionHeader } from "./records.js";
 import { readDshHead } from "./records/zstd.js";
-import { attachDshChildren, mergeDshEventGroups } from "./sessions/children.js";
-import {
-  DSH_CAPABILITIES,
-  createDshTranslation,
-  dshCapabilities,
-  dshInheritedSeedEndIndex
-} from "./sessions/events.js";
+import { DSH_CAPABILITIES } from "./sessions/events.js";
+import { loadDsh, loadDshIncremental } from "./sessions/incremental.js";
 import { previewDshText } from "./sessions/preview.js";
-import { loadDshIncremental } from "./sessions/incremental.js";
-import { appendAll, readDshRecords, runDshRecords, summarizeDsh, undecodable } from "./sessions/summarize.js";
+import { summarizeDsh, undecodable } from "./sessions/summarize.js";
 
 function failure(path: string, error: SessionListError): SessionListFailure {
   return { ref: { agent: DSH_ID, path }, error };
@@ -165,52 +153,6 @@ async function* discoverDsh(
       yield failure(path, readFailed(path, String(error), error));
     }
   }
-}
-
-async function loadDsh(
-  platform: SessionPlatform,
-  ref: SessionRef,
-  options: LoadOptions = {}
-): Promise<Result<Transcript, SessionReadError>> {
-  const split = await readDshRecords(platform, ref, options.signal);
-  if (!split.ok) {
-    return split;
-  }
-  const { records, skipped } = split.value;
-  if (records.length === 0) {
-    return err(unknownFormatGeneration(DSH_ID, { file: ref.path, offset: 0, length: 0, line: 1 }));
-  }
-  const translation = createDshTranslation(
-    definedFields({
-      retain: true,
-      sessionId: ref.sessionId,
-      inheritedSeedEndIndex: dshInheritedSeedEndIndex(records)
-    })
-  );
-  const ran = runDshRecords(records, translation);
-  if (!ran.ok) {
-    return ran;
-  }
-  const parsed = translation.finish();
-  appendAll(parsed.skipped, skipped);
-
-  const visited = new Set<string>([parsed.session.id, dshSessionIdOf(ref.path)]);
-  const eventGroups: (readonly TranscriptEvent[])[] = [parsed.events];
-
-  await attachDshChildren(
-    platform,
-    ref.path,
-    translation.subagents(),
-    visited,
-    parsed.agents,
-    eventGroups,
-    parsed.skipped,
-    options.signal
-  );
-
-  mergeDshEventGroups(parsed, eventGroups);
-
-  return ok(createTranscript(DSH_ID, dshCapabilities(parsed), parsed));
 }
 
 async function detectDsh(platform: SessionPlatform, ref: SessionRef): Promise<boolean> {

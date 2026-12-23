@@ -1,5 +1,5 @@
 import { definedFields } from "@rivus/agent-kit-catalog/spi";
-import { SESSION_TITLE_MAX, lenient, type SessionHead } from "@rivus/agent-kit-sessions/spi";
+import { SESSION_TITLE_MAX, lenient, parseJson, type SessionHead } from "@rivus/agent-kit-sessions/spi";
 import * as z from "zod/mini";
 import { DIM_ID } from "../facts.js";
 
@@ -9,17 +9,7 @@ import { DIM_ID } from "../facts.js";
 
 const Rowid = z.union([z.number(), z.bigint()]);
 
-/** A JSON column's value; `undefined` when the column is absent or not JSON. */
-function jsonOf(text: string | undefined): unknown {
-  if (text === undefined) {
-    return undefined;
-  }
-  try {
-    return JSON.parse(text) as unknown;
-  } catch {
-    return undefined;
-  }
-}
+const jsonOf = parseJson;
 
 /** An ISO column as epoch milliseconds; 0 when the column is absent or not a date, so the event inherits a time. */
 export function dimTime(value: unknown): number {

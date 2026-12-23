@@ -2,6 +2,7 @@ import { definedFields } from "@rivus/agent-kit-catalog/spi";
 import {
   compactUsage,
   lenient,
+  parseJson,
   sqliteSource,
   type SourcePointer,
   type Usage,
@@ -57,11 +58,7 @@ interface KiloStep {
 }
 
 export function kiloJson(text: string): unknown {
-  try {
-    return JSON.parse(text) as unknown;
-  } catch {
-    return undefined;
-  }
+  return parseJson(text);
 }
 export function kiloMessage(value: unknown): KiloMessage | undefined {
   return z.safeParse(Message, value).data;

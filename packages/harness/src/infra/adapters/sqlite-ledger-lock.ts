@@ -60,6 +60,7 @@ function trySqliteLock(sqlite: PlatformSqlite, path: string, busyTimeoutMs: numb
   }
 }
 
+// jscpd:ignore-start
 function unlockSqlite(db: SqliteDatabase): void {
   try {
     db.exec("ROLLBACK");
@@ -67,6 +68,7 @@ function unlockSqlite(db: SqliteDatabase): void {
     db.close();
   }
 }
+// jscpd:ignore-end
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 

@@ -42,22 +42,20 @@ export type {
   TrustPrompt
 } from "@rivus/agent-kit-harness/public";
 
+function installAndHookProviders(providers: VerifyOptions["providers"]) {
+  if (providers !== undefined) {
+    identityTable(providers);
+  }
+  return { install: installTable(providers), hooks: hooksTable(providers) };
+}
+
 type PlanInstallOptions = ProviderOptions<Parameters<typeof contextPlanInstall>[1]>;
 
 export function planInstall(
   bundle: Parameters<typeof contextPlanInstall>[0],
   options: PlanInstallOptions
 ): ReturnType<typeof contextPlanInstall> {
-  if (options.providers !== undefined) {
-    identityTable(options.providers);
-  }
-  return contextPlanInstall(bundle, {
-    ...options,
-    providers: {
-      install: installTable(options.providers),
-      hooks: hooksTable(options.providers)
-    }
-  });
+  return contextPlanInstall(bundle, { ...options, providers: installAndHookProviders(options.providers) });
 }
 
 type VerifyOptions = ProviderOptions<Parameters<typeof contextVerify>[1]>;
@@ -66,16 +64,7 @@ export function verify(
   owner: Parameters<typeof contextVerify>[0],
   options: VerifyOptions = {}
 ): ReturnType<typeof contextVerify> {
-  if (options.providers !== undefined) {
-    identityTable(options.providers);
-  }
-  return contextVerify(owner, {
-    ...options,
-    providers: {
-      install: installTable(options.providers),
-      hooks: hooksTable(options.providers)
-    }
-  });
+  return contextVerify(owner, { ...options, providers: installAndHookProviders(options.providers) });
 }
 
 type UninstallOptions = ProviderOptions<Parameters<typeof contextUninstall>[1]>;
@@ -84,29 +73,11 @@ export function uninstall(
   owner: Parameters<typeof contextUninstall>[0],
   options: UninstallOptions = {}
 ): ReturnType<typeof contextUninstall> {
-  if (options.providers !== undefined) {
-    identityTable(options.providers);
-  }
-  return contextUninstall(owner, {
-    ...options,
-    providers: {
-      install: installTable(options.providers),
-      hooks: hooksTable(options.providers)
-    }
-  });
+  return contextUninstall(owner, { ...options, providers: installAndHookProviders(options.providers) });
 }
 
 type DoctorOptions = ProviderOptions<Parameters<typeof contextDoctor>[0]>;
 
 export function doctor(options: DoctorOptions = {}): ReturnType<typeof contextDoctor> {
-  if (options.providers !== undefined) {
-    identityTable(options.providers);
-  }
-  return contextDoctor({
-    ...options,
-    providers: {
-      install: installTable(options.providers),
-      hooks: hooksTable(options.providers)
-    }
-  });
+  return contextDoctor({ ...options, providers: installAndHookProviders(options.providers) });
 }

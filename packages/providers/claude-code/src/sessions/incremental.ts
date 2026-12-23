@@ -2,16 +2,23 @@ import { definedFields, err, ok, type Result } from "@rivus/agent-kit-catalog/sp
 import {
   advanceFileCheckpoint,
   catchIoFailure,
+  checkpointFromBytes,
   createIncrementalStateStore,
   createTranscript,
+  inheritTimes,
+  mergeByTime,
+  readBytes,
   readJsonlDelta,
   readProgress,
   sameFileIdentity,
+  timedRecord,
   verifyFileCheckpoint
 } from "@rivus/agent-kit-sessions/spi";
 import type {
   AdapterTranscriptUpdate,
+  FileCheckpoint,
   IncrementalLoadOptions,
+  JsonlReadPosition,
   LoadOptions,
   ReadProgress,
   SessionPlatform,
@@ -19,62 +26,40 @@ import type {
   SessionRef,
   SkippedRecord,
   SourcedRecord,
+  StampedRecord,
   Transcript
 } from "@rivus/agent-kit-sessions/spi";
 import { CLAUDE_CODE_ID } from "../facts.js";
 import type { ClaudeCodeAgentMeta } from "../layout.js";
-import {
-  findRecordAgentId,
-  listSubagentFiles,
-  type NestedSkipEntry,
-  readSubagents,
-  readTrackedJsonl,
-  type SessionFileStat,
-  type StaticFileCheck,
-  type TrackedTranscriptRead
-} from "../sessions.js";
+import { claudeCodeTranslateOptions, listSubagentFiles, readSubagents, type SubagentFileStamp } from "../sessions.js";
 import { capabilitiesFromFlags, claudeCodeCapabilities } from "./events.js";
 import {
   buildAgentsFromState,
   buildSessionFromState,
   type ClaudeCodeTranslatorState,
-  isSafeMultiFileOrder,
-  mergeStamped,
-  type StampedBatch,
-  stampNewRecords,
   translateClaudeCodeDelta,
   translateClaudeCodeInitial
 } from "./events-incremental.js";
 
 const AGENT = CLAUDE_CODE_ID;
+const INITIAL_POSITION: JsonlReadPosition = { offset: 0, line: 1, awaitingNewline: false };
 
-interface TrackedFile {
-  readonly path: string;
-  checkpoint: TrackedTranscriptRead["checkpoint"];
-  position: TrackedTranscriptRead["position"];
-  trailingSkip: SkippedRecord | undefined;
-  lastObservedSize: number;
-  recordCount: number;
-  lastKnownTs: number | undefined;
-  maxRecordTs: number | undefined;
-  jsonSkipped: SkippedRecord[];
-}
-interface TrackedSubagent extends TrackedFile {
-  readonly agentId: string;
-  agentIdFromRecord: boolean;
-}
 interface ClaudeCodeIncrementalState {
   readonly path: string;
   readonly sessionId: string | undefined;
   readonly subagentDir: string;
   readonly subagentPaths: readonly string[];
-  readonly main: TrackedFile;
-  readonly subagents: ReadonlyMap<string, TrackedSubagent>;
-  readonly transcriptOrder: readonly string[];
-  readonly nestedOrder: readonly NestedSkipEntry[];
-  readonly staticChecks: readonly StaticFileCheck[];
-  readonly staticTrailingSkipped: readonly SkippedRecord[];
+  readonly subagentStamps: readonly SubagentFileStamp[];
+  readonly subagentSkipped: readonly SkippedRecord[];
   readonly agentMeta: ReadonlyMap<string, ClaudeCodeAgentMeta>;
+  readonly maxSubagentTs: number | undefined;
+  mainCheckpoint: FileCheckpoint;
+  mainPosition: JsonlReadPosition;
+  mainLastObservedSize: number;
+  mainTrailingSkip: SkippedRecord | undefined;
+  mainJsonSkipped: SkippedRecord[];
+  mainRecordCount: number;
+  mainLastKnownTs: number | undefined;
   readonly translator: ClaudeCodeTranslatorState;
 }
 type FullLoader = (
@@ -85,45 +70,12 @@ type FullLoader = (
 
 const stateStore = createIncrementalStateStore<ClaudeCodeIncrementalState>();
 
-const toTrackedFile = (r: TrackedTranscriptRead): TrackedFile => ({
-  path: r.path,
-  checkpoint: r.checkpoint,
-  position: r.position,
-  trailingSkip: r.trailingSkip,
-  lastObservedSize: r.lastObservedSize,
-  jsonSkipped: [...r.jsonSkipped],
-  recordCount: 0,
-  lastKnownTs: undefined,
-  maxRecordTs: undefined
-});
-
-function recordStats(file: TrackedFile, batch: StampedBatch): void {
-  file.recordCount += batch.stamped.length;
-  file.lastKnownTs = batch.lastKnownTs;
-  if (batch.maxTs !== undefined) {
-    file.maxRecordTs = file.maxRecordTs === undefined ? batch.maxTs : Math.max(file.maxRecordTs, batch.maxTs);
-  }
-}
-
-function buildSkippedList(state: ClaudeCodeIncrementalState): SkippedRecord[] {
-  const out: SkippedRecord[] = [...state.translator.translateSkipped];
-  const pushFile = (file: TrackedFile): void => {
-    out.push(...file.jsonSkipped);
-    if (file.trailingSkip) {
-      out.push(file.trailingSkip);
-    }
-  };
-  pushFile(state.main);
-  for (const entry of state.nestedOrder) {
-    if (entry.kind === "transcript") {
-      pushFile(state.subagents.get(entry.path)!);
-    } else {
-      out.push(entry.skipped);
-    }
-  }
-  out.push(...state.staticTrailingSkipped);
-  return out;
-}
+const buildSkippedList = (state: ClaudeCodeIncrementalState): SkippedRecord[] => [
+  ...state.translator.translateSkipped,
+  ...state.mainJsonSkipped,
+  ...(state.mainTrailingSkip ? [state.mainTrailingSkip] : []),
+  ...state.subagentSkipped
+];
 
 function makeAppend(
   state: ClaudeCodeIncrementalState,
@@ -142,93 +94,77 @@ function makeAppend(
   };
 }
 
-async function verifyStaticCheck(
-  platform: SessionPlatform,
-  entry: StaticFileCheck,
-  signal?: AbortSignal
-): Promise<boolean> {
-  if (entry.kind === "checkpoint") {
-    const check = await verifyFileCheckpoint(platform, entry.checkpoint, { signal });
-    return check.status === "ok" && check.stat.size === entry.checkpoint.size;
+function stampMainRecords(
+  records: readonly SourcedRecord[],
+  prevCount: number,
+  prevTs: number | undefined,
+  maxSubagentTs: number | undefined
+): { status: "reset" } | { status: "ok"; stamped: StampedRecord[]; lastKnownTs: number | undefined } {
+  if (records.length === 0) {
+    return { status: "ok", stamped: [], lastKnownTs: prevTs };
   }
-  const stat = await platform.fs.stat(entry.path);
-  return stat?.kind === "file" && stat.size === entry.size && sameFileIdentity(entry.identity, stat.identity);
+  const timed = records.map(timedRecord);
+  if (prevTs === undefined && prevCount > 0 && timed.some((e) => e.time !== undefined)) {
+    return { status: "reset" };
+  }
+  const inherited = prevTs === undefined ? inheritTimes(timed.map((e) => e.time)) : undefined;
+  let lastKnownTs = prevTs;
+  const stamped: StampedRecord[] = [];
+  for (let i = 0; i < timed.length; i += 1) {
+    lastKnownTs = timed[i]!.time ?? lastKnownTs;
+    const ts = inherited ? inherited[i]! : lastKnownTs!;
+    // Main is group 0 in `mergeByTime`, so ties sort main before subagent records; require strictly greater `ts`.
+    if (maxSubagentTs !== undefined && ts <= maxSubagentTs) {
+      return { status: "reset" };
+    }
+    stamped.push({ record: timed[i]!.record, ts });
+  }
+  return { status: "ok", stamped, lastKnownTs };
 }
 
-async function verifySubagents(
+// Relies on directory listing + file stat (size/mtimeMs/identity) rather than re-reading subagent bytes on every poll;
+// same-size, same-inode in-place overwrites within a single mtime tick are not detected.
+async function verifySubagentsUnchanged(
   platform: SessionPlatform,
   prev: ClaudeCodeIncrementalState,
   signal: AbortSignal | undefined
-): Promise<Map<string, SessionFileStat> | undefined> {
+): Promise<boolean> {
   const paths = await listSubagentFiles(platform, prev.subagentDir, signal);
   if (paths.length !== prev.subagentPaths.length || paths.some((value, i) => value !== prev.subagentPaths[i])) {
-    return undefined;
+    return false;
   }
-  const subStats = new Map<string, SessionFileStat>();
-  for (const [path, tracked] of prev.subagents) {
-    const check = await verifyFileCheckpoint(platform, tracked.checkpoint, { signal });
-    if (check.status !== "ok" || check.stat.size < tracked.lastObservedSize) {
-      return undefined;
+  for (const entry of prev.subagentStamps) {
+    signal?.throwIfAborted();
+    const stat = await platform.fs.stat(entry.path, entry.followSymlinks ? { followSymlinks: true } : undefined);
+    const prevStat = entry.stat;
+    if (
+      stat?.kind !== prevStat?.kind ||
+      (stat?.size ?? 0) !== (prevStat?.size ?? 0) ||
+      stat?.mtimeMs !== prevStat?.mtimeMs ||
+      !sameFileIdentity(prevStat?.identity, stat?.identity)
+    ) {
+      return false;
     }
-    subStats.set(path, check.stat);
   }
-  for (const entry of prev.staticChecks) {
-    if (!(await verifyStaticCheck(platform, entry, signal))) {
-      return undefined;
-    }
-  }
-  return subStats;
+  return true;
 }
 
-async function readGrowingTranscript(
+async function fallbackFull(
   platform: SessionPlatform,
-  tracked: TrackedFile,
-  stat: SessionFileStat,
+  ref: SessionRef,
   signal: AbortSignal | undefined,
   progress: ReadProgress,
-  sub?: TrackedSubagent
-): Promise<{ status: "reset" } | { status: "ok"; batch: StampedBatch; commit: () => void }> {
-  const delta = await readJsonlDelta(platform, tracked.path, tracked.position, stat.size, { signal, progress });
-  if (delta.status === "changed") {
-    return { status: "reset" };
-  }
-  let nextFromRecord = sub?.agentIdFromRecord ?? true;
-  if (sub && !sub.agentIdFromRecord) {
-    const found = findRecordAgentId(delta.records);
-    if (found !== undefined && found !== sub.agentId) {
-      return { status: "reset" };
-    }
-    nextFromRecord = found !== undefined;
-  }
-  const batch = stampNewRecords(delta.records, tracked.recordCount, tracked.lastKnownTs);
-  if (batch.status === "reset") {
-    return { status: "reset" };
-  }
-  const observedSize = tracked.checkpoint.offset + delta.rawBytes.byteLength;
-  const nextCheckpoint = advanceFileCheckpoint(
-    tracked.checkpoint,
-    delta.rawBytes,
-    delta.position.offset,
-    observedSize,
-    stat.identity
-  );
-  return {
-    status: "ok",
-    batch,
-    commit: () => {
-      Object.assign(tracked, {
-        checkpoint: nextCheckpoint,
-        position: delta.position,
-        trailingSkip: delta.trailingSkip,
-        lastObservedSize: observedSize
-      });
-      tracked.jsonSkipped.push(...delta.skipped);
-      if (sub) {
-        sub.agentIdFromRecord = nextFromRecord;
-      }
-      recordStats(tracked, batch);
+  loadFull: FullLoader
+): Promise<Result<AdapterTranscriptUpdate, SessionReadError>> {
+  let reported = 0;
+  const onProgress = (bytes: number): void => {
+    if (bytes > reported) {
+      progress.add(bytes - reported);
+      reported = bytes;
     }
   };
+  const full = await loadFull(platform, ref, definedFields({ signal, onProgress }));
+  return full.ok ? ok({ kind: "reset", transcript: full.value, state: undefined }) : full;
 }
 
 async function loadFullReset(
@@ -238,63 +174,64 @@ async function loadFullReset(
   progress: ReadProgress,
   loadFull: FullLoader
 ): Promise<Result<AdapterTranscriptUpdate, SessionReadError>> {
-  const mainRead = await readTrackedJsonl(platform, ref.path, signal, progress);
-  const nested = mainRead ? await readSubagents(platform, ref.path, signal, progress, true) : undefined;
-  if (!mainRead || !nested) {
-    let reported = 0;
-    const onProgress = (bytes: number): void => {
-      if (bytes > reported) {
-        progress.add(bytes - reported);
-        reported = bytes;
-      }
-    };
-    const full = await loadFull(platform, ref, definedFields({ signal, onProgress }));
-    return full.ok ? ok({ kind: "reset", transcript: full.value, state: undefined }) : full;
+  const stat = await platform.fs.stat(ref.path, { followSymlinks: true });
+  if (stat?.kind !== "file") {
+    // Trigger the same SessionNotFound / ReadFailed path as `readJsonlRecords`.
+    await readBytes(platform, ref.path, undefined, { signal, progress });
+    throw new Error(`Expected stat for readable file: ${ref.path}`);
   }
-  const main = toTrackedFile(mainRead);
-  const subagents = new Map<string, TrackedSubagent>(
-    nested.subagents.map((s) => [
-      s.tracked.path,
-      { ...toTrackedFile(s.tracked), agentId: s.agentId, agentIdFromRecord: s.fromRecord }
-    ])
-  );
-  const rawGroups: { file: TrackedFile; records: SourcedRecord[] }[] = [
-    { file: main, records: mainRead.records },
-    ...nested.subagents.map((s) => ({ file: subagents.get(s.tracked.path)!, records: s.tracked.records }))
-  ];
-  const stampedGroups = rawGroups.map((group) => {
-    const batch = stampNewRecords(group.records, 0, undefined);
-    if (batch.status === "reset") {
-      throw new Error("Unexpected reset while stamping initial read");
+  const mainRead = await readJsonlDelta(platform, ref.path, INITIAL_POSITION, stat.size, { signal, progress });
+  if (mainRead.status === "changed") {
+    return fallbackFull(platform, ref, signal, progress, loadFull);
+  }
+  const nested = await readSubagents(platform, ref.path, signal, progress, true);
+  const mainTimed = mainRead.records.map(timedRecord);
+  let mainLastKnownTs: number | undefined;
+  for (const entry of mainTimed) {
+    mainLastKnownTs = entry.time ?? mainLastKnownTs;
+  }
+  const merged = mergeByTime([mainTimed, ...nested.groups.map((records) => records.map(timedRecord))]);
+  let maxSubagentTs: number | undefined;
+  for (const entry of merged) {
+    if (entry.record.file !== ref.path) {
+      maxSubagentTs = maxSubagentTs === undefined ? entry.ts : Math.max(maxSubagentTs, entry.ts);
     }
-    recordStats(group.file, batch);
-    return batch.stamped;
-  });
-  const translated = translateClaudeCodeInitial(mergeStamped(stampedGroups), {
-    sessionId: ref.sessionId,
-    path: ref.path,
-    agentForFile: (file) => subagents.get(file)?.agentId,
-    agentMeta: nested.metas
-  });
+  }
+  const translated = translateClaudeCodeInitial(merged, claudeCodeTranslateOptions(ref, nested));
   if (!translated.ok) {
     return translated;
   }
+  const observedSize = mainRead.rawBytes.byteLength;
   const state: ClaudeCodeIncrementalState = {
     path: ref.path,
     sessionId: ref.sessionId,
     subagentDir: nested.subagentDir,
     subagentPaths: nested.subagentPaths,
-    main,
-    subagents,
-    transcriptOrder: [...subagents.keys()],
-    nestedOrder: nested.nestedOrder,
-    staticChecks: nested.staticChecks,
-    staticTrailingSkipped: nested.staticTrailingSkipped,
+    subagentStamps: nested.fileStamps,
+    subagentSkipped: nested.skipped,
     agentMeta: nested.metas,
+    maxSubagentTs,
+    mainCheckpoint: checkpointFromBytes(
+      ref.path,
+      mainRead.rawBytes,
+      mainRead.position.offset,
+      observedSize,
+      stat.identity
+    ),
+    mainPosition: mainRead.position,
+    mainLastObservedSize: observedSize,
+    mainTrailingSkip: mainRead.trailingSkip,
+    mainJsonSkipped: [...mainRead.skipped],
+    mainRecordCount: mainRead.records.length,
+    mainLastKnownTs,
     translator: translated.value.state
   };
   const { parsed } = translated.value;
-  parsed.skipped.push(...buildSkippedList(state).slice(state.translator.translateSkipped.length));
+  parsed.skipped.push(
+    ...mainRead.skipped,
+    ...(mainRead.trailingSkip ? [mainRead.trailingSkip] : []),
+    ...nested.skipped
+  );
   signal?.throwIfAborted();
   return ok({
     kind: "reset",
@@ -304,9 +241,9 @@ async function loadFullReset(
 }
 
 /**
- * Incremental load for Claude Code sessions: appends new tail bytes on the main file and existing subagent
- * transcripts without re-reading prior content, and resets on structural changes (added/removed subagent files,
- * modified meta/journal files, truncation, rewrite, reordering, compaction, parent backfill, or request updates).
+ * Incremental load for Claude Code sessions: appends new tail bytes on the main file when all subagent files are
+ * unchanged, and resets on any subagent change, truncation, rewrite, cross-lane reordering, compaction, parent
+ * backfill, timeless-to-timed transition, or request update.
  */
 export async function loadClaudeCodeIncremental(
   platform: SessionPlatform,
@@ -325,70 +262,58 @@ export async function loadClaudeCodeIncremental(
       if (!prev) {
         return loadFullReset(guarded, ref, signal, progress, loadFull);
       }
-      const mainCheck = await verifyFileCheckpoint(guarded, prev.main.checkpoint, { signal });
+      const mainCheck = await verifyFileCheckpoint(guarded, prev.mainCheckpoint, { signal });
       if (mainCheck.status === "missing") {
         return err({ _tag: "SessionNotFound", path: ref.path });
       }
-      const subStats =
-        mainCheck.status === "ok" && mainCheck.stat.size >= prev.main.lastObservedSize
-          ? await verifySubagents(guarded, prev, signal)
-          : undefined;
-      if (!subStats || mainCheck.status !== "ok") {
+      if (
+        mainCheck.status !== "ok" ||
+        mainCheck.stat.size < prev.mainLastObservedSize ||
+        !(await verifySubagentsUnchanged(guarded, prev, signal))
+      ) {
         return loadFullReset(guarded, ref, signal, progress, loadFull);
       }
-      // Idle short-circuit only when `stat.size === checkpoint.offset` so same-size torn tails are re-read.
-      const mainGrew = mainCheck.stat.size > prev.main.checkpoint.offset;
-      const growingSubs = [...subStats.entries()].filter(
-        ([path, stat]) => stat.size > prev.subagents.get(path)!.checkpoint.offset
-      );
-      if (!mainGrew && growingSubs.length === 0) {
+      // Idle short-circuit only when `stat.size === mainCheckpoint.offset` so same-size torn tails are re-read.
+      if (mainCheck.stat.size === prev.mainCheckpoint.offset) {
         signal?.throwIfAborted();
         return ok(makeAppend(prev, []));
       }
-      const reads: { file: TrackedFile; stat: SessionFileStat; sub?: TrackedSubagent }[] = mainGrew
-        ? [{ file: prev.main, stat: mainCheck.stat }]
-        : [];
-      for (const [path, stat] of growingSubs) {
-        const sub = prev.subagents.get(path)!;
-        reads.push({ file: sub, stat, sub });
-      }
-      const commits: (() => void)[] = [];
-      const stampedByPath = new Map<string, StampedBatch>();
-      for (const item of reads) {
-        const read = await readGrowingTranscript(guarded, item.file, item.stat, signal, progress, item.sub);
-        if (read.status === "reset") {
-          return loadFullReset(guarded, ref, signal, progress, loadFull);
-        }
-        stampedByPath.set(item.file.path, read.batch);
-        commits.push(read.commit);
-      }
-      const groupOrder = [ref.path, ...prev.transcriptOrder];
-      const prevMax = new Map<string, number | undefined>([[ref.path, prev.main.maxRecordTs]]);
-      for (const [path, tracked] of prev.subagents) {
-        prevMax.set(path, tracked.maxRecordTs);
-      }
-      if (!isSafeMultiFileOrder(groupOrder, stampedByPath, prevMax)) {
+      const delta = await readJsonlDelta(guarded, ref.path, prev.mainPosition, mainCheck.stat.size, {
+        signal,
+        progress
+      });
+      if (delta.status === "changed") {
         return loadFullReset(guarded, ref, signal, progress, loadFull);
       }
-      const translated = translateClaudeCodeDelta(
-        prev.translator,
-        mergeStamped(groupOrder.map((path) => stampedByPath.get(path)?.stamped ?? [])),
-        {
-          sessionId: ref.sessionId,
-          path: ref.path,
-          agentForFile: (file) => prev.subagents.get(file)?.agentId,
-          agentMeta: prev.agentMeta
-        }
-      );
+      const batch = stampMainRecords(delta.records, prev.mainRecordCount, prev.mainLastKnownTs, prev.maxSubagentTs);
+      if (batch.status === "reset") {
+        return loadFullReset(guarded, ref, signal, progress, loadFull);
+      }
+      const translated = translateClaudeCodeDelta(prev.translator, batch.stamped, {
+        sessionId: ref.sessionId,
+        path: ref.path,
+        agentMeta: prev.agentMeta
+      });
       if (!translated.ok) {
         return translated;
       }
       if (translated.value.kind === "reset") {
         return loadFullReset(guarded, ref, signal, progress, loadFull);
       }
-      for (const commit of commits) {
-        commit();
-      }
+      const observedSize = prev.mainCheckpoint.offset + delta.rawBytes.byteLength;
+      prev.mainCheckpoint = advanceFileCheckpoint(
+        prev.mainCheckpoint,
+        delta.rawBytes,
+        delta.position.offset,
+        observedSize,
+        mainCheck.stat.identity
+      );
+      prev.mainPosition = delta.position;
+      prev.mainTrailingSkip = delta.trailingSkip;
+      prev.mainLastObservedSize = observedSize;
+      prev.mainJsonSkipped.push(...delta.skipped);
+      prev.mainRecordCount += delta.records.length;
+      prev.mainLastKnownTs = batch.lastKnownTs;
       signal?.throwIfAborted();
       return ok(makeAppend(prev, translated.value.events));
     }

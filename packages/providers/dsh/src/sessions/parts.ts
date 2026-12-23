@@ -2,8 +2,8 @@ import { definedFields } from "@rivus/agent-kit-catalog/spi";
 import {
   type Capability,
   type HookPayload,
+  type Lane,
   type MessagePayload,
-  type ParsedTranscript,
   type RequestPayload,
   type SourcedRecord,
   type TranscriptEvent,
@@ -29,14 +29,14 @@ import {
   dshUsageOf
 } from "../records.js";
 
-/** Everything a DeepSeek Harness session can record. A transcript lists the subset its own log shows. */
+/** Everything a DeepSeek Harness session can record, in the order `dshCapabilities` emits them. */
 export const DSH_CAPABILITIES: readonly Capability[] = [
   "requests",
   "usage",
-  "durations",
   "reasoning",
   "compaction",
   "compactionTokens",
+  "durations",
   "subagents",
   "hooks",
   "systemPrompt",
@@ -44,7 +44,11 @@ export const DSH_CAPABILITIES: readonly Capability[] = [
 ];
 
 /** What one translated session can show, from the events and session fields it produced. */
-export function dshCapabilities(parsed: ParsedTranscript): Capability[] {
+export function dshCapabilities(parsed: {
+  readonly events: readonly TranscriptEvent[];
+  readonly agents: readonly Lane[];
+  readonly session: { readonly systemPrompt?: string | undefined; readonly tools?: unknown };
+}): Capability[] {
   const out = detectEventCapabilities(parsed.events);
   if (parsed.events.some((event) => event.kind === "request" && event.payload.durationMs !== undefined)) {
     out.push("durations");

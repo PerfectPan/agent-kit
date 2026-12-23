@@ -64,9 +64,8 @@ function unwrap<T>(result: Result<T, unknown>): T {
 const bytesFor = (fs: MutableSessionFs, path: string): number =>
   fs.reads.filter((r) => r.path === path).reduce((sum, r) => sum + r.bytes, 0);
 
-async function inc(fs: MutableSessionFs, from?: TranscriptCursor): Promise<TranscriptUpdate> {
-  return unwrap(await loadTranscriptIncremental(fs.platform, TARGET, { providers, from }));
-}
+const inc = async (fs: MutableSessionFs, from?: TranscriptCursor): Promise<TranscriptUpdate> =>
+  unwrap(await loadTranscriptIncremental(fs.platform, TARGET, { providers, from }));
 
 async function step(
   fs: MutableSessionFs,
@@ -147,7 +146,7 @@ describe("claudeCodeSessionAdapter.loadIncremental", () => {
     expect((await step(fs, s5.update.cursor, s5.transcript)).update.kind).toBe("reset");
   });
 
-  it("appends monotonic subagent tails and resets on reordering, added/removed files, or meta edits", async () => {
+  it("appends monotonic main tails alongside static subagents and resets on ordering or any subagent change", async () => {
     const pad = "p".repeat(600);
     const subPath = `${SUB_DIR}/agent-w1.jsonl`;
     const metaPath = `${SUB_DIR}/agent-w1.meta.json`;
@@ -164,30 +163,31 @@ describe("claudeCodeSessionAdapter.loadIncremental", () => {
     });
 
     const s1 = await step(fs, undefined, undefined);
-    const subExtra = line(
-      userRec("su2", "2026-01-01T00:00:04.000Z", "sub reply", { agentId: "w1", isSidechain: true, parentUuid: "su1" })
-    );
-    fs.append(subPath, subExtra);
+    const mainExtra = line(userRec("u2", "2026-01-01T00:00:04.000Z", "after sub", { parentUuid: "a1" }));
+    fs.append(PATH, mainExtra);
     fs.resetReads();
     const s2u = await inc(fs, s1.update.cursor);
     expect(s2u.kind).toBe("append");
-    expect(bytesFor(fs, PATH)).toBeLessThanOrEqual(320);
-    expect(bytesFor(fs, subPath)).toBeLessThanOrEqual(320 + enc.encode(subExtra).byteLength);
+    expect(bytesFor(fs, subPath)).toBe(0);
+    expect(bytesFor(fs, metaPath)).toBe(0);
     const s2T = applyTranscriptUpdate(s1.transcript, s2u);
     expect(s2T).toEqual(unwrap(await loadTranscript(fs.platform, TARGET, { providers })));
 
-    fs.append(PATH, line(userRec("u2", "2026-01-01T00:00:02.500Z", "late main", { parentUuid: "a1" })));
+    fs.append(PATH, line(userRec("u3", "2026-01-01T00:00:03.000Z", "tie with sub", { parentUuid: "u2" })));
     const s3 = await step(fs, s2u.cursor, s2T);
     expect(s3.update.kind).toBe("reset");
 
-    fs.set(
-      `${SUB_DIR}/agent-w2.jsonl`,
-      line(userRec("w2u1", "2026-01-01T00:00:05.000Z", "new sub", { agentId: "w2", isSidechain: true }))
+    fs.append(
+      subPath,
+      line(userRec("su2", "2026-01-01T00:00:05.000Z", "sub reply", { agentId: "w1", isSidechain: true }))
     );
     const s4 = await step(fs, s3.update.cursor, s3.transcript);
     expect(s4.update.kind).toBe("reset");
 
-    fs.set(`${SUB_DIR}/notes.log`, "journal");
+    fs.set(
+      `${SUB_DIR}/agent-w2.jsonl`,
+      line(userRec("w2u1", "2026-01-01T00:00:06.000Z", "new sub", { agentId: "w2", isSidechain: true }))
+    );
     const s5 = await step(fs, s4.update.cursor, s4.transcript);
     expect(s5.update.kind).toBe("reset");
 
@@ -200,19 +200,13 @@ describe("claudeCodeSessionAdapter.loadIncremental", () => {
     expect((await step(fs, s6.update.cursor, s6.transcript)).update.kind).toBe("reset");
   });
 
-  it("resets on compaction, split request updates, parent backfill, timeless-to-timed, and agentId override", async () => {
+  it("resets on request updates, compaction, parent backfill, and timeless-to-timed transitions", async () => {
     const reqFs = createMutableSessionFs({ [PATH]: line(userRec("u1", "2026-01-01T00:00:01.000Z", "hi")) });
     const r1 = await step(reqFs, undefined, undefined);
     reqFs.append(
       PATH,
       line(msgRec("a1", "2026-01-01T00:00:02.000Z", [{ type: "thinking", thinking: "t" }], { req: "r-new", out: 2 })) +
-        line(
-          msgRec("a2", "2026-01-01T00:00:03.000Z", [{ type: "text", text: "ok" }], {
-            req: "r-new",
-            out: 8,
-            stop: "end_turn"
-          })
-        )
+        line(msgRec("a2", "2026-01-01T00:00:03.000Z", [{ type: "text", text: "ok" }], { req: "r-new", out: 8 }))
     );
     const r2 = await step(reqFs, r1.update.cursor, r1.transcript);
     expect(r2.update.kind).toBe("append");
@@ -271,23 +265,9 @@ describe("claudeCodeSessionAdapter.loadIncremental", () => {
     const t1 = await step(tFs, undefined, undefined);
     tFs.append(PATH, line(userRec("t2", "2026-01-01T00:00:05.000Z", "has ts")));
     expect((await step(tFs, t1.update.cursor, t1.transcript)).update.kind).toBe("reset");
-
-    const subPath = `${SUB_DIR}/agent-fallback.jsonl`;
-    const fFs = createMutableSessionFs({
-      [PATH]: line(userRec("u1", "2026-01-01T00:00:01.000Z", "main")),
-      [subPath]: line(userRec("su1", "2026-01-01T00:00:02.000Z", "anon", { isSidechain: true }))
-    });
-    const f1 = await step(fFs, undefined, undefined);
-    fFs.append(
-      subPath,
-      line(userRec("su2", "2026-01-01T00:00:03.000Z", "named", { agentId: "real-id", isSidechain: true }))
-    );
-    const f2 = await step(fFs, f1.update.cursor, f1.transcript);
-    expect(f2.update.kind).toBe("reset");
-    expect(f2.transcript.agents.some((a) => a.id === "real-id")).toBe(true);
   });
 
-  it("updates session metadata, returns SessionNotFound on removal, and handles concurrent truncation", async () => {
+  it("updates session metadata, rejects directories with ReadFailed, and keeps concurrent truncation progress monotonic", async () => {
     const fs = createMutableSessionFs({ [PATH]: line(userRec("u1", "2026-01-01T00:00:01.000Z", "initial")) });
     const s1 = await step(fs, undefined, undefined);
     fs.append(

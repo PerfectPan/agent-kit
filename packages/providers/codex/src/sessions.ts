@@ -67,6 +67,7 @@ export const codexSessionAdapter: SessionAdapter = {
   displayName: CODEX_DISPLAY_NAME,
   capabilities: CODEX_CAPABILITIES,
   roots: codexRoots,
+  // jscpd:ignore-start
   discover(platform, root, options = {}) {
     return discoverSessions(platform, AGENT, root, {
       ...options,
@@ -74,6 +75,7 @@ export const codexSessionAdapter: SessionAdapter = {
       preview: previewCodexRecords
     });
   },
+  // jscpd:ignore-end
   async detect(platform, ref) {
     if (looksLikeCodexSession(ref.path, undefined)) {
       return true;

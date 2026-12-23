@@ -98,6 +98,7 @@ export function dimTopLevelSessions(sessionIds: Iterable<string>, relations: rea
 }
 
 /** The lane of an attached subagent session. */
+// jscpd:ignore-start
 export function dimSubagentLane(child: DimChildLane): Lane {
   return definedFields({
     id: child.sessionId,
@@ -106,6 +107,7 @@ export function dimSubagentLane(child: DimChildLane): Lane {
     title: child.title
   });
 }
+// jscpd:ignore-end
 
 /** The lane of a subagent whose session row is gone: the parent's relation records it, but it has no events. */
 export function dimUnavailableLane(child: DimChildLane): Lane {

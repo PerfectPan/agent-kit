@@ -38,6 +38,7 @@ import {
   EDGE_BYTES,
   catchIoFailure,
   catchSessionRead,
+  parseJson,
   type JsonlRecords,
   readJsonlRecords,
   readJsonlStream,
@@ -49,15 +50,6 @@ import {
   type SessionPlatform,
   type SessionReadError
 } from "@rivus/agent-kit-sessions/spi";
-
-/** `undefined` when `text` is not JSON. The caller records an `invalid-json` skip. */
-function parseJson(text: string): unknown {
-  try {
-    return JSON.parse(text) as unknown;
-  } catch {
-    return undefined;
-  }
-}
 
 function textSource(path: string, text: string): SkippedRecord["source"] {
   return { file: path, offset: 0, length: new TextEncoder().encode(text).byteLength, line: 1 };

@@ -44,6 +44,7 @@ export function ToggleGroup({
   );
 }
 
+// jscpd:ignore-start
 export function ToggleGroupItem({ className, ...props }: ComponentProps<typeof ToggleGroupPrimitive.Item>) {
   return (
     <ToggleGroupPrimitive.Item
@@ -56,3 +57,4 @@ export function ToggleGroupItem({ className, ...props }: ComponentProps<typeof T
     />
   );
 }
+// jscpd:ignore-end

@@ -5,42 +5,30 @@ import {
   type FileCheckpoint,
   type IncrementalStateStore,
   type Lane,
+  type ReadProgress,
   type SessionPlatform,
   type SessionReadError,
   type SessionRef,
   type SkippedRecord,
   type SourcedRecord,
-  type TranscriptEvent,
   advanceFileCheckpoint,
+  catchIoFailure,
   createIncrementalStateStore,
-  detectEventCapabilities,
+  readBytes,
   readFailed,
   sameFileIdentity
 } from "@rivus/agent-kit-sessions/spi";
 
 import { DSH_ID } from "../facts.js";
-import { resolveDshChildPath } from "../layout.js";
+import { dshIsCompressed, resolveDshChildPath } from "../layout.js";
 import { dshEventOf, dshHeaderOf } from "../records.js";
 import { decodeDshFrame, isDshFramePrefix, scanDshFrames } from "../records/zstd.js";
-import type { DshTranslationSnapshot } from "./events.js";
+import { DSH_CAPABILITIES, type DshTranslationSnapshot } from "./events.js";
 import { splitDshRecords } from "./read.js";
 import { appendAll, undecodable } from "./summarize.js";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
-/** Exact capability ordering produced by `dshCapabilities` (`detectEventCapabilities` followed by dsh extras). */
-const CAPABILITY_ORDER: readonly Capability[] = [
-  "requests",
-  "usage",
-  "reasoning",
-  "compaction",
-  "compactionTokens",
-  "durations",
-  "subagents",
-  "hooks",
-  "systemPrompt",
-  "toolSchemas"
-];
 
 export interface ChildFileStamp {
   readonly path: string;
@@ -102,43 +90,15 @@ export type DecodeDeltaResult =
 export const dshStateStore: IncrementalStateStore<DshIncrementalState> =
   createIncrementalStateStore<DshIncrementalState>();
 
-export function orderedCapabilities(set: ReadonlySet<Capability>): Capability[] {
-  return CAPABILITY_ORDER.filter((cap) => set.has(cap));
-}
-
-export function addDeltaCapabilities(
-  target: Set<Capability>,
-  events: readonly TranscriptEvent[],
-  snapshot: DshTranslationSnapshot
-): void {
-  for (const cap of detectEventCapabilities(events)) {
-    target.add(cap);
-  }
-  if (events.some((event) => event.kind === "request" && event.payload.durationMs !== undefined)) {
-    target.add("durations");
-  }
-  if (events.some((event) => event.kind === "hook")) {
-    target.add("hooks");
-  }
-  if (snapshot.systemPrompt !== undefined) {
-    target.add("systemPrompt");
-  }
-  if (snapshot.tools !== undefined) {
-    target.add("toolSchemas");
-  }
-}
-
 export function buildAppendUpdate(
   state: DshIncrementalState,
-  events: TranscriptEvent[],
+  events: AdapterTranscriptAppend["events"],
   fallbackId: string | undefined
 ): AdapterTranscriptAppend {
   const { translation: snap, hasMergedEvents, mergedEndedAt } = state;
   const endedAt =
     hasMergedEvents && mergedEndedAt !== undefined
-      ? snap.endedAt === undefined
-        ? mergedEndedAt
-        : Math.max(snap.endedAt, mergedEndedAt)
+      ? Math.max(snap.endedAt ?? mergedEndedAt, mergedEndedAt)
       : snap.endedAt;
   const skipped: SkippedRecord[] = [...state.mainTranslateSkipped, ...state.mainJsonSkipped];
   if (state.trailingSkip !== undefined) {
@@ -157,7 +117,7 @@ export function buildAppendUpdate(
       systemPrompt: snap.systemPrompt,
       tools: snap.tools === undefined ? undefined : [...snap.tools]
     }),
-    capabilities: orderedCapabilities(state.capabilitySet),
+    capabilities: DSH_CAPABILITIES.filter((cap) => state.capabilitySet.has(cap)),
     agents: state.agents.map((lane) => ({ ...lane })),
     events,
     skipped,
@@ -173,6 +133,8 @@ export function isLeadingSeedPrefix(records: readonly SourcedRecord[], inherited
   return records.slice(1).every((record) => dshEventOf(record.value)?.type !== "session/end-seed");
 }
 
+// Relies on child file stat (size/mtimeMs/identity) rather than re-reading child bytes on every poll;
+// same-size, same-inode in-place overwrites within a single mtime tick are not detected.
 export async function verifyChildrenUnchanged(
   platform: SessionPlatform,
   state: DshIncrementalState,
@@ -204,67 +166,74 @@ export async function verifyChildrenUnchanged(
   }
 }
 
+function shiftRecords(
+  records: readonly SourcedRecord[],
+  skipped: readonly SkippedRecord[],
+  startDecoded: number,
+  startLine: number
+): void {
+  if (startDecoded === 0 && startLine === 1) {
+    return;
+  }
+  const lineDelta = startLine - 1;
+  for (const record of records) {
+    record.offset += startDecoded;
+    record.line += lineDelta;
+  }
+  for (const skip of skipped) {
+    skip.source.offset += startDecoded;
+    skip.source.line += lineDelta;
+  }
+}
+
 /**
  * Splits raw UTF-8 bytes of a plain `.jsonl` dsh log strictly on `\n` (matching `readDshText` + `splitDshRecords`:
- * strips UTF-8 BOM only at byte offset 0 and never strips `\r`). Callers reset on growth after an unterminated
- * valid JSON line, while keeping torn invalid JSON uncommitted for retry.
+ * strips UTF-8 BOM only at byte offset 0 and never strips `\r`). Complete lines go through `splitDshRecords`; at most
+ * one unterminated trailing line is parsed separately so torn invalid JSON stays uncommitted for retry.
  */
 function splitDshPlainBytes(
   bytes: Uint8Array,
   file: string,
   startRaw: number,
   startDecoded: number,
-  startLine: number,
-  signal: AbortSignal | undefined
+  startLine: number
 ): DecodedChunk {
-  const records: SourcedRecord[] = [];
-  const skipped: SkippedRecord[] = [];
+  const bom =
+    startRaw === 0 && bytes.byteLength >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? 3 : 0;
+  const body = bom === 0 ? bytes : bytes.subarray(bom);
+  const lastNl = body.lastIndexOf(0x0a);
+
+  let records: SourcedRecord[] = [];
+  let skipped: SkippedRecord[] = [];
+  let rawOffset = startRaw;
+  let decodedOffset = startDecoded;
+  let nextLine = startLine;
+
+  if (lastNl !== -1) {
+    const completeText = decoder.decode(body.subarray(0, lastNl));
+    const complete = splitDshRecords(completeText, file, undefined);
+    shiftRecords(complete.records, complete.skipped, startDecoded, startLine);
+    records = complete.records;
+    skipped = complete.skipped;
+    rawOffset = startRaw + bom + lastNl + 1;
+    decodedOffset = startDecoded + encoder.encode(completeText).byteLength + 1;
+    nextLine = startLine + completeText.split("\n").length;
+  }
+
   let trailingSkip: SkippedRecord | undefined;
-  let [rawOffset, decodedOffset, nextLine, endedWithoutNewline, lineStart] = [
-    startRaw,
-    startDecoded,
-    startLine,
-    false,
-    0
-  ];
-
-  while (lineStart < bytes.byteLength) {
-    signal?.throwIfAborted();
-    const nl = bytes.indexOf(0x0a, lineStart);
-    const terminated = nl !== -1;
-    const lineEnd = terminated ? nl : bytes.byteLength;
-    const rawLen = lineEnd - lineStart;
-    // Match `readDshText` (`new TextDecoder().decode(wholeFile)`): strip UTF-8 BOM only at byte offset 0.
-    const bom = rawOffset === 0 && rawLen >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
-    const text = decoder.decode(bytes.subarray(bom ? lineStart + 3 : lineStart, lineEnd));
-    const decodedLen = encoder.encode(text).byteLength;
-
-    if (text.trim().length > 0) {
-      const source = { file, offset: decodedOffset, length: decodedLen, line: nextLine };
-      try {
-        records.push({ ...source, value: JSON.parse(text) as unknown });
-        if (!terminated) {
-          rawOffset += rawLen;
-          decodedOffset += decodedLen;
-          endedWithoutNewline = true;
-          break;
-        }
-      } catch {
-        const skip: SkippedRecord = { reason: "invalid-json", source };
-        if (!terminated) {
-          trailingSkip = skip;
-          break;
-        }
-        skipped.push(skip);
-      }
+  let endedWithoutNewline = false;
+  const tailText = decoder.decode(lastNl === -1 ? body : body.subarray(lastNl + 1));
+  if (tailText.trim().length > 0) {
+    const decodedLen = encoder.encode(tailText).byteLength;
+    const source = { file, offset: decodedOffset, length: decodedLen, line: nextLine };
+    try {
+      records.push({ ...source, value: JSON.parse(tailText) as unknown });
+      rawOffset = startRaw + bytes.byteLength;
+      decodedOffset += decodedLen;
+      endedWithoutNewline = true;
+    } catch {
+      trailingSkip = { reason: "invalid-json", source };
     }
-    if (!terminated) {
-      break;
-    }
-    lineStart = lineEnd + 1;
-    rawOffset += rawLen + 1;
-    decodedOffset += decodedLen + 1;
-    nextLine += 1;
   }
   return { records, skipped, trailingSkip, rawOffset, decodedOffset, nextLine, endedWithoutNewline };
 }
@@ -320,21 +289,13 @@ function splitZstdPieces(
       endedWithoutNewline: wasUnterminated
     };
   }
-  if (requireFrameNewlines) {
-    // Full `readDshText` joins frames verbatim, so any frame lacking `\n` followed by another frame alters that line.
-    if (wasUnterminated || nonEmpty.slice(0, -1).some((piece) => !piece.endsWith("\n"))) {
-      return undefined;
-    }
+  // Full `readDshText` joins frames verbatim, so any frame lacking `\n` followed by another frame alters that line.
+  if (requireFrameNewlines && (wasUnterminated || nonEmpty.slice(0, -1).some((piece) => !piece.endsWith("\n")))) {
+    return undefined;
   }
   const text = nonEmpty.join("");
   const split = splitDshRecords(text, file, "zstd");
-  const shift = startDecoded !== 0 || startLine !== 1;
-  if (shift) {
-    for (const ptr of [...split.records, ...split.skipped.map((s) => s.source)]) {
-      ptr.offset += startDecoded;
-      ptr.line += startLine - 1;
-    }
-  }
+  shiftRecords(split.records, split.skipped, startDecoded, startLine);
   return {
     records: split.records,
     skipped: split.skipped,
@@ -346,21 +307,54 @@ function splitZstdPieces(
   };
 }
 
-export function decodeInitialSource(
+export async function readInitialSource(
   platform: SessionPlatform,
   ref: SessionRef,
-  bytes: Uint8Array,
-  compressed: boolean,
-  signal: AbortSignal | undefined
-): Result<DecodedChunk, SessionReadError> {
-  if (!compressed) {
-    return ok(splitDshPlainBytes(bytes, ref.path, 0, 0, 1, signal));
+  signal: AbortSignal | undefined,
+  collectState: boolean,
+  progress: ReadProgress
+): Promise<
+  Result<
+    { bytes: Uint8Array; identity: FileCheckpoint["identity"]; compressed: boolean; decoded: DecodedChunk },
+    SessionReadError
+  >
+> {
+  let identity: FileCheckpoint["identity"];
+  if (collectState) {
+    const stat = await catchIoFailure(platform, ref.path, signal, (g) => g.fs.stat(ref.path, { followSymlinks: true }));
+    if (!stat.ok) {
+      return stat;
+    }
+    if (stat.value === undefined) {
+      return err({ _tag: "SessionNotFound", path: ref.path });
+    }
+    identity = stat.value.identity;
   }
-  const zstd = decodeZstdFrames(platform, ref.path, bytes, signal);
+  const bytes = await catchIoFailure(platform, ref.path, signal, (g) =>
+    readBytes(g, ref.path, { start: 0 }, definedFields({ signal, progress }))
+  );
+  if (!bytes.ok) {
+    return bytes;
+  }
+  const compressed = dshIsCompressed(ref.path);
+  if (!compressed) {
+    return ok({
+      bytes: bytes.value,
+      identity,
+      compressed,
+      decoded: splitDshPlainBytes(bytes.value, ref.path, 0, 0, 1)
+    });
+  }
+  const zstd = decodeZstdFrames(platform, ref.path, bytes.value, signal);
   if (zstd.status !== "ok") {
     return err(zstd.status === "error" ? zstd.error : readFailed(ref.path, "the session file could not be decoded"));
   }
-  return ok(splitZstdPieces(zstd.pieces, ref.path, zstd.endOffset, 0, 1, false, false)!);
+  return ok({
+    bytes: bytes.value,
+    identity,
+    compressed,
+    decoded: splitZstdPieces(zstd.pieces, ref.path, zstd.endOffset, 0, 1, false, false)!
+  });
 }
 
 export function decodeDeltaBytes(
@@ -377,7 +371,7 @@ export function decodeDeltaBytes(
     if (prev.endedWithoutNewline) {
       return { status: "reset" };
     }
-    split = splitDshPlainBytes(newBytes, ref.path, startOffset, prev.decodedOffset, prev.nextLine, signal);
+    split = splitDshPlainBytes(newBytes, ref.path, startOffset, prev.decodedOffset, prev.nextLine);
   } else {
     if (isDshFramePrefix(newBytes)) {
       return { status: "idle" };

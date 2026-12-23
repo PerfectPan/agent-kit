@@ -109,16 +109,35 @@ function forAwaitCall(fnName: string, agentId: string, tail: string, mine: boole
   return mine ? [...base, p(`]${tail}, `), w("providers: [myAgent]"), p(" }))")] : [...base, p(`]${tail} }))`)];
 }
 
-function usageCode(agentId: string, mine: boolean): Token[][] {
-  const call = forAwaitCall("scanUsage", agentId, ", since: lastWeek", mine);
+const USAGE_SPEC = {
+  fn: "scanUsage",
+  imports: "scanUsage, isUsageRecord",
+  pkg: "@rivus/agent-kit/transcript/usage",
+  tail: ", since: lastWeek",
+  body: "(isUsageRecord(item)) report(item);",
+  providerKey: "usage"
+} as const;
+
+const SESSIONS_SPEC = {
+  fn: "listSessions",
+  imports: "listSessions, isSessionHead",
+  pkg: "@rivus/agent-kit/sessions",
+  tail: "",
+  body: "(isSessionHead(item)) console.log(item.title);",
+  providerKey: "sessions"
+} as const;
+
+function streamCode(spec: typeof USAGE_SPEC | typeof SESSIONS_SPEC, agentId: string, mine: boolean): Token[][] {
   const lines: Token[][] = [
-    importLine("scanUsage, isUsageRecord", "@rivus/agent-kit/transcript/usage"),
+    importLine(spec.imports, spec.pkg),
     [],
-    call,
-    [p("  "), k("if"), p(" (isUsageRecord(item)) report(item);")]
+    forAwaitCall(spec.fn, agentId, spec.tail, mine),
+    [p("  "), k("if"), p(` ${spec.body}`)]
   ];
-  return mine ? withProvider("usage", lines) : lines;
+  return mine ? withProvider(spec.providerKey, lines) : lines;
 }
+
+const usageCode = (agentId: string, mine: boolean): Token[][] => streamCode(USAGE_SPEC, agentId, mine);
 
 function usageOutput(agentId: string): Token[][] {
   const granularity = agentId === "grok" ? "turn" : "request";
@@ -136,16 +155,7 @@ function usageOutput(agentId: string): Token[][] {
   ];
 }
 
-function sessionsCode(agentId: string, mine: boolean): Token[][] {
-  const call = forAwaitCall("listSessions", agentId, "", mine);
-  const lines: Token[][] = [
-    importLine("listSessions, isSessionHead", "@rivus/agent-kit/sessions"),
-    [],
-    call,
-    [p("  "), k("if"), p(" (isSessionHead(item)) console.log(item.title);")]
-  ];
-  return mine ? withProvider("sessions", lines) : lines;
-}
+const sessionsCode = (agentId: string, mine: boolean): Token[][] => streamCode(SESSIONS_SPEC, agentId, mine);
 
 function sessionsOutput(agentId: string): Token[][] {
   return [

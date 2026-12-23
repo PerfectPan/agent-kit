@@ -118,6 +118,7 @@ export {
 } from "./application/spi.js";
 export { type ReadFailed, type SessionNotFound } from "./domain/session/errors/session-read-error.js";
 export { SESSION_TITLE_MAX } from "./domain/session/factories/session-head.js";
+export { parseJson } from "./lib/json.js";
 export { basenamePath, belowRoot, dirnamePath, joinPath } from "./lib/paths.js";
 export {
   type SessionHead,

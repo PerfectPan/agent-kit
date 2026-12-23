@@ -98,7 +98,7 @@ export interface InitialTranslationOutput {
   parentWalkVisited: Set<string>;
 }
 
-function nextFreeIdWith(isUsed: (id: string) => boolean, base: string): string {
+export function nextFreeIdWith(isUsed: (id: string) => boolean, base: string): string {
   let candidate = base;
   for (let serial = 1; isUsed(candidate); serial += 1) {
     candidate = `${base}:${serial}`;
@@ -250,18 +250,67 @@ function agentLanes(
   return agents;
 }
 
-export function parseAndClassifyClaudeCodeRecord(record: SourcedRecord): Result<
-  {
-    readonly rec: ClaudeCodeRecordValue;
-    readonly classified: Exclude<ReturnType<typeof classifyClaudeCodeRecord>, { generationError: true }>;
-  },
-  UnknownFormatGeneration
-> {
+type ClassifiedRecord = Exclude<ReturnType<typeof classifyClaudeCodeRecord>, { generationError: true }>;
+
+export function parseAndClassifyClaudeCodeRecord(
+  record: SourcedRecord
+): Result<{ readonly rec: ClaudeCodeRecordValue; readonly classified: ClassifiedRecord }, UnknownFormatGeneration> {
   const rec = parseClaudeCodeRecord(record.value);
   const classified = rec ? classifyClaudeCodeRecord(rec) : undefined;
   return !rec || !classified || classified.generationError
     ? err(unknownFormatGeneration(AGENT, record))
     : ok({ rec, classified });
+}
+
+function applyClaudeCodeMetaAndTitle(
+  meta: ClaudeCodeSessionMeta,
+  rec: ClaudeCodeRecordValue,
+  ts: number,
+  classified: ClassifiedRecord,
+  agentId: string | undefined
+): void {
+  meta.startedAt = meta.startedAt === undefined ? ts : Math.min(meta.startedAt, ts);
+  meta.endedAt = meta.endedAt === undefined ? ts : Math.max(meta.endedAt, ts);
+  meta.sessionId ||= rec.sessionId;
+  meta.cwd ||= rec.cwd;
+  meta.agentVersion ||= claudeCodeRecordVersion(rec.version);
+  // A prompt titles the session only from the main lane; explicit titles do so from anywhere.
+  const canFallbackTitle = !meta.titleExplicit && !meta.title;
+  if (classified.promptTitle && !agentId && canFallbackTitle) {
+    meta.title = classified.promptTitle.slice(0, 80);
+  }
+  const title = classified.title;
+  if (title?.text && (title.explicit || canFallbackTitle)) {
+    meta.title = title.explicit ? title.text : title.text.slice(0, 80);
+    meta.titleExplicit ||= title.explicit;
+  }
+}
+
+function emitClassifiedEvents(
+  target: RecordStepTarget,
+  record: SourcedRecord,
+  rec: ClaudeCodeRecordValue,
+  ts: number,
+  classified: ClassifiedRecord,
+  agentId: string | undefined,
+  beforeEmit?: (id: string, kind: TranscriptEvent["kind"], agentId: string | undefined) => boolean
+): boolean {
+  for (let part = 0; part < classified.events.length; part += 1) {
+    const eventPart = classified.events[part]!;
+    let id = rec.uuid ? (part === 0 ? rec.uuid : `${rec.uuid}:${part}`) : lineId(record, part);
+    if (target.isRequestId(id)) {
+      id = nextFreeIdWith(target.isUsed, lineId(record, part));
+    }
+    if (beforeEmit && !beforeEmit(id, eventPart.kind, agentId)) {
+      return false;
+    }
+    target.usedIds.add(id);
+    const meta = { id, ts, agentId, parentId: rec.parentUuid, requestId: classified.requestKey };
+    const event = baseEvent(record, eventPart.kind, eventPart.payload, meta);
+    target.events.push(event);
+    target.parsed.set(event, rec);
+  }
+  return true;
 }
 
 /** Processes one stamped record into `target`; returns `ok(false)` when an incremental hook requests a reset. */
@@ -281,20 +330,14 @@ export function processClaudeCodeRecord(
     return parsedRecord;
   }
   const { rec, classified } = parsedRecord.value;
-  const { meta } = target;
   const uuid = rec.uuid;
   if (hooks.beforeRecord && !hooks.beforeRecord(uuid)) {
     return ok(false);
   }
-  meta.startedAt = meta.startedAt === undefined ? ts : Math.min(meta.startedAt, ts);
-  meta.endedAt = meta.endedAt === undefined ? ts : Math.max(meta.endedAt, ts);
-  meta.sessionId ||= rec.sessionId;
-  meta.cwd ||= rec.cwd;
-  meta.agentVersion ||= claudeCodeRecordVersion(rec.version);
   const agentId = claudeCodeLaneOf(rec, record.file, options.agentForFile);
-  const parentId = rec.parentUuid;
+  applyClaudeCodeMetaAndTitle(target.meta, rec, ts, classified, agentId);
   if (uuid) {
-    target.parentOf.set(uuid, parentId);
+    target.parentOf.set(uuid, rec.parentUuid);
   }
   if (classified.requestKey !== undefined) {
     const action = hooks.handleRequest?.(classified.requestKey, rec) ?? "merge";
@@ -305,40 +348,10 @@ export function processClaudeCodeRecord(
       mergeRequest(target, rec, record, ts, agentId, classified.requestKey);
     }
   }
-  // A prompt titles the session only from the main lane; explicit titles do so from anywhere.
-  const canFallbackTitle = !meta.titleExplicit && !meta.title;
-  if (classified.promptTitle && !agentId && canFallbackTitle) {
-    meta.title = classified.promptTitle.slice(0, 80);
-  }
-  const title = classified.title;
-  if (title?.text && (title.explicit || canFallbackTitle)) {
-    meta.title = title.explicit ? title.text : title.text.slice(0, 80);
-    meta.titleExplicit ||= title.explicit;
-  }
   if (classified.skip !== undefined) {
     skipRecord(target.skipped, record, classified.skip);
   }
-  for (let part = 0; part < classified.events.length; part += 1) {
-    const eventPart = classified.events[part]!;
-    let id = uuid ? (part === 0 ? uuid : `${uuid}:${part}`) : lineId(record, part);
-    if (target.isRequestId(id)) {
-      id = nextFreeIdWith(target.isUsed, lineId(record, part));
-    }
-    if (hooks.beforeEmit && !hooks.beforeEmit(id, eventPart.kind, agentId)) {
-      return ok(false);
-    }
-    target.usedIds.add(id);
-    const event = baseEvent(record, eventPart.kind, eventPart.payload, {
-      id,
-      ts,
-      agentId,
-      parentId,
-      requestId: classified.requestKey
-    });
-    target.events.push(event);
-    target.parsed.set(event, rec);
-  }
-  return ok(true);
+  return ok(emitClassifiedEvents(target, record, rec, ts, classified, agentId, hooks.beforeEmit));
 }
 
 export function createRecordStepTarget(
@@ -348,8 +361,6 @@ export function createRecordStepTarget(
 ): RecordStepTarget {
   const usedIds = new Set<string>();
   const requestIds = new Set<string>();
-  const isUsed = (id: string): boolean => (priorUsed?.has(id) ?? false) || usedIds.has(id);
-  const isRequestId = (id: string): boolean => (priorRequests?.has(id) ?? false) || requestIds.has(id);
   return {
     events: [],
     skipped: [],
@@ -359,8 +370,8 @@ export function createRecordStepTarget(
     parentOf: new Map(),
     parsed: new Map(),
     meta,
-    isUsed,
-    isRequestId
+    isUsed: (id) => (priorUsed?.has(id) ?? false) || usedIds.has(id),
+    isRequestId: (id) => (priorRequests?.has(id) ?? false) || requestIds.has(id)
   };
 }
 
@@ -398,18 +409,14 @@ export function runInitialTranslation(
     endedAt: meta.endedAt
   });
   applySnapshots(target.events, agents, session);
-  return ok({
-    parsed: {
-      events: target.events,
-      skipped: target.skipped,
-      session,
-      agents,
-      ...definedFields({ agentVersion: meta.agentVersion })
-    },
-    target,
-    emittedEventIds,
-    parentWalkVisited
-  });
+  const parsed: ParsedTranscript = {
+    events: target.events,
+    skipped: target.skipped,
+    session,
+    agents,
+    ...definedFields({ agentVersion: meta.agentVersion })
+  };
+  return ok({ parsed, target, emittedEventIds, parentWalkVisited });
 }
 
 /**
