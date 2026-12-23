@@ -174,29 +174,49 @@ export function claudeCodeLaneOf(
   return agentId || undefined;
 }
 
+function classifyMessageRecord(type: "user" | "assistant", rec: ClaudeCodeRecordValue): ClaudeCodeRecordParts {
+  const requestId = claudeCodeRequestKey(rec);
+  const flags: ClaudeCodeUserFlags = type === "user" ? userFlags(rec) : {};
+  const content = rec.message?.content;
+  const parts: ClaudeCodeEventPart[] = [];
+  if (typeof content === "string") {
+    parts.push({ kind: type, payload: { ...flags, ...(content ? { text: content } : {}) } });
+  } else if (!Array.isArray(content) || content.length === 0) {
+    parts.push({ kind: type, payload: { ...flags } });
+  } else {
+    for (const block of content) {
+      parts.push(blockEvent(type, flags, block));
+    }
+  }
+  const text = type === "user" && isPromptFlags(flags) ? recordText(rec) : undefined;
+  return {
+    generationError: false,
+    events: parts,
+    ...(requestId ? { requestKey: requestId } : {}),
+    ...(text ? { promptTitle: text } : {})
+  };
+}
+
+function classifyAttachmentRecord(rec: ClaudeCodeRecordValue): ClaudeCodeRecordParts {
+  const attachment = rec.attachment;
+  const attachmentType = attachment?.type ?? "";
+  if (attachment && attachmentType === "prompt_snapshot") {
+    const payload = promptSnapshotPayload(attachment);
+    if (!payload) {
+      return { generationError: true };
+    }
+    return { generationError: false, events: [{ kind: "system", payload }] };
+  }
+  if (attachmentType.startsWith("hook_")) {
+    return { generationError: false, events: [{ kind: "hook", payload: hookPayload(attachmentType, attachment) }] };
+  }
+  return { generationError: false, events: [], skip: `attachment:${attachmentType || "record"}` };
+}
+
 export function classifyClaudeCodeRecord(rec: ClaudeCodeRecordValue): ClaudeCodeRecordParts {
   const type = rec.type;
   if (type === "user" || type === "assistant") {
-    const requestId = claudeCodeRequestKey(rec);
-    const flags: ClaudeCodeUserFlags = type === "user" ? userFlags(rec) : {};
-    const content = rec.message?.content;
-    const parts: ClaudeCodeEventPart[] = [];
-    if (typeof content === "string") {
-      parts.push({ kind: type, payload: { ...flags, ...(content ? { text: content } : {}) } });
-    } else if (!Array.isArray(content) || content.length === 0) {
-      parts.push({ kind: type, payload: { ...flags } });
-    } else {
-      for (const block of content) {
-        parts.push(blockEvent(type, flags, block));
-      }
-    }
-    const text = type === "user" && isPromptFlags(flags) ? recordText(rec) : undefined;
-    return {
-      generationError: false,
-      events: parts,
-      ...(requestId ? { requestKey: requestId } : {}),
-      ...(text ? { promptTitle: text } : {})
-    };
+    return classifyMessageRecord(type, rec);
   }
 
   if (type === "system") {
@@ -204,19 +224,7 @@ export function classifyClaudeCodeRecord(rec: ClaudeCodeRecordValue): ClaudeCode
   }
 
   if (type === "attachment") {
-    const attachment = rec.attachment;
-    const attachmentType = attachment?.type ?? "";
-    if (attachment && attachmentType === "prompt_snapshot") {
-      const payload = promptSnapshotPayload(attachment);
-      if (!payload) {
-        return { generationError: true };
-      }
-      return { generationError: false, events: [{ kind: "system", payload }] };
-    }
-    if (attachmentType.startsWith("hook_")) {
-      return { generationError: false, events: [{ kind: "hook", payload: hookPayload(attachmentType, attachment) }] };
-    }
-    return { generationError: false, events: [], skip: `attachment:${attachmentType || "record"}` };
+    return classifyAttachmentRecord(rec);
   }
 
   if (type === "custom-title") {

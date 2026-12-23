@@ -1,3 +1,6 @@
-import { packageViteConfig } from "../../infra/architecture/lint.ts";
+import { fmt, lint } from "@perfectpan/lint-config/vite-plus";
+import { defineConfig } from "vite-plus";
 
-export default packageViteConfig(import.meta.url, { maxComplexity: 21 });
+import { withBoundaryLint } from "../../infra/architecture/lint.ts";
+
+export default defineConfig({ fmt, lint: withBoundaryLint(lint, import.meta.url) });

@@ -53,6 +53,68 @@ interface AgyTranslation {
 
 const INVOKE_SUBAGENT = "invoke_subagent";
 
+type AgyStepRecord = NonNullable<ReturnType<typeof agyStepOf>>;
+
+type AgyEmit = (body: TranscriptEventBody, requestId?: string) => TranscriptEvent | undefined;
+
+function applyAgyPlannerResponse(
+  step: AgyStepRecord,
+  record: SourcedRecord,
+  emit: AgyEmit,
+  emitRequest: (inheritModel?: boolean) => string | undefined,
+  emitToolCall: (toolCall: AgyToolCallRecord, callId: string, requestId: string | undefined) => void
+): void {
+  const stepKey = step.step_index ?? record.line;
+  const requestId = emitRequest();
+  if (step.thinking !== undefined && step.thinking !== "") {
+    emit({ kind: "reasoning", payload: { text: step.thinking } }, requestId);
+  }
+  if (step.content !== undefined && step.content !== "") {
+    emit({ kind: "assistant", payload: { text: step.content } }, requestId);
+  }
+  for (const [index, toolCall] of (step.tool_calls ?? []).entries()) {
+    emitToolCall(toolCall, `${stepKey}:${index}`, requestId);
+  }
+}
+
+function applyAgyGenericStep(
+  step: AgyStepRecord,
+  pendingCalls: AgyPendingCall[],
+  spawns: Map<string, AgySpawn>,
+  emit: AgyEmit
+): void {
+  const call = pendingCalls.shift();
+  if (call === undefined) {
+    if (step.content !== undefined && step.content !== "") {
+      emit({ kind: "system", payload: { type: "generic", text: step.content } });
+    }
+    return;
+  }
+  const isError = step.status === "ERROR" || step.error !== undefined;
+  emit({
+    kind: "tool_result",
+    payload: definedFields({
+      callId: call.callId,
+      output: step.content ?? step.error,
+      ...(isError ? { isError: true } : {})
+    })
+  });
+  if (!call.spawnsSubagent) {
+    return;
+  }
+  const conversationId = agySubagentSpawnedOf(step.content ?? "");
+  if (conversationId !== undefined && !spawns.has(conversationId)) {
+    spawns.set(
+      conversationId,
+      definedFields({
+        conversationId,
+        spawnEventId: call.spawnEventId,
+        title: call.subagentTitle
+      })
+    );
+  }
+}
+
 export function createAgyTranslation({
   retain,
   laneId
@@ -149,47 +211,11 @@ export function createAgyTranslation({
           break;
         }
         case "PLANNER_RESPONSE": {
-          const stepKey = step.step_index ?? record.line;
-          const requestId = emitRequest();
-          if (step.thinking !== undefined && step.thinking !== "") {
-            emit({ kind: "reasoning", payload: { text: step.thinking } }, requestId);
-          }
-          if (step.content !== undefined && step.content !== "") {
-            emit({ kind: "assistant", payload: { text: step.content } }, requestId);
-          }
-          for (const [index, toolCall] of (step.tool_calls ?? []).entries()) {
-            emitToolCall(toolCall, `${stepKey}:${index}`, requestId);
-          }
+          applyAgyPlannerResponse(step, record, emit, emitRequest, emitToolCall);
           break;
         }
         case "GENERIC": {
-          const call = pendingCalls.shift();
-          if (call !== undefined) {
-            const isError = step.status === "ERROR" || step.error !== undefined;
-            emit({
-              kind: "tool_result",
-              payload: definedFields({
-                callId: call.callId,
-                output: step.content ?? step.error,
-                ...(isError ? { isError: true } : {})
-              })
-            });
-            if (call.spawnsSubagent) {
-              const conversationId = agySubagentSpawnedOf(step.content ?? "");
-              if (conversationId !== undefined && !spawns.has(conversationId)) {
-                spawns.set(
-                  conversationId,
-                  definedFields({
-                    conversationId,
-                    spawnEventId: call.spawnEventId,
-                    title: call.subagentTitle
-                  })
-                );
-              }
-            }
-          } else if (step.content !== undefined && step.content !== "") {
-            emit({ kind: "system", payload: { type: "generic", text: step.content } });
-          }
+          applyAgyGenericStep(step, pendingCalls, spawns, emit);
           break;
         }
         case "CHECKPOINT": {

@@ -15,6 +15,7 @@ import {
 
 import {
   type DshMessageValue,
+  type DshRequestHeaderValue,
   type DshSubagentCatalogValue,
   dshAssistantOf,
   dshContentParts,
@@ -68,22 +69,7 @@ export function dshCapabilities(parsed: {
   return out;
 }
 
-/**
- * The inclusive record index ending a seeded session's inherited prefix, or `-1` when the session is not seeded or has
- * no inherited prefix. Prefers the last `session/end-seed` carrying `{ inherited: true }` (which covers nested fork
- * ancestors while ignoring non-inherited resume markers and same-millisecond timestamps), then falls back to an
- * unmarked `session/end-seed` at or before `header.createdAt`, and finally to a leading `time < createdAt` prefix.
- */
-export function dshInheritedSeedEndIndex(records: readonly SourcedRecord[]): number {
-  const firstRecord = records[0];
-  if (firstRecord === undefined) {
-    return -1;
-  }
-  const header = dshHeaderOf(firstRecord.value);
-  if (header?.isSeeded !== true) {
-    return -1;
-  }
-  const createdAt = header.createdAt;
+function findEndSeedIndex(records: readonly SourcedRecord[], createdAt: number | undefined): number {
   let lastInheritedEndSeed = -1;
   let lastLegacyEndSeed = -1;
   for (let i = 1; i < records.length; i += 1) {
@@ -101,15 +87,10 @@ export function dshInheritedSeedEndIndex(records: readonly SourcedRecord[]): num
       lastLegacyEndSeed = i;
     }
   }
-  if (lastInheritedEndSeed !== -1) {
-    return lastInheritedEndSeed;
-  }
-  if (lastLegacyEndSeed !== -1) {
-    return lastLegacyEndSeed;
-  }
-  if (createdAt === undefined) {
-    return -1;
-  }
+  return lastInheritedEndSeed !== -1 ? lastInheritedEndSeed : lastLegacyEndSeed;
+}
+
+function findLeadingPrefixEndIndex(records: readonly SourcedRecord[], createdAt: number): number {
   let end = -1;
   for (let i = 1; i < records.length; i += 1) {
     const event = dshEventOf(records[i]?.value);
@@ -119,6 +100,29 @@ export function dshInheritedSeedEndIndex(records: readonly SourcedRecord[]): num
     end = i;
   }
   return end;
+}
+
+/**
+ * The inclusive record index ending a seeded session's inherited prefix, or `-1` when the session is not seeded or has
+ * no inherited prefix. Prefers the last `session/end-seed` carrying `{ inherited: true }` (which covers nested fork
+ * ancestors while ignoring non-inherited resume markers and same-millisecond timestamps), then falls back to an
+ * unmarked `session/end-seed` at or before `header.createdAt`, and finally to a leading `time < createdAt` prefix.
+ */
+export function dshInheritedSeedEndIndex(records: readonly SourcedRecord[]): number {
+  const firstRecord = records[0];
+  if (firstRecord === undefined) {
+    return -1;
+  }
+  const header = dshHeaderOf(firstRecord.value);
+  if (header?.isSeeded !== true) {
+    return -1;
+  }
+  const createdAt = header.createdAt;
+  const endSeed = findEndSeedIndex(records, createdAt);
+  if (endSeed !== -1) {
+    return endSeed;
+  }
+  return createdAt === undefined ? -1 : findLeadingPrefixEndIndex(records, createdAt);
 }
 
 function hasImage(parts: readonly { kind: string }[]): boolean {
@@ -135,6 +139,33 @@ export function dshUserPayload(message: DshMessageValue): MessagePayload {
     image: hasImage(parts) ? true : undefined,
     injected: source === "compact-checkpoint" ? false : source === undefined || source === "user" ? undefined : true,
     compactSummary: source === "compact-checkpoint" ? true : undefined
+  });
+}
+
+export function dshToolResultPayload(message: DshMessageValue): {
+  callId: string;
+  output?: string;
+  isError?: true;
+} {
+  const content = joinedPartText(dshContentParts(message.content));
+  return definedFields({
+    callId: message.toolCallId ?? "",
+    output: content || undefined,
+    isError: message.isError === true ? (true as const) : undefined
+  });
+}
+
+export function dshPromptSnapshotPayload(parsed: DshRequestHeaderValue | undefined): {
+  type: "prompt_snapshot";
+  provider?: string;
+  model?: string;
+  tools?: unknown[];
+} {
+  return definedFields({
+    type: "prompt_snapshot" as const,
+    provider: parsed?.config?.provider,
+    model: parsed?.config?.model,
+    tools: parsed?.tools === undefined ? undefined : [...parsed.tools]
   });
 }
 

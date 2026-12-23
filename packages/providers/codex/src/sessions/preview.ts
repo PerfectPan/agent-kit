@@ -24,6 +24,26 @@ const PreviewRecord = z.looseObject({
   )
 });
 
+type PreviewRecordValue = z.output<typeof PreviewRecord>;
+
+function applySessionMeta(preview: SessionPreview, payload: PreviewRecordValue["payload"]): void {
+  preview.sessionId ??= payload?.id ?? payload?.session_id;
+  preview.cwd ??= payload?.cwd;
+}
+
+function applyFirstPrompt(
+  preview: SessionPreview,
+  item: { type?: string; role?: string; content?: unknown } | undefined
+): void {
+  if (preview.firstPrompt || item?.type !== "message" || item.role !== "user") {
+    return;
+  }
+  const text = textFrom(item.content);
+  if (text && !INJECTED_USER.test(text)) {
+    preview.firstPrompt = text.slice(0, 500);
+  }
+}
+
 /** The first prompt follows the turn rule: the first user message that is not text Codex injected. */
 export function previewCodexRecords(records: readonly Record<string, unknown>[]): SessionPreview {
   const preview: SessionPreview = {};
@@ -36,16 +56,9 @@ export function previewCodexRecords(records: readonly Record<string, unknown>[])
       preview.lastAt = ts;
     }
     if (rec?.type === "session_meta") {
-      preview.sessionId ??= payload?.id ?? payload?.session_id;
-      preview.cwd ??= payload?.cwd;
+      applySessionMeta(preview, payload);
     }
-    const item = rec?.type === "response_item" ? payload : rec;
-    if (!preview.firstPrompt && item?.type === "message" && item.role === "user") {
-      const text = textFrom(item.content);
-      if (text && !INJECTED_USER.test(text)) {
-        preview.firstPrompt = text.slice(0, 500);
-      }
-    }
+    applyFirstPrompt(preview, rec?.type === "response_item" ? payload : rec);
   }
   return preview;
 }

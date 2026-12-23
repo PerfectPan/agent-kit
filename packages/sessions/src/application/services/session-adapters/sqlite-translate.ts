@@ -9,12 +9,14 @@ import { assignSeq } from "../../../domain/transcript/services/event-ordering.js
 import { detectEventCapabilities } from "../../../domain/transcript/services/fold-transcript.js";
 import { promptSnapshot, snapshotHasSystemPrompt } from "../../../domain/transcript/services/prompt-snapshot.js";
 import { MAIN_LANE_ID } from "../../../domain/transcript/services/turns.js";
+import { type SourcePointer } from "../../../domain/transcript/value-objects/source-pointer.js";
 import { type TranscriptEvent } from "../../../domain/transcript/value-objects/transcript-event.js";
 import {
   type Capability,
   type Transcript,
   type TranscriptSession
 } from "../../../domain/transcript/value-objects/transcript.js";
+import { type SqliteSessionMessage } from "../usage-decoders/sqlite-messages.js";
 import {
   decodePartRow,
   emitAssistantPart,
@@ -65,6 +67,146 @@ export function capabilitiesOf(
   return capabilities.filter((capability) => seen.has(capability));
 }
 
+function groupPartsByMessage(parts: readonly PartRow[]): Map<string, PartRow[]> {
+  const partsByMessage = new Map<string, PartRow[]>();
+  for (const part of parts) {
+    const list = partsByMessage.get(part.message_id);
+    if (list === undefined) {
+      partsByMessage.set(part.message_id, [part]);
+    } else {
+      list.push(part);
+    }
+  }
+  return partsByMessage;
+}
+
+function skipParts(state: TranslateState, parts: readonly PartRow[], reason: string): void {
+  for (const partRow of parts) {
+    skipRow(state, sqliteSource(state.dbPath, state.tables.part, "data", partRow.rowid, state.line++), reason);
+  }
+}
+
+interface MessageRowContext {
+  readonly messageRow: SessionRows["messages"][number];
+  readonly messageSource: SourcePointer;
+  readonly messageValue: unknown;
+  readonly message: SqliteSessionMessage;
+  readonly created: number;
+  readonly parts: readonly PartRow[];
+}
+
+function emitCompactionMessage(state: TranslateState, ctx: MessageRowContext): void {
+  const { messageRow, messageSource, messageValue, message, created, parts } = ctx;
+  const compaction = message.compaction!;
+  if (compaction.status !== "completed") {
+    skipRow(state, messageSource, `compaction:${compaction.status ?? "unknown"}`);
+  } else {
+    const requestKey = message.usage !== undefined ? `request:${messageRow.id}` : undefined;
+    if (requestKey !== undefined) {
+      emitRequestEvent(state, messageSource, messageValue, messageRow.id, created, requestKey, message);
+    }
+    const { payload } = recordMessageCompaction(state.compactions, state.tables.message, messageRow.rowid, compaction);
+    state.events.push(
+      baseEvent(
+        { ...messageSource, value: messageValue },
+        "compaction",
+        payload,
+        definedFields({
+          id: requestKey === undefined ? undefined : `${messageRow.id}:compaction`,
+          ts: created,
+          requestId: requestKey
+        })
+      )
+    );
+  }
+  skipParts(state, parts, "compaction-message-part");
+}
+
+function emitAssistantMessage(state: TranslateState, ctx: MessageRowContext): void {
+  const { messageRow, messageSource, messageValue, message, created, parts } = ctx;
+  const requestKey = `request:${messageRow.id}`;
+  emitRequestEvent(state, messageSource, messageValue, messageRow.id, created, requestKey, message);
+
+  for (let index = 0; index < (message.content?.length ?? 0); index++) {
+    const partId = `${messageRow.id}:content:${index}`;
+    emitAssistantPart(state, {
+      part: partOf(message.content![index]),
+      // Inline blocks live inside the message row, so `original` matches what `readOriginal(messageSource)` returns.
+      partValue: messageValue,
+      partSource: messageSource,
+      partId,
+      fallbackCallId: partId,
+      fallbackTs: created,
+      requestKey,
+      role: message.role,
+      inline: true
+    });
+  }
+
+  for (const partRow of parts) {
+    const decoded = decodePartRow(state, partRow);
+    if (decoded === undefined) {
+      continue;
+    }
+    emitAssistantPart(state, {
+      part: decoded.part,
+      partValue: decoded.value,
+      partSource: decoded.source,
+      partId: partRow.id,
+      fallbackCallId: partRow.call_id ?? partRow.id,
+      fallbackTs: partRow.time_created,
+      requestKey,
+      role: message.role,
+      inline: false
+    });
+  }
+}
+
+function translateMessageRow(
+  state: TranslateState,
+  messageRow: SessionRows["messages"][number],
+  partsByMessage: Map<string, PartRow[]>,
+  skipInherited: boolean
+): void {
+  const messageSource = sqliteSource(state.dbPath, state.tables.message, "data", messageRow.rowid, state.line++);
+  const parts = partsByMessage.get(messageRow.id) ?? [];
+  const messageJson = parseJson(messageRow.data);
+  if (!messageJson.ok) {
+    skipRow(state, messageSource, "invalid-json");
+    return;
+  }
+  const messageValue = messageJson.value;
+  const message = state.layout.message(messageValue, messageRow.type);
+  if (message === undefined) {
+    skipRow(state, messageSource, "invalid-message");
+    return;
+  }
+  const isMessageCompaction = message.role === "compaction" && message.compaction !== undefined;
+  if (
+    message.role === "user" ||
+    message.role === "assistant" ||
+    isMessageCompaction ||
+    (skipInherited && message.inherited)
+  ) {
+    partsByMessage.delete(messageRow.id);
+  }
+  if (skipInherited && message.inherited) {
+    skipRow(state, messageSource, "inherited-message");
+    skipParts(state, parts, "inherited-message-part");
+    return;
+  }
+  const created = message.created ?? messageRow.time_created;
+  if (message.role === "user") {
+    emitUserMessage(state, messageSource, messageValue, message, created, parts);
+  } else if (isMessageCompaction) {
+    emitCompactionMessage(state, { messageRow, messageSource, messageValue, message, created, parts });
+  } else if (message.role !== "assistant") {
+    skipRow(state, messageSource, `message-role:${message.role}`);
+  } else {
+    emitAssistantMessage(state, { messageRow, messageSource, messageValue, message, created, parts });
+  }
+}
+
 export function translateSqliteSession(
   layout: SqliteSessionLayout,
   tables: TableNames,
@@ -82,15 +224,7 @@ export function translateSqliteSession(
     compactions: new Map<string, Compaction>(),
     line: firstLine + 1
   };
-  const partsByMessage = new Map<string, PartRow[]>();
-  for (const part of rows.parts) {
-    const list = partsByMessage.get(part.message_id);
-    if (list === undefined) {
-      partsByMessage.set(part.message_id, [part]);
-    } else {
-      list.push(part);
-    }
-  }
+  const partsByMessage = groupPartsByMessage(rows.parts);
 
   state.skipped.push({
     reason: "session-header",
@@ -103,129 +237,14 @@ export function translateSqliteSession(
   const systemPrompt = emitPromptSnapshots(state, rows.entries);
 
   for (const messageRow of rows.messages) {
-    const messageSource = sqliteSource(dbPath, tables.message, "data", messageRow.rowid, state.line++);
-    const parts = partsByMessage.get(messageRow.id) ?? [];
-    const messageJson = parseJson(messageRow.data);
-    if (!messageJson.ok) {
-      skipRow(state, messageSource, "invalid-json");
-      continue;
-    }
-    const messageValue = messageJson.value;
-    const message = layout.message(messageValue, messageRow.type);
-    if (message === undefined) {
-      skipRow(state, messageSource, "invalid-message");
-      continue;
-    }
-    const isMessageCompaction = message.role === "compaction" && message.compaction !== undefined;
-    if (
-      message.role === "user" ||
-      message.role === "assistant" ||
-      isMessageCompaction ||
-      (skipInherited && message.inherited)
-    ) {
-      partsByMessage.delete(messageRow.id);
-    }
-    if (skipInherited && message.inherited) {
-      skipRow(state, messageSource, "inherited-message");
-      for (const partRow of parts) {
-        skipRow(
-          state,
-          sqliteSource(dbPath, tables.part, "data", partRow.rowid, state.line++),
-          "inherited-message-part"
-        );
-      }
-      continue;
-    }
-    const created = message.created ?? messageRow.time_created;
-
-    if (message.role === "user") {
-      emitUserMessage(state, messageSource, messageValue, message, created, parts);
-      continue;
-    }
-
-    if (isMessageCompaction) {
-      const compaction = message.compaction!;
-      if (compaction.status !== "completed") {
-        skipRow(state, messageSource, `compaction:${compaction.status ?? "unknown"}`);
-      } else {
-        const requestKey = message.usage !== undefined ? `request:${messageRow.id}` : undefined;
-        if (requestKey !== undefined) {
-          emitRequestEvent(state, messageSource, messageValue, messageRow.id, created, requestKey, message);
-        }
-        const { payload } = recordMessageCompaction(state.compactions, tables.message, messageRow.rowid, compaction);
-        state.events.push(
-          baseEvent(
-            { ...messageSource, value: messageValue },
-            "compaction",
-            payload,
-            definedFields({
-              id: requestKey === undefined ? undefined : `${messageRow.id}:compaction`,
-              ts: created,
-              requestId: requestKey
-            })
-          )
-        );
-      }
-      for (const partRow of parts) {
-        skipRow(
-          state,
-          sqliteSource(dbPath, tables.part, "data", partRow.rowid, state.line++),
-          "compaction-message-part"
-        );
-      }
-      continue;
-    }
-
-    if (message.role !== "assistant") {
-      skipRow(state, messageSource, `message-role:${message.role}`);
-      continue;
-    }
-
-    const requestKey = `request:${messageRow.id}`;
-    emitRequestEvent(state, messageSource, messageValue, messageRow.id, created, requestKey, message);
-
-    for (let index = 0; index < (message.content?.length ?? 0); index++) {
-      const partId = `${messageRow.id}:content:${index}`;
-      emitAssistantPart(state, {
-        part: partOf(message.content![index]),
-        // Inline blocks live inside the message row, so `original` matches what `readOriginal(messageSource)` returns.
-        partValue: messageValue,
-        partSource: messageSource,
-        partId,
-        fallbackCallId: partId,
-        fallbackTs: created,
-        requestKey,
-        role: message.role,
-        inline: true
-      });
-    }
-
-    for (const partRow of parts) {
-      const decoded = decodePartRow(state, partRow);
-      if (decoded === undefined) {
-        continue;
-      }
-      emitAssistantPart(state, {
-        part: decoded.part,
-        partValue: decoded.value,
-        partSource: decoded.source,
-        partId: partRow.id,
-        fallbackCallId: partRow.call_id ?? partRow.id,
-        fallbackTs: partRow.time_created,
-        requestKey,
-        role: message.role,
-        inline: false
-      });
-    }
+    translateMessageRow(state, messageRow, partsByMessage, skipInherited);
   }
 
   // A part no message consumed — its message row is missing, or the row was skipped before its parts (invalid
   // JSON, an unknown shape, a role nothing translates) — is a skipped record, not a silent drop, so the record
   // accounting sees every input row.
   for (const parts of partsByMessage.values()) {
-    for (const partRow of parts) {
-      skipRow(state, sqliteSource(dbPath, tables.part, "data", partRow.rowid, state.line++), "orphaned-part");
-    }
+    skipParts(state, parts, "orphaned-part");
   }
 
   const selectedCompactions = new Set(Array.from(state.compactions.values(), (compaction) => compaction.sourceKey));

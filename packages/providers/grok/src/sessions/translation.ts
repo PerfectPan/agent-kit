@@ -20,7 +20,7 @@ import {
   type TranscriptEventOf
 } from "@rivus/agent-kit-sessions/spi";
 
-import { followGrokTurn, type GrokTurn, knownGrokUpdate } from "../records.js";
+import { type GrokUpdateValue, followGrokTurn, type GrokTurn, knownGrokUpdate } from "../records.js";
 import { type GrokSessionCalls } from "./calls.js";
 import { isInjectedChunk } from "./chunks.js";
 import {
@@ -193,6 +193,143 @@ function rememberGrokAgent(agents: Lane[], retain: boolean, id: string, title?: 
   }
 }
 
+function handleGrokMessageChunk(
+  messageKind: NonNullable<ReturnType<typeof acpMessageKind>>,
+  update: GrokUpdateValue,
+  prompt: string | undefined,
+  lastUserPrompt: string | undefined,
+  emit: (body: TranscriptEventBody) => GrokPart
+): string | undefined {
+  const text = acpChunkText(update.content);
+  if (messageKind !== "user") {
+    emit({ kind: messageKind, payload: text ? { text } : {} });
+    return lastUserPrompt;
+  }
+  const flags: Pick<MessagePayload, "injected" | "continued"> = {};
+  if (isInjectedChunk(update._meta, text)) {
+    flags.injected = true;
+  }
+  // A later chunk of a prompt that already started a turn does not start another.
+  if (!flags.injected && prompt !== undefined && prompt === lastUserPrompt) {
+    flags.continued = true;
+  }
+  emit({ kind: "user", payload: { ...flags, ...(text ? { text } : {}) } });
+  return flags.injected ? lastUserPrompt : prompt;
+}
+
+function handleGrokTurnCompleted(
+  update: GrokUpdateValue,
+  turn: GrokTurn,
+  callTurns: Set<string>,
+  options: GrokTranslationOptions,
+  prompt: string | undefined,
+  events: TranscriptEvent[],
+  usedIds: Set<string>,
+  segment: number,
+  record: SourcedRecord,
+  ts: number | undefined,
+  parts: GrokPart[],
+  emit: (body: TranscriptEventBody) => GrokPart
+): number {
+  const key = prompt ?? update.prompt_id ?? lineId(record);
+  const payload = requestPayload(update, turn.model);
+  delete turn.model;
+  const durationMs = update.elapsed_ms;
+  // A turn's calls are placed once: a repeated `turn_completed` for the same prompt has no calls of its own
+  // left to show, so it keeps the turn-level request, in both modes alike.
+  const calls = prompt === undefined || callTurns.has(prompt) ? [] : turnCalls(options.calls, prompt);
+  const payloads = calls.length > 1 ? callPayloads(calls, payload) : [payload];
+  if (prompt !== undefined && calls.length > 1) {
+    callTurns.add(prompt);
+  }
+  if (options.retain) {
+    placeRetainedTurnRequests(events, usedIds, segment, record, ts, key, calls, payloads);
+  } else {
+    // Requests are placed in processing order, so the streaming pass sees the context shape for free: the
+    // call requests in call order, the last carrying the aggregate, as the retained placement orders them.
+    for (const each of payloads) {
+      parts.push({ kind: "request", payload: each });
+    }
+  }
+  if (durationMs !== undefined) {
+    emit({ kind: "system", payload: { type: "turn_duration", durationMs } });
+  }
+  // The window closes past the duration marker, so a later turn's request never reaches back before it.
+  return events.length;
+}
+
+function handleGrokOtherUpdate(
+  kind: string,
+  update: GrokUpdateValue,
+  agents: Lane[],
+  retain: boolean,
+  emit: (body: TranscriptEventBody) => GrokPart,
+  noteSkip: (reason: string) => void
+): void {
+  if (kind === "hook_execution") {
+    emit({
+      kind: "hook",
+      payload: definedFields({
+        type: "hook_execution",
+        event: update.event_name || undefined,
+        name: update.tool_name || undefined,
+        exitCode: hookExitCode(update.runs),
+        runs: hookRuns(update.runs)
+      })
+    });
+    return;
+  }
+  if (kind === "auto_compact_started") {
+    // A start has not replaced earlier context. Only `auto_compact_completed` does.
+    noteSkip("compact-started");
+    return;
+  }
+  if (kind === "auto_compact_completed") {
+    emit({
+      kind: "compaction",
+      payload: definedFields({
+        trigger: "auto" as const,
+        preTokens: update.tokens_before ?? update.tokens_used,
+        postTokens: update.tokens_after
+      })
+    });
+    return;
+  }
+  if (kind === "compaction_checkpoint") {
+    noteSkip("compaction-checkpoint");
+    return;
+  }
+  if (kind === "subagent_spawned" || kind === "subagent_finished") {
+    const agentId = update.subagent_id ?? update.child_session_id;
+    const part = emit({
+      kind: "system",
+      payload: definedFields({
+        type: kind,
+        agentId: agentId || undefined,
+        status: update.status || undefined,
+        durationMs: update.duration_ms
+      })
+    });
+    // The log records the launch as `subagent_spawned`, not as a tool call.
+    if (agentId) {
+      rememberGrokAgent(agents, retain, agentId, update.description, kind === "subagent_spawned" ? part.id : undefined);
+    }
+    return;
+  }
+  if (STATUS.has(kind)) {
+    emit({
+      kind: "system",
+      payload: definedFields({ type: kind, status: update.status || undefined, phase: update.phase || undefined })
+    });
+    return;
+  }
+  if (BOOKKEEPING.has(kind)) {
+    noteSkip(kind);
+    return;
+  }
+  emit({ kind: "unknown", payload: { type: kind } });
+}
+
 export function createGrokTranslation(
   options: GrokTranslationOptions & { readonly retain: true }
 ): RetainGrokTranslation;
@@ -256,23 +393,7 @@ export function createGrokTranslation(options: GrokTranslationOptions): GrokTran
 
       const messageKind = acpMessageKind(kind);
       if (messageKind !== undefined) {
-        const text = acpChunkText(update.content);
-        if (messageKind !== "user") {
-          emit({ kind: messageKind, payload: text ? { text } : {} });
-          return { ok: true, parts };
-        }
-        const flags: Pick<MessagePayload, "injected" | "continued"> = {};
-        if (isInjectedChunk(update._meta, text)) {
-          flags.injected = true;
-        }
-        // A later chunk of a prompt that already started a turn does not start another.
-        if (!flags.injected && prompt !== undefined && prompt === lastUserPrompt) {
-          flags.continued = true;
-        }
-        if (!flags.injected) {
-          lastUserPrompt = prompt;
-        }
-        emit({ kind: "user", payload: { ...flags, ...(text ? { text } : {}) } });
+        lastUserPrompt = handleGrokMessageChunk(messageKind, update, prompt, lastUserPrompt, emit);
         return { ok: true, parts };
       }
 
@@ -293,112 +414,24 @@ export function createGrokTranslation(options: GrokTranslationOptions): GrokTran
       }
 
       if (kind === "turn_completed") {
-        const key = prompt ?? update.prompt_id ?? lineId(record);
-        const payload = requestPayload(update, turn.model);
-        delete turn.model;
-        const durationMs = update.elapsed_ms;
-        // A turn's calls are placed once: a repeated `turn_completed` for the same prompt has no calls of its own
-        // left to show, so it keeps the turn-level request, in both modes alike.
-        const calls = prompt === undefined || callTurns.has(prompt) ? [] : turnCalls(options.calls, prompt);
-        const payloads = calls.length > 1 ? callPayloads(calls, payload) : [payload];
-        if (prompt !== undefined && calls.length > 1) {
-          callTurns.add(prompt);
-        }
-        if (retain) {
-          placeRetainedTurnRequests(events, usedIds, segment, record, ts, key, calls, payloads);
-        } else {
-          // Requests are placed in processing order, so the streaming pass sees the context shape for free: the
-          // call requests in call order, the last carrying the aggregate, as the retained placement orders them.
-          for (const each of payloads) {
-            parts.push({ kind: "request", payload: each });
-          }
-        }
-        if (durationMs !== undefined) {
-          emit({ kind: "system", payload: { type: "turn_duration", durationMs } });
-        }
-        // The window closes past the duration marker, so a later turn's request never reaches back before it.
-        segment = events.length;
+        segment = handleGrokTurnCompleted(
+          update,
+          turn,
+          callTurns,
+          options,
+          prompt,
+          events,
+          usedIds,
+          segment,
+          record,
+          ts,
+          parts,
+          emit
+        );
         return { ok: true, parts };
       }
 
-      if (kind === "hook_execution") {
-        emit({
-          kind: "hook",
-          payload: definedFields({
-            type: "hook_execution",
-            event: update.event_name || undefined,
-            name: update.tool_name || undefined,
-            exitCode: hookExitCode(update.runs),
-            runs: hookRuns(update.runs)
-          })
-        });
-        return { ok: true, parts };
-      }
-
-      if (kind === "auto_compact_started") {
-        // A start has not replaced earlier context. Only `auto_compact_completed` does.
-        noteSkip("compact-started");
-        return { ok: true, parts };
-      }
-      if (kind === "auto_compact_completed") {
-        emit({
-          kind: "compaction",
-          payload: definedFields({
-            trigger: "auto" as const,
-            preTokens: update.tokens_before ?? update.tokens_used,
-            postTokens: update.tokens_after
-          })
-        });
-        return { ok: true, parts };
-      }
-
-      if (kind === "compaction_checkpoint") {
-        noteSkip("compaction-checkpoint");
-        return { ok: true, parts };
-      }
-
-      if (kind === "subagent_spawned" || kind === "subagent_finished") {
-        const agentId = update.subagent_id ?? update.child_session_id;
-        const part = emit({
-          kind: "system",
-          payload: definedFields({
-            type: kind,
-            agentId: agentId || undefined,
-            status: update.status || undefined,
-            durationMs: update.duration_ms
-          })
-        });
-        // The log records the launch as `subagent_spawned`, not as a tool call.
-        if (agentId) {
-          rememberGrokAgent(
-            agents,
-            retain,
-            agentId,
-            update.description,
-            kind === "subagent_spawned" ? part.id : undefined
-          );
-        }
-        return { ok: true, parts };
-      }
-
-      if (STATUS.has(kind)) {
-        emit({
-          kind: "system",
-          payload: definedFields({
-            type: kind,
-            status: update.status || undefined,
-            phase: update.phase || undefined
-          })
-        });
-        return { ok: true, parts };
-      }
-
-      if (BOOKKEEPING.has(kind)) {
-        noteSkip(kind);
-        return { ok: true, parts };
-      }
-
-      emit({ kind: "unknown", payload: { type: kind } });
+      handleGrokOtherUpdate(kind, update, agents, retain, emit, noteSkip);
       return { ok: true, parts };
     }
   };

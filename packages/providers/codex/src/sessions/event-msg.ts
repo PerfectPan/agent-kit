@@ -40,63 +40,73 @@ export interface CodexEventMsgContext {
   readonly noteSkip: (reason: string) => void;
 }
 
-export function stepCodexEventMsg(ctx: CodexEventMsgContext): void {
+function stepItemCompleted(ctx: CodexEventMsgContext): void {
+  const { payload, retain, emit, noteSkip } = ctx;
+  const innerItem = payload.item;
+  const agentId = innerItem?.agent_thread_id;
+  if (innerItem?.type !== "SubAgentActivity" || !agentId) {
+    noteSkip("item-completed");
+    return;
+  }
+  if (!ctx.agents.some((agent) => agent.id === agentId)) {
+    ctx.agents.push({ id: agentId, parentId: MAIN_LANE_ID });
+  }
+  if (retain && innerItem.agent_path) {
+    ctx.agentByPath.set(innerItem.agent_path, agentId);
+  }
+  const kind = innerItem.kind;
+  const part = emit(
+    { kind: "system", payload: { type: "subagent", agentId, ...(kind ? { kind } : {}) } },
+    innerItem.id
+  );
+  part.agentId = agentId;
+}
+
+function stepTurnEnded(ctx: CodexEventMsgContext, inner: "task_complete" | "turn_aborted"): void {
   const { payload, record, replayed, retain, state, emit, request, noteSkip } = ctx;
-  const inner = payload.type ?? "event_msg";
-  if (inner === "item_completed") {
-    const innerItem = payload.item;
-    const agentId = innerItem?.agent_thread_id;
-    if (innerItem?.type !== "SubAgentActivity" || !agentId) {
-      noteSkip("item-completed");
+  const windowStart = Math.max(state.segment, state.turnStart);
+  const outputSince =
+    retain && ctx.baseEventCount === 0
+      ? ctx.parts.slice(windowStart).some((part) => OUTPUT_KINDS.has(part.kind))
+      : ctx.lastOutputIndex >= windowStart;
+  // A usage record means the response finished. Model output after the turn's last one is the response the
+  // cancel interrupted, which Codex records no usage for: it becomes a request of its own.
+  const interrupted = inner === "turn_aborted" && !replayed && outputSince;
+  if (interrupted) {
+    state.segment = Math.max(state.segment, state.turnStart);
+    if (!request(undefined, undefined, payload.reason ?? "interrupted")) {
       return;
     }
-    if (!ctx.agents.some((agent) => agent.id === agentId)) {
-      ctx.agents.push({ id: agentId, parentId: MAIN_LANE_ID });
+  }
+  const durationMs = payload.duration_ms;
+  if (durationMs === undefined || replayed) {
+    if (!interrupted) {
+      noteSkip(durationMs === undefined ? "task-marker" : "fork-replay");
     }
-    if (retain && innerItem.agent_path) {
-      ctx.agentByPath.set(innerItem.agent_path, agentId);
-    }
-    const kind = innerItem.kind;
-    const part = emit(
-      { kind: "system", payload: { type: "subagent", agentId, ...(kind ? { kind } : {}) } },
-      innerItem.id
-    );
-    part.agentId = agentId;
+    return;
+  }
+  // The turn's duration stays on the turn marker, never on a request.
+  emit(
+    {
+      kind: "system",
+      payload: { type: "turn_duration", durationMs, ...(inner === "turn_aborted" ? { aborted: true } : {}) }
+    },
+    lineKey(record)
+  );
+}
+
+export function stepCodexEventMsg(ctx: CodexEventMsgContext): void {
+  const { payload, record, state, emit, noteSkip } = ctx;
+  const inner = payload.type ?? "event_msg";
+  if (inner === "item_completed") {
+    stepItemCompleted(ctx);
     return;
   }
   if (inner === "task_started") {
     state.turnStart = ctx.eventCount;
   }
   if (inner === "task_complete" || inner === "turn_aborted") {
-    const windowStart = Math.max(state.segment, state.turnStart);
-    const outputSince =
-      retain && ctx.baseEventCount === 0
-        ? ctx.parts.slice(windowStart).some((part) => OUTPUT_KINDS.has(part.kind))
-        : ctx.lastOutputIndex >= windowStart;
-    // A usage record means the response finished. Model output after the turn's last one is the response the
-    // cancel interrupted, which Codex records no usage for: it becomes a request of its own.
-    const interrupted = inner === "turn_aborted" && !replayed && outputSince;
-    if (interrupted) {
-      state.segment = Math.max(state.segment, state.turnStart);
-      if (!request(undefined, undefined, payload.reason ?? "interrupted")) {
-        return;
-      }
-    }
-    const durationMs = payload.duration_ms;
-    if (durationMs === undefined || replayed) {
-      if (!interrupted) {
-        noteSkip(durationMs === undefined ? "task-marker" : "fork-replay");
-      }
-      return;
-    }
-    // The turn's duration stays on the turn marker, never on a request.
-    emit(
-      {
-        kind: "system",
-        payload: { type: "turn_duration", durationMs, ...(inner === "turn_aborted" ? { aborted: true } : {}) }
-      },
-      lineKey(record)
-    );
+    stepTurnEnded(ctx, inner);
     return;
   }
   if (inner === "hook_started" || inner === "hook_completed") {

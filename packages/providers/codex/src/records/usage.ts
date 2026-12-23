@@ -237,6 +237,33 @@ function restore(saved: unknown): CodexUsageState {
   });
 }
 
+function applyCodexUsageMeta(state: CodexUsageState, envelope: string, payload: CodexUsagePayload): void {
+  if (envelope === "session_meta") {
+    state.sessionId ??= payload.id ?? payload.session_id;
+  } else if (envelope === "turn_context") {
+    state.model = payload.model ?? state.model;
+  } else if (envelope === "event_msg" && payload.type === "thread_settings_applied") {
+    // The settings in force from here on: a tier left out is the standard one.
+    const tier = payload.thread_settings?.service_tier;
+    if (tier === undefined) {
+      delete state.serviceTier;
+    } else {
+      state.serviceTier = tier;
+    }
+  }
+}
+
+function stampCodexPending(state: CodexUsageState, ts: number | undefined): void {
+  if (ts === undefined) {
+    return;
+  }
+  // The leading run's stamp is the first known time, the batch rule's stamp for it.
+  for (const entry of state.pending ?? []) {
+    entry.ts ??= ts;
+  }
+  state.lastTime = ts;
+}
+
 /**
  * Codex's usage over one rollout, by the translator's rules (`codexRecordUsage`, `stepForkReplay`): one record per
  * model call, with the model of the turn's `turn_context` and the price factor of the thread's service tier
@@ -288,13 +315,7 @@ export function codexUsageLines(file: UsageFile, saved?: unknown): UsageLineDeco
         return err(unknownFormatGeneration(AGENT, record));
       }
       const ts = timeOf(rec.timestamp) ?? state.lastTime;
-      if (ts !== undefined) {
-        // The leading run's stamp is the first known time, the batch rule's stamp for it.
-        for (const entry of state.pending ?? []) {
-          entry.ts ??= ts;
-        }
-        state.lastTime = ts;
-      }
+      stampCodexPending(state, ts);
       const payload = rec.payload ?? {};
       const step = stepForkReplay(state.fork, rec, payload, ts);
       state.fork = step.state;
@@ -309,24 +330,9 @@ export function codexUsageLines(file: UsageFile, saved?: unknown): UsageLineDeco
         }
         return ok(out);
       }
-      if (envelope === "session_meta") {
-        state.sessionId ??= payload.id ?? payload.session_id;
-      } else if (envelope === "turn_context") {
-        state.model = payload.model ?? state.model;
-      } else if (envelope === "event_msg" && payload.type === "thread_settings_applied") {
-        // The settings in force from here on: a tier left out is the standard one.
-        const tier = payload.thread_settings?.service_tier;
-        if (tier === undefined) {
-          delete state.serviceTier;
-        } else {
-          state.serviceTier = tier;
-        }
-      }
+      applyCodexUsageMeta(state, envelope, payload);
       const found = codexRecordUsage(state.tracker, envelope, payload, step.replayed === true, seen);
-      if (!found || "skip" in found || !found.usage) {
-        return ok(out);
-      }
-      if (step.replayed === true) {
+      if (!found || "skip" in found || !found.usage || step.replayed === true) {
         return ok(out);
       }
       const multiplier = codexPricingMultiplier(state.serviceTier);

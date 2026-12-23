@@ -38,6 +38,8 @@ import {
   dshHookInvokedPayload,
   dshHookResultPayload,
   dshInheritedSeedEndIndex,
+  dshPromptSnapshotPayload,
+  dshToolResultPayload,
   dshUserPayload,
   emitDshAssistant,
   mergeDshSubagentCatalog,
@@ -146,6 +148,77 @@ function emitDshCompaction(
   return compaction;
 }
 
+function emitDshMessage(
+  state: DshState,
+  record: SourcedRecord,
+  ts: number,
+  event: NonNullable<ReturnType<typeof dshEventOf>>
+): void {
+  const { buffer, eventFields } = state;
+  if (event.type === "user/message") {
+    const message = dshUserMessageOf(event.data);
+    if (message === undefined) {
+      buffer.skip(record, "user-message-without-body");
+    } else {
+      buffer.emit(baseEvent(record, "user", dshUserPayload(message), eventFields(record, ts)));
+    }
+    return;
+  }
+  const message = dshMessageDataOf(event.data);
+  if (event.type === "tool/result") {
+    if (message === undefined) {
+      buffer.skip(record, "tool-result-without-body");
+      return;
+    }
+    buffer.emit(baseEvent(record, "tool_result", dshToolResultPayload(message), eventFields(record, ts)));
+    return;
+  }
+  const text = message === undefined ? "" : joinedPartText(dshContentParts(message.content));
+  if (event.type === "system/message") {
+    if (text) {
+      state.systemPrompt = text;
+    }
+    buffer.emit(
+      baseEvent(record, "system", definedFields({ type: "system", text: text || undefined }), eventFields(record, ts))
+    );
+    return;
+  }
+  buffer.emit(
+    baseEvent(
+      record,
+      "system",
+      definedFields({ type: "developer", text: text || undefined, injected: true }),
+      eventFields(record, ts)
+    )
+  );
+}
+
+function emitDshRequestHeader(state: DshState, record: SourcedRecord, ts: number, data: unknown): void {
+  const parsed = dshRequestHeaderOf(data);
+  state.model = parsed?.config?.model;
+  if (parsed?.tools !== undefined) {
+    state.tools = parsed.tools;
+  }
+  state.buffer.emit(baseEvent(record, "system", dshPromptSnapshotPayload(parsed), state.eventFields(record, ts)));
+}
+
+function emitDshCompactionSummary(state: DshState, record: SourcedRecord, ts: number, data: unknown): void {
+  const compaction = emitDshCompaction(state, record, ts, data);
+  // The summarization call never goes through the agent loop, so its usage rides on the event itself; count it
+  // as its own request, as the usage decoder does, so the summary's totals and the usage totals agree. A prune
+  // records no model call and never carries usage, so it produces no request.
+  const usage = dshUsageOf(compaction?.usage);
+  if (usage !== undefined) {
+    const id = state.eventId(record, 1);
+    const request: RequestPayload = definedFields({
+      granularity: "request" as const,
+      model: compaction?.model,
+      usage
+    });
+    state.buffer.emit(baseEvent(record, "request", request, state.eventFields(record, ts, 1, `request:${id}`)));
+  }
+}
+
 function dispatchDshEvent(
   state: DshState,
   record: SourcedRecord,
@@ -155,104 +228,24 @@ function dispatchDshEvent(
 ): void {
   const { buffer, eventId, eventFields } = state;
   switch (event.type) {
-    case "user/message": {
-      const message = dshUserMessageOf(event.data);
-      if (message === undefined) {
-        buffer.skip(record, "user-message-without-body");
-        break;
-      }
-      buffer.emit(baseEvent(record, "user", dshUserPayload(message), eventFields(record, ts)));
+    case "user/message":
+    case "tool/result":
+    case "system/message":
+    case "developer/message":
+      emitDshMessage(state, record, ts, event);
       break;
-    }
     case "assistant/message":
       emitDshAssistant(record, ts, event.data, state.model, state.stepStarts, eventId, eventFields, buffer.emit);
       break;
-    case "tool/result": {
-      const message = dshMessageDataOf(event.data);
-      if (message === undefined) {
-        buffer.skip(record, "tool-result-without-body");
-        break;
-      }
-      const content = joinedPartText(dshContentParts(message.content));
-      buffer.emit(
-        baseEvent(
-          record,
-          "tool_result",
-          definedFields({
-            callId: message.toolCallId ?? "",
-            output: content || undefined,
-            isError: message.isError === true ? true : undefined
-          }),
-          eventFields(record, ts)
-        )
-      );
+    case "request/header":
+      emitDshRequestHeader(state, record, ts, event.data);
       break;
-    }
-    case "system/message": {
-      const message = dshMessageDataOf(event.data);
-      const text = message === undefined ? "" : joinedPartText(dshContentParts(message.content));
-      if (text) {
-        state.systemPrompt = text;
-      }
-      buffer.emit(
-        baseEvent(record, "system", definedFields({ type: "system", text: text || undefined }), eventFields(record, ts))
-      );
-      break;
-    }
-    case "developer/message": {
-      const message = dshMessageDataOf(event.data);
-      const text = message === undefined ? "" : joinedPartText(dshContentParts(message.content));
-      buffer.emit(
-        baseEvent(
-          record,
-          "system",
-          definedFields({ type: "developer", text: text || undefined, injected: true }),
-          eventFields(record, ts)
-        )
-      );
-      break;
-    }
-    case "request/header": {
-      const parsed = dshRequestHeaderOf(event.data);
-      state.model = parsed?.config?.model;
-      if (parsed?.tools !== undefined) {
-        state.tools = parsed.tools;
-      }
-      buffer.emit(
-        baseEvent(
-          record,
-          "system",
-          definedFields({
-            type: "prompt_snapshot",
-            provider: parsed?.config?.provider,
-            model: parsed?.config?.model,
-            tools: parsed?.tools === undefined ? undefined : [...parsed.tools]
-          }),
-          eventFields(record, ts)
-        )
-      );
-      break;
-    }
     case "compaction/prune":
       emitDshCompaction(state, record, ts, event.data);
       break;
-    case "compaction/summary": {
-      const compaction = emitDshCompaction(state, record, ts, event.data);
-      // The summarization call never goes through the agent loop, so its usage rides on the event itself; count it
-      // as its own request, as the usage decoder does, so the summary's totals and the usage totals agree. A prune
-      // records no model call and never carries usage, so it produces no request.
-      const usage = dshUsageOf(compaction?.usage);
-      if (usage !== undefined) {
-        const id = eventId(record, 1);
-        const request: RequestPayload = definedFields({
-          granularity: "request" as const,
-          model: compaction?.model,
-          usage
-        });
-        buffer.emit(baseEvent(record, "request", request, eventFields(record, ts, 1, `request:${id}`)));
-      }
+    case "compaction/summary":
+      emitDshCompactionSummary(state, record, ts, event.data);
       break;
-    }
     case "step/start":
       if (event.time !== undefined && Number.isFinite(event.time)) {
         dshRememberStepStart(state.stepStarts, dshStepBoundaryOf(event.data), event.time);

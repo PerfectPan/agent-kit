@@ -138,6 +138,88 @@ function placeMessageRequest(
   );
 }
 
+type GeminiCliItem = ReturnType<typeof geminiCliChatItem>;
+
+function applyGeminiToolCall(
+  call: GeminiCliToolCall,
+  record: SourcedRecord,
+  ts: number,
+  events: TranscriptEvent[],
+  tools: Map<string, ToolEvents>,
+  usedIds: Set<string>,
+  skip: (reason: string) => void
+): void {
+  const seen = tools.get(call.id) ?? {};
+  tools.set(call.id, seen);
+  // The payload is replaced whole, not merged field by field: a later record can take `args` away again.
+  if (!seen.call) {
+    const event = baseEvent(record, "tool_call", toolCallPayload(call), {
+      id: nextFreeId(usedIds, `${lineId(record)}:${call.id}:${events.length + 1}`),
+      ts
+    });
+    events.push(event);
+    usedIds.add(event.id);
+    seen.call = event;
+  } else {
+    seen.call.payload = toolCallPayload(call);
+  }
+  if (call.result === undefined) {
+    skip("tool-progress");
+    return;
+  }
+  const result = toolResultPayload(call.id, call.result);
+  if (seen.result) {
+    Object.assign(seen.result.payload, result);
+    skip("tool-progress");
+    return;
+  }
+  const event = baseEvent(record, "tool_result", result, {
+    id: nextFreeId(usedIds, `${lineId(record)}:${call.id}:result:${events.length + 1}`),
+    ts
+  });
+  events.push(event);
+  usedIds.add(event.id);
+  seen.result = event;
+}
+
+function applyGeminiItem(
+  item: Extract<GeminiCliItem, { kind: "gemini" }>,
+  record: SourcedRecord,
+  ts: number,
+  events: TranscriptEvent[],
+  chats: Map<string, TranscriptEventOf<"assistant">>,
+  requestPlaced: Set<string>,
+  tools: Map<string, ToolEvents>,
+  usedIds: Set<string>,
+  skip: (reason: string) => void
+): void {
+  let assistant = chats.get(item.id);
+  if (assistant === undefined) {
+    assistant = baseEvent(record, "assistant", item.text === undefined ? {} : { text: item.text }, {
+      id: nextFreeId(usedIds, `${lineId(record)}:${events.length + 1}`),
+      ts
+    });
+    events.push(assistant);
+    usedIds.add(assistant.id);
+    chats.set(item.id, assistant);
+  } else {
+    // The CLI appends the message again when it changes; the last record is its final text.
+    if (item.text !== undefined) {
+      assistant.payload.text = item.text;
+    }
+    skip("message-update");
+  }
+  if (item.usage !== undefined) {
+    placeMessageRequest(events, assistant, record, item.id, item.usage, item.model, usedIds, requestPlaced);
+  }
+  for (let invalid = 0; invalid < item.invalidToolCalls; invalid++) {
+    skip("invalid-tool-call");
+  }
+  for (const call of item.toolCalls) {
+    applyGeminiToolCall(call, record, ts, events, tools, usedIds, skip);
+  }
+}
+
 /**
  * Translates one chat's records into transcript events. The CLI appends a message again whenever it changes (tokens
  * attached, tool calls added, content edited), always while it is the chat's last message: a later record whose id
@@ -233,64 +315,9 @@ export function translateGeminiCliRecords(
       case "unknown":
         emit("unknown", { type: item.type });
         break;
-      case "gemini": {
-        let assistant = chats.get(item.id);
-        if (assistant === undefined) {
-          assistant = baseEvent(record, "assistant", item.text === undefined ? {} : { text: item.text }, {
-            id: nextFree(`${lineId(record)}:${events.length + 1}`),
-            ts
-          });
-          events.push(assistant);
-          usedIds.add(assistant.id);
-          chats.set(item.id, assistant);
-        } else {
-          // The CLI appends the message again when it changes; the last record is its final text.
-          if (item.text !== undefined) {
-            assistant.payload.text = item.text;
-          }
-          skip("message-update");
-        }
-        if (item.usage !== undefined) {
-          placeMessageRequest(events, assistant, record, item.id, item.usage, item.model, usedIds, requestPlaced);
-        }
-        for (let invalid = 0; invalid < item.invalidToolCalls; invalid++) {
-          skip("invalid-tool-call");
-        }
-        for (const call of item.toolCalls) {
-          const seen = tools.get(call.id) ?? {};
-          tools.set(call.id, seen);
-          // The payload is replaced whole, not merged field by field: a later record can take `args` away again.
-          if (!seen.call) {
-            const event = baseEvent(record, "tool_call", toolCallPayload(call), {
-              id: nextFree(`${lineId(record)}:${call.id}:${events.length + 1}`),
-              ts
-            });
-            events.push(event);
-            usedIds.add(event.id);
-            seen.call = event;
-          } else {
-            seen.call.payload = toolCallPayload(call);
-          }
-          if (call.result === undefined) {
-            skip("tool-progress");
-            continue;
-          }
-          const result = toolResultPayload(call.id, call.result);
-          if (seen.result) {
-            Object.assign(seen.result.payload, result);
-            skip("tool-progress");
-            continue;
-          }
-          const event = baseEvent(record, "tool_result", result, {
-            id: nextFree(`${lineId(record)}:${call.id}:result:${events.length + 1}`),
-            ts
-          });
-          events.push(event);
-          usedIds.add(event.id);
-          seen.result = event;
-        }
+      case "gemini":
+        applyGeminiItem(item, record, ts, events, chats, requestPlaced, tools, usedIds, skip);
         break;
-      }
     }
   }
 

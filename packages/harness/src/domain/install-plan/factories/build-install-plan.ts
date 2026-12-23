@@ -1,4 +1,4 @@
-import { definedFields, err, type Result, type CodingAgentId } from "@rivus/agent-kit-catalog/public";
+import { definedFields, err, ok, type Result, type CodingAgentId } from "@rivus/agent-kit-catalog/public";
 import { type BundleSnapshot } from "../../bundle/value-objects/bundle.js";
 import { type HookDialects } from "../../lifecycle/spi/hook-dialect.js";
 import { type PendingOperations } from "../../ledger/errors/pending-operations.js";
@@ -271,19 +271,11 @@ function planStep(state: LocatorState): PlanStepSnapshot | undefined {
 /** Whether the step puts new content at its target, which is what makes an agent ask for trust again. */
 const writesContent = (step: PlanStepSnapshot): boolean => step.action !== "remove" && PlanStep.touchesDisk(step);
 
-/**
- * Builds the plan that brings the target agents from the ledger and the observed files to what the request desires,
- * without IO: `observed` describes what the application found at every desired locator, at every locator the owner
- * holds for these agents, and wherever an older version of the owner may have installed something.
- */
-export function buildInstallPlan(
-  request: PlanRequest,
-  ledger: Ledger,
-  observed: readonly ObservedArtifact[]
-): Result<InstallPlan, PendingOperations | PlanStale | InvalidPlan | PlanConflict> {
-  const { bundle, target } = request;
+function collectDesired(
+  artifacts: readonly DesiredArtifact[]
+): Result<Map<LocatorKey, { readonly state: DesiredState; readonly trust: readonly TrustPrompt[] }>, InvalidPlan> {
   const desired = new Map<LocatorKey, { readonly state: DesiredState; readonly trust: readonly TrustPrompt[] }>();
-  for (const artifact of request.desired) {
+  for (const artifact of artifacts) {
     const key = locatorKey(artifact.locator);
     const known = desired.get(key);
     if (
@@ -305,6 +297,25 @@ export function buildInstallPlan(
       trust: [...(known?.trust ?? []), ...trust]
     });
   }
+  return ok(desired);
+}
+
+/**
+ * Builds the plan that brings the target agents from the ledger and the observed files to what the request desires,
+ * without IO: `observed` describes what the application found at every desired locator, at every locator the owner
+ * holds for these agents, and wherever an older version of the owner may have installed something.
+ */
+export function buildInstallPlan(
+  request: PlanRequest,
+  ledger: Ledger,
+  observed: readonly ObservedArtifact[]
+): Result<InstallPlan, PendingOperations | PlanStale | InvalidPlan | PlanConflict> {
+  const { bundle, target } = request;
+  const collected = collectDesired(request.desired);
+  if (!collected.ok) {
+    return collected;
+  }
+  const desired = collected.value;
   const markers = bundle.legacyMarkers ?? [];
   const found = new Map(observed.map((artifact) => [locatorKey(artifact.locator), artifact]));
   const entries = new Map(ledger.entries().map((entry) => [locatorKey(entry.locator), entry]));

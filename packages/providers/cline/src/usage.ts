@@ -11,7 +11,7 @@ import {
 import * as z from "zod/mini";
 import { CLINE_ID } from "./facts.js";
 import { CLINE_MESSAGE_FILES, CLINE_SESSION_HOME, clineManifestPath, clineRoots } from "./layout.js";
-import { clineMessageOf, clineUsage } from "./records.js";
+import { clineMessageOf, clineUsage, type ClineSnapshot } from "./records.js";
 import { importedClineHistory, inheritedClineIds } from "./records/accounting.js";
 import { readClineManifest, readClineSnapshot } from "./records/read.js";
 
@@ -20,6 +20,84 @@ const State = z.object({
   sessionId: z.string(),
   seen: z.array(z.tuple([z.string(), z.string()]))
 });
+
+interface ClineUsageCandidate {
+  readonly record: UsageRecord;
+  readonly fingerprint: string;
+}
+
+function clineUsageLane(snapshot: ClineSnapshot): { sessionId: string; agentLaneId?: string } {
+  if (snapshot.agent === "lead") {
+    return { sessionId: snapshot.sessionId };
+  }
+  return {
+    sessionId: snapshot.origin?.parentThreadId ?? snapshot.sessionId,
+    agentLaneId: snapshot.sessionId
+  };
+}
+
+function buildClineUsageCandidate(
+  raw: unknown,
+  snapshot: ClineSnapshot,
+  source: ReturnType<typeof sourceOf>,
+  inherited: ReadonlySet<string>
+): { id: string; candidate: ClineUsageCandidate } | undefined {
+  const message = clineMessageOf(raw);
+  const id = message?.id;
+  const timestamp = message?.ts;
+  if (message === undefined || !id || timestamp === undefined || inherited.has(id)) {
+    return undefined;
+  }
+  const usage = clineUsage(message);
+  const cost = message.role === "assistant" && !message.metadata?.displayOnly ? message.metrics?.cost : undefined;
+  if (usage === undefined && cost === undefined) {
+    return undefined;
+  }
+  const lane = clineUsageLane(snapshot);
+  const record: UsageRecord = definedFields({
+    agent: CLINE_ID,
+    sessionId: lane.sessionId,
+    agentLaneId: lane.agentLaneId,
+    granularity: "turn" as const,
+    requestId: id,
+    timestamp,
+    model: message.modelInfo?.id,
+    provider: message.modelInfo?.provider,
+    usage: usage ?? {},
+    costUsd: cost,
+    costSource: cost === undefined ? undefined : ("agent" as const),
+    source
+  });
+  const fingerprint = JSON.stringify([timestamp, record.model, record.provider, record.usage, cost]);
+  return { id, candidate: { record, fingerprint } };
+}
+
+function collectClineUsageCandidates(
+  snapshot: ClineSnapshot,
+  source: ReturnType<typeof sourceOf>,
+  inherited: ReadonlySet<string>,
+  seen: ReadonlyMap<string, string>,
+  signal: AbortSignal | undefined
+): Map<string, ClineUsageCandidate> | undefined {
+  const candidates = new Map<string, ClineUsageCandidate>();
+  for (const raw of snapshot.messages) {
+    signal?.throwIfAborted();
+    const built = buildClineUsageCandidate(raw, snapshot, source, inherited);
+    if (built === undefined) {
+      continue;
+    }
+    const previous = candidates.get(built.id)?.fingerprint ?? seen.get(built.id);
+    if (previous !== undefined && previous !== built.candidate.fingerprint) {
+      return undefined;
+    }
+    candidates.set(built.id, built.candidate);
+  }
+  return candidates;
+}
+
+function inSinceWindow(record: UsageRecord, since: number | undefined): boolean {
+  return since === undefined || record.timestamp >= since;
+}
 
 export const clineUsageDecoder: UsageDecoder = {
   specificationVersion: "usage-v1",
@@ -69,43 +147,11 @@ export const clineUsageDecoder: UsageDecoder = {
       }
       const seen = new Map(saved?.seen);
       const queue = [...(from?.queue ?? [])];
-      const candidates = new Map<string, { record: UsageRecord; fingerprint: string }>();
-      for (const raw of snapshot.messages) {
-        signal?.throwIfAborted();
-        const message = clineMessageOf(raw);
-        const id = message?.id;
-        const timestamp = message?.ts;
-        if (message === undefined || !id || timestamp === undefined || inherited.value.has(id)) {
-          continue;
-        }
-        const usage = clineUsage(message);
-        const cost = message.role === "assistant" && !message.metadata?.displayOnly ? message.metrics?.cost : undefined;
-        if (usage === undefined && cost === undefined) {
-          continue;
-        }
-        const record: UsageRecord = definedFields({
-          agent: CLINE_ID,
-          sessionId:
-            snapshot.agent === "lead" ? snapshot.sessionId : (snapshot.origin?.parentThreadId ?? snapshot.sessionId),
-          agentLaneId: snapshot.agent === "lead" ? undefined : snapshot.sessionId,
-          granularity: "turn" as const,
-          requestId: id,
-          timestamp,
-          model: message.modelInfo?.id,
-          provider: message.modelInfo?.provider,
-          usage: usage ?? {},
-          costUsd: cost,
-          costSource: cost === undefined ? undefined : ("agent" as const),
-          source: sourceOf(source)
-        });
-        const fingerprint = JSON.stringify([timestamp, record.model, record.provider, record.usage, cost]);
-        const previous = candidates.get(id)?.fingerprint ?? seen.get(id);
-        if (previous !== undefined && previous !== fingerprint) {
-          changed();
-          yield { agent: CLINE_ID, path, error: { _tag: "SourceChanged", source: sourceOf(source) } };
-          return;
-        }
-        candidates.set(id, { record, fingerprint });
+      const candidates = collectClineUsageCandidates(snapshot, sourceOf(source), inherited.value, seen, signal);
+      if (candidates === undefined) {
+        changed();
+        yield { agent: CLINE_ID, path, error: { _tag: "SourceChanged", source: sourceOf(source) } };
+        return;
       }
       // Why: snapshots are rewritten, not appended. Retaining billed IDs also covers equal-size rewrites,
       // truncation, and late metrics; a byte cursor alone would replay history or miss new usage.
@@ -118,7 +164,7 @@ export const clineUsageDecoder: UsageDecoder = {
       });
       for (const record of drain(queue)) {
         signal?.throwIfAborted();
-        if (options.since === undefined || record.timestamp >= options.since) {
+        if (inSinceWindow(record, options.since)) {
           yield record;
         }
       }
@@ -128,7 +174,7 @@ export const clineUsageDecoder: UsageDecoder = {
           continue;
         }
         seen.set(id, candidate.fingerprint);
-        if (options.since === undefined || candidate.record.timestamp >= options.since) {
+        if (inSinceWindow(candidate.record, options.since)) {
           yield candidate.record;
         }
       }

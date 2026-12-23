@@ -133,6 +133,29 @@ function decodeDatabase(platform: UsagePlatform, path: string, options: DecodeUs
   });
 }
 
+async function readLegacyMessage(
+  platform: UsagePlatform,
+  dir: string,
+  name: string,
+  signal: AbortSignal | undefined
+): Promise<UsageRecord | "running" | undefined> {
+  const file = joinPath(dir, name);
+  const info = await platform.fs.stat(file, { followSymlinks: true });
+  let value: unknown;
+  try {
+    value = JSON.parse(await readText(platform, file, signal ? { signal } : {})) as unknown;
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) {
+      throw error;
+    }
+  }
+  return opencodeMessageUsage(value, {
+    sessionId: basenamePath(dir),
+    source: { file, offset: 0, length: info?.size ?? 0, line: 1 },
+    settledAt: info?.mtimeMs ?? 0
+  });
+}
+
 /**
  * The assistant messages of one session directory of the older JSON layout, one file each, in name order (opencode's
  * message ids grow with time). The cursor keeps the last file name read.
@@ -164,21 +187,7 @@ function decodeLegacySession(platform: UsagePlatform, dir: string, options: Deco
         .toSorted();
       for (const name of names) {
         signal?.throwIfAborted();
-        const file = joinPath(dir, name);
-        const info = await io.platform.fs.stat(file, { followSymlinks: true });
-        let value: unknown;
-        try {
-          value = JSON.parse(await readText(io.platform, file, signal ? { signal } : {})) as unknown;
-        } catch (error) {
-          if (!(error instanceof SyntaxError)) {
-            throw error;
-          }
-        }
-        const message = opencodeMessageUsage(value, {
-          sessionId: basenamePath(dir),
-          source: { file, offset: 0, length: info?.size ?? 0, line: 1 },
-          settledAt: info?.mtimeMs ?? 0
-        });
+        const message = await readLegacyMessage(io.platform, dir, name, signal);
         after = name;
         if (message && message !== "running") {
           queue.push(message);

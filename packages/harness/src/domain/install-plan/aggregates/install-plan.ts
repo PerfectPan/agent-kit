@@ -59,6 +59,63 @@ export interface PlanEvidence {
   readonly linkedPaths?: Readonly<Record<string, string>>;
 }
 
+function legacyProblem(
+  step: PlanStepSnapshot,
+  owner: OwnerSnapshot,
+  evidence: PlanEvidence,
+  entry: LedgerEntry | undefined,
+  observed: ObservedArtifact | undefined
+): string | undefined {
+  const evidenceEntry = observed === undefined ? undefined : evidence.legacyTexts.get(observed);
+  const text = evidenceEntry?.text;
+  const matches =
+    entry === undefined &&
+    observed !== undefined &&
+    !protectedLegacy(step.locator, owner, evidence.ledger, evidence.observed) &&
+    text !== undefined &&
+    hasLegacyMarker(evidenceEntry?.markers ?? evidence.legacyMarkers, text) &&
+    "hash" in step.precondition &&
+    step.precondition.hash === observed.hash;
+  return matches ? undefined : "no observed evidence of an older install";
+}
+
+function removalOwnershipProblem(
+  step: PlanStepSnapshot,
+  owner: OwnerSnapshot,
+  target: InstallTargetSnapshot,
+  entry: LedgerEntry | undefined
+): string | undefined {
+  if (entry === undefined || !entry.heldBy(owner)) {
+    return "the owner does not hold it";
+  }
+  const sole = entry.owners.length === 1 && entry.agents.every((agent) => target.agents.includes(agent));
+  if (step.removal === "release") {
+    return sole ? "a release that would leave it without owners or agents" : undefined;
+  }
+  if (!sole) {
+    return "other owners or agents still use it";
+  }
+  if (step.removal === "delete" && entry.preImage.existed) {
+    return "a delete of what has a pre-image to restore";
+  }
+  return step.removal === "restore-pre-image" && !entry.preImage.existed ? "a restore without a pre-image" : undefined;
+}
+
+function unrecordedProblem(step: PlanStepSnapshot, observed: ObservedArtifact): string | undefined {
+  const takesLink = step.action === "adopt" && observed.symlinkTarget !== undefined && step.locator.kind !== "symlink";
+  if (takesLink && step.choice !== "adopt") {
+    return "a symlink's content taken without an explicit adopt";
+  }
+  const chosen = step.action === "adopt" && (step.choice === "adopt" || step.choice === "backup");
+  if (PlanStep.touchesDisk(step) && step.legacy !== true && !chosen) {
+    return "an unrecorded file overwritten without an adopt or backup choice";
+  }
+  // Recording a file nobody recorded makes a later uninstall delete it, unless its pre-image is kept to restore.
+  return step.desired !== undefined && step.legacy !== true && !chosen && !step.capturePreImage
+    ? "an unrecorded file taken without a pre-image, an adopt or backup choice"
+    : undefined;
+}
+
 /**
  * Why the owner may not take this step, judged from the ledger and from what was observed rather than from the
  * step's own flags: a step marked legacy needs observed content that matches the legacy markers at a locator the user
@@ -78,36 +135,12 @@ function ownershipProblem(
 ): string | undefined {
   const entry = evidence.ledger.entry(step.locator);
   if (step.legacy === true) {
-    const evidenceEntry = observed === undefined ? undefined : evidence.legacyTexts.get(observed);
-    const text = evidenceEntry?.text;
-    const matches =
-      entry === undefined &&
-      observed !== undefined &&
-      !protectedLegacy(step.locator, owner, evidence.ledger, evidence.observed) &&
-      text !== undefined &&
-      hasLegacyMarker(evidenceEntry?.markers ?? evidence.legacyMarkers, text) &&
-      "hash" in step.precondition &&
-      step.precondition.hash === observed.hash;
-    if (!matches) {
-      return "no observed evidence of an older install";
+    const issue = legacyProblem(step, owner, evidence, entry, observed);
+    if (issue !== undefined) {
+      return issue;
     }
   } else if (step.action === "remove") {
-    if (entry === undefined || !entry.heldBy(owner)) {
-      return "the owner does not hold it";
-    }
-    const sole = entry.owners.length === 1 && entry.agents.every((agent) => target.agents.includes(agent));
-    if (step.removal === "release") {
-      return sole ? "a release that would leave it without owners or agents" : undefined;
-    }
-    if (!sole) {
-      return "other owners or agents still use it";
-    }
-    if (step.removal === "delete" && entry.preImage.existed) {
-      return "a delete of what has a pre-image to restore";
-    }
-    return step.removal === "restore-pre-image" && !entry.preImage.existed
-      ? "a restore without a pre-image"
-      : undefined;
+    return removalOwnershipProblem(step, owner, target, entry);
   }
   if (step.action === "remove" || step.action === "conflict") {
     return undefined;
@@ -118,21 +151,7 @@ function ownershipProblem(
     }
     return step.action === "adopt" && step.desired?.hash === entry.contentHash ? undefined : "another owner holds it";
   }
-  if (observed === undefined) {
-    return undefined;
-  }
-  const takesLink = step.action === "adopt" && observed.symlinkTarget !== undefined && step.locator.kind !== "symlink";
-  if (takesLink && step.choice !== "adopt") {
-    return "a symlink's content taken without an explicit adopt";
-  }
-  const chosen = step.action === "adopt" && (step.choice === "adopt" || step.choice === "backup");
-  if (PlanStep.touchesDisk(step) && step.legacy !== true && !chosen) {
-    return "an unrecorded file overwritten without an adopt or backup choice";
-  }
-  // Recording a file nobody recorded makes a later uninstall delete it, unless its pre-image is kept to restore.
-  return step.desired !== undefined && step.legacy !== true && !chosen && !step.capturePreImage
-    ? "an unrecorded file taken without a pre-image, an adopt or backup choice"
-    : undefined;
+  return observed === undefined ? undefined : unrecordedProblem(step, observed);
 }
 
 /**

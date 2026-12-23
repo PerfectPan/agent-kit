@@ -4,8 +4,7 @@ import { packageViteConfig } from "../../infra/architecture/lint.ts";
 
 export default defineConfig({
   ...packageViteConfig(import.meta.url, {
-    effectTestBlocks: ["it.effect", "it.effect.each", "it.live"],
-    maxComplexity: 46
+    effectTestBlocks: ["it.effect", "it.effect.each", "it.live"]
   }),
   // The tests run real agent commands, locks and file writes. The Windows CI runner takes several times as long as
   // macOS for this suite, and some of its cases run past vitest's 5 s default there.

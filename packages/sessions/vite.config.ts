@@ -1,10 +1,7 @@
-import { defineLint, fmt } from "@perfectpan/lint-config/vite-plus";
+import { fmt, lint } from "@perfectpan/lint-config/vite-plus";
 import { defineConfig } from "vite-plus";
 
 import { withBoundaryLint } from "../../infra/architecture/lint.ts";
-
-// Temporary ceiling for pre-existing functions > 20 (sqlite session/usage helpers).
-const lint = defineLint({ rules: { complexity: ["error", { max: 49, variant: "modified" }] } });
 
 export default defineConfig({
   fmt,

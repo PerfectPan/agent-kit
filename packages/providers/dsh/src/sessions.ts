@@ -72,6 +72,48 @@ async function readPlainTailLastAt(
   }
 }
 
+async function discoverDshEntry(
+  platform: SessionPlatform,
+  path: string,
+  signal: AbortSignal | undefined
+): Promise<SessionHead | SessionListFailure | undefined> {
+  try {
+    const stat = await platform.fs.stat(path, { followSymlinks: true });
+    if (stat?.kind !== "file") {
+      return undefined;
+    }
+    const head = await readDshHead(platform, path, stat.size, { signal });
+    if (head === undefined || "undecodable" in head) {
+      return failure(
+        path,
+        head === undefined
+          ? readFailed(path, "the session file could not be decoded")
+          : undecodable(path, head.undecodable)
+      );
+    }
+    // A compressed head that holds no complete frame, or whose decoded prefix exceeds the preview budget, has
+    // nothing to preview: the head keeps the file's mtime as its last activity, like a compressed tail does.
+    const preview = previewDshText("text" in head ? head.text : "");
+    // Local subagent sessions are attached as lanes on their parent transcript, so hide them from the top-level list
+    // while keeping standalone manual forks (which carry `parentSession` without `origin: "subagent"`) visible.
+    if (preview.origin === "subagent") {
+      return undefined;
+    }
+    // A plain log's tail holds its last activity; the head alone would report only the start. A compressed tail is
+    // not a frame boundary, so a compressed log keeps the file's mtime as its last activity.
+    if (!dshIsCompressed(path) && stat.size > EDGE_BYTES) {
+      const time = await readPlainTailLastAt(platform, path, stat.size, signal);
+      if (time !== undefined) {
+        preview.lastAt = preview.lastAt === undefined ? time : Math.max(preview.lastAt, time);
+      }
+    }
+    return headOf(path, preview, stat);
+  } catch (error) {
+    signal?.throwIfAborted();
+    return failure(path, readFailed(path, String(error), error));
+  }
+}
+
 /**
  * Discovery reads the frames in each file's first 64 KB, then previews the decoded prefix. It never reads a whole
  * log, so a large session costs one head slice.
@@ -116,41 +158,9 @@ async function* discoverDsh(
   options.onTotal?.(paths.length);
   for (const path of paths) {
     options.signal?.throwIfAborted();
-    try {
-      const stat = await platform.fs.stat(path, { followSymlinks: true });
-      if (stat?.kind !== "file") {
-        continue;
-      }
-      const head = await readDshHead(platform, path, stat.size, { signal: options.signal });
-      if (head === undefined || "undecodable" in head) {
-        yield failure(
-          path,
-          head === undefined
-            ? readFailed(path, "the session file could not be decoded")
-            : undecodable(path, head.undecodable)
-        );
-        continue;
-      }
-      // A compressed head that holds no complete frame, or whose decoded prefix exceeds the preview budget, has
-      // nothing to preview: the head keeps the file's mtime as its last activity, like a compressed tail does.
-      const preview = previewDshText("text" in head ? head.text : "");
-      // Local subagent sessions are attached as lanes on their parent transcript, so hide them from the top-level list
-      // while keeping standalone manual forks (which carry `parentSession` without `origin: "subagent"`) visible.
-      if (preview.origin === "subagent") {
-        continue;
-      }
-      // A plain log's tail holds its last activity; the head alone would report only the start. A compressed tail is
-      // not a frame boundary, so a compressed log keeps the file's mtime as its last activity.
-      if (!dshIsCompressed(path) && stat.size > EDGE_BYTES) {
-        const time = await readPlainTailLastAt(platform, path, stat.size, options.signal);
-        if (time !== undefined) {
-          preview.lastAt = preview.lastAt === undefined ? time : Math.max(preview.lastAt, time);
-        }
-      }
-      yield headOf(path, preview, stat);
-    } catch (error) {
-      options.signal?.throwIfAborted();
-      yield failure(path, readFailed(path, String(error), error));
+    const entry = await discoverDshEntry(platform, path, options.signal);
+    if (entry !== undefined) {
+      yield entry;
     }
   }
 }

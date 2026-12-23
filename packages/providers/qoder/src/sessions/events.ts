@@ -161,6 +161,32 @@ function emitQoderAssistantContent(
   }
 }
 
+function upsertKeyedQoderRequest(
+  mapKey: string,
+  stableKey: string,
+  incoming: RequestPayload,
+  requestPayloads: Map<string, RequestPayload>,
+  requestEvents: Map<string, TranscriptEventOf<"request">>,
+  emit: QoderEmit
+): string {
+  const existingPayload = requestPayloads.get(mapKey);
+  if (existingPayload !== undefined) {
+    const merged = mergeRequestPayload(existingPayload, incoming);
+    requestPayloads.set(mapKey, merged);
+    const existingEvent = requestEvents.get(mapKey);
+    if (existingEvent !== undefined) {
+      existingEvent.payload = merged;
+    }
+    return stableKey;
+  }
+  requestPayloads.set(mapKey, incoming);
+  const event = emit({ kind: "request", payload: incoming }, stableKey);
+  if (event !== undefined && event.kind === "request") {
+    requestEvents.set(mapKey, event);
+  }
+  return stableKey;
+}
+
 function recordQoderRequest(
   record: SourcedRecord,
   parsed: QoderRecord,
@@ -184,28 +210,95 @@ function recordQoderRequest(
     finishReason: msg?.stop_reason ?? undefined,
     usage
   });
-  if (mapKey === undefined) {
+  if (mapKey === undefined || stableKey === undefined) {
     const requestId = lineId(record, 0);
     requestPayloads.set(nextAnonymousKey(), incoming);
     emit({ kind: "request", payload: incoming }, requestId);
     return requestId;
   }
-  const existingPayload = requestPayloads.get(mapKey);
-  if (existingPayload !== undefined) {
-    const merged = mergeRequestPayload(existingPayload, incoming);
-    requestPayloads.set(mapKey, merged);
-    const existingEvent = requestEvents.get(mapKey);
-    if (existingEvent !== undefined) {
-      existingEvent.payload = merged;
+  return upsertKeyedQoderRequest(mapKey, stableKey, incoming, requestPayloads, requestEvents, emit);
+}
+
+function emitQoderSystemRecord(
+  parsed: QoderRecord,
+  events: TranscriptEvent[],
+  recordUuids: readonly string[],
+  eventUuids: ReadonlyMap<TranscriptEvent, string>,
+  emit: QoderEmit
+): void {
+  if (parsed.subtype === "compact_boundary") {
+    const compaction = emit({ kind: "compaction", payload: compactionPayload(parsed.compactMetadata) });
+    if (compaction !== undefined) {
+      // A boundary that kept no messages replaces the whole context; one with a preserved segment keeps it.
+      const keep = preservedUuids(recordUuids, parsed.compactMetadata);
+      shadowBefore(events, compaction, (event) => {
+        const uuid = eventUuids.get(event);
+        return uuid !== undefined && keep?.has(uuid) === true;
+      });
     }
-    return stableKey;
+  } else if (parsed.content !== undefined && parsed.content !== "") {
+    emit({ kind: "system", payload: { type: parsed.subtype ?? "system", text: parsed.content } });
   }
-  requestPayloads.set(mapKey, incoming);
-  const event = emit({ kind: "request", payload: incoming }, stableKey);
-  if (event !== undefined && event.kind === "request") {
-    requestEvents.set(mapKey, event);
+}
+
+function emitQoderAttachment(
+  parsed: QoderRecord,
+  record: SourcedRecord,
+  retain: boolean,
+  skipped: ParsedTranscript["skipped"],
+  emit: QoderEmit
+): void {
+  const attachment = parsed.attachment;
+  const attachmentType = attachment?.type ?? "";
+  if (attachment !== undefined && attachmentType.startsWith("hook_")) {
+    emit({ kind: "hook", payload: hookPayload(attachmentType, attachment) });
+  } else if (retain) {
+    skipRecord(skipped, record, `attachment:${attachmentType || "record"}`);
   }
-  return stableKey;
+}
+
+function dispatchQoderRecord(
+  parsed: QoderRecord,
+  record: SourcedRecord,
+  agentId: string | undefined,
+  retain: boolean,
+  events: TranscriptEvent[],
+  skipped: ParsedTranscript["skipped"],
+  recordUuids: readonly string[],
+  eventUuids: ReadonlyMap<TranscriptEvent, string>,
+  requestPayloads: Map<string, RequestPayload>,
+  requestEvents: Map<string, TranscriptEventOf<"request">>,
+  nextAnonymousKey: () => string,
+  emit: QoderEmit
+): void {
+  switch (parsed.type) {
+    case "user":
+      emitQoderUserRecord(parsed, emit);
+      return;
+    case "assistant": {
+      const requestId = recordQoderRequest(
+        record,
+        parsed,
+        agentId,
+        requestPayloads,
+        requestEvents,
+        nextAnonymousKey,
+        emit
+      );
+      emitQoderAssistantContent(parsed.message?.content, requestId, emit);
+      return;
+    }
+    case "system":
+      emitQoderSystemRecord(parsed, events, recordUuids, eventUuids, emit);
+      return;
+    case "attachment":
+      emitQoderAttachment(parsed, record, retain, skipped, emit);
+      return;
+    default:
+      if (retain) {
+        skipRecord(skipped, record, `unhandled-type:${parsed.type}`);
+      }
+  }
 }
 
 export function createQoderTranslation({ retain }: { readonly retain: boolean }): QoderTranslation {
@@ -270,56 +363,20 @@ export function createQoderTranslation({ retain }: { readonly retain: boolean })
         return event;
       };
 
-      switch (parsed.type) {
-        case "user":
-          emitQoderUserRecord(parsed, emit);
-          break;
-        case "assistant": {
-          const requestId = recordQoderRequest(
-            record,
-            parsed,
-            agentId,
-            requestPayloads,
-            requestEvents,
-            () => `\0anon\0${anonymousIndex++}`,
-            emit
-          );
-          emitQoderAssistantContent(parsed.message?.content, requestId, emit);
-          break;
-        }
-        case "system": {
-          if (parsed.subtype === "compact_boundary") {
-            const compaction = emit({ kind: "compaction", payload: compactionPayload(parsed.compactMetadata) });
-            if (compaction !== undefined) {
-              // A boundary that kept no messages replaces the whole context; one with a preserved segment keeps it.
-              const keep = preservedUuids(recordUuids, parsed.compactMetadata);
-              shadowBefore(events, compaction, (event) => {
-                const uuid = eventUuids.get(event);
-                return uuid !== undefined && keep?.has(uuid) === true;
-              });
-            }
-          } else if (parsed.content !== undefined && parsed.content !== "") {
-            emit({ kind: "system", payload: { type: parsed.subtype ?? "system", text: parsed.content } });
-          }
-          break;
-        }
-        case "attachment": {
-          const attachment = parsed.attachment;
-          const attachmentType = attachment?.type ?? "";
-          if (attachment !== undefined && attachmentType.startsWith("hook_")) {
-            emit({ kind: "hook", payload: hookPayload(attachmentType, attachment) });
-          } else if (retain) {
-            skipRecord(skipped, record, `attachment:${attachmentType || "record"}`);
-          }
-          break;
-        }
-        default: {
-          if (retain) {
-            skipRecord(skipped, record, `unhandled-type:${parsed.type}`);
-          }
-          break;
-        }
-      }
+      dispatchQoderRecord(
+        parsed,
+        record,
+        agentId,
+        retain,
+        events,
+        skipped,
+        recordUuids,
+        eventUuids,
+        requestPayloads,
+        requestEvents,
+        () => `\0anon\0${anonymousIndex++}`,
+        emit
+      );
 
       if (retain && parts.length === 0 && skipped.at(-1)?.source.line !== record.line) {
         skipRecord(skipped, record, "bookkeeping");

@@ -294,6 +294,39 @@ function appendCreated(value: SqliteValue | undefined): number {
   return 0;
 }
 
+function parseAppendRow(raw: Record<string, SqliteValue>, path: string): SqliteAppendRow {
+  const rowNumber = Number(raw.row);
+  return {
+    id: String(raw.id),
+    row: rowNumber,
+    sessionId: z.safeParse(appendRow, raw).data?.session_id,
+    created: appendCreated(raw.created),
+    data: String(raw.data),
+    raw,
+    source: { file: path, offset: 0, length: 0, line: rowNumber }
+  };
+}
+
+function decodeAppendRowRecord(
+  row: SqliteAppendRow,
+  columns: SqliteAppendColumns,
+  decode: SqliteAppendDecode,
+  since: number | undefined
+): UsageRecord | undefined {
+  // A row of a table with no creation column must reach decode: its records carry their own timestamps.
+  if (since !== undefined && columns.created !== undefined && row.created > 0 && row.created < since) {
+    return undefined;
+  }
+  let value: unknown;
+  try {
+    value = columns.data === undefined ? row.raw : (JSON.parse(row.data) as unknown);
+  } catch {
+    return undefined;
+  }
+  const record = decode(value, row);
+  return record && (since === undefined || record.timestamp >= since) ? record : undefined;
+}
+
 /**
  * The appended rows of an agent's usage ledger, in insert order, through the rowid cursor a previous decode saved:
  * the table only grows, so a continuing decode reads the rows appended after the last one it saw, and `since` filters
@@ -315,29 +348,11 @@ export function decodeSqliteAppendLog(decode: SqliteAppendDecode, request: Sqlit
       signal?.throwIfAborted();
       const rows = query(page, lastRow ?? 0);
       for (const raw of rows) {
-        const row: SqliteAppendRow = {
-          id: String(raw.id),
-          row: Number(raw.row),
-          sessionId: z.safeParse(appendRow, raw).data?.session_id,
-          created: appendCreated(raw.created),
-          data: String(raw.data),
-          raw,
-          source: { file: path, offset: 0, length: 0, line: Number(raw.row) }
-        };
+        const row = parseAppendRow(raw, path);
         lastRow = row.row;
         lastId = row.id;
-        // A row of a table with no creation column must reach decode: its records carry their own timestamps.
-        if (since !== undefined && columns.created !== undefined && row.created > 0 && row.created < since) {
-          continue;
-        }
-        let value: unknown;
-        try {
-          value = columns.data === undefined ? raw : (JSON.parse(row.data) as unknown);
-        } catch {
-          continue;
-        }
-        const record = decode(value, row);
-        if (record && (since === undefined || record.timestamp >= since)) {
+        const record = decodeAppendRowRecord(row, columns, decode, since);
+        if (record) {
           queue.push(record);
         }
       }

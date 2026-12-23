@@ -80,6 +80,43 @@ function restore(saved: unknown): PiUsageState {
   });
 }
 
+function buildPiUsageRecord(
+  record: Parameters<typeof sourceOf>[0],
+  sessionId: string,
+  ts: number,
+  usage: Usage,
+  entryId: string | undefined,
+  message: { readonly responseId?: string; readonly model?: string; readonly provider?: string },
+  cost: number | undefined
+): UsageRecord {
+  const out: UsageRecord = {
+    agent: AGENT,
+    sessionId,
+    granularity: "request",
+    timestamp: ts,
+    usage,
+    source: sourceOf(record)
+  };
+  const { responseId, model, provider } = message;
+  if (entryId) {
+    out.requestId = entryId;
+  }
+  if (responseId) {
+    out.responseId = responseId;
+  }
+  if (model) {
+    out.model = model;
+  }
+  if (provider) {
+    out.provider = provider;
+  }
+  if (cost !== undefined) {
+    out.costUsd = cost;
+    out.costSource = "agent";
+  }
+  return out;
+}
+
 /**
  * Pi's usage over one session file: one record per assistant message with usage, with the cost Pi logged
  * (`usage.cost.total`, kept even when 0) as the agent's. The copied entries at the start of a forked or branched
@@ -112,34 +149,9 @@ export function piUsageLines(file: UsageFile, saved?: unknown): UsageLineDecoder
       if (!usage || (state.forkTime !== undefined && ts < state.forkTime)) {
         return ok([]);
       }
-      const out: UsageRecord = {
-        agent: AGENT,
-        sessionId: state.sessionId ?? file.sessionId,
-        granularity: "request",
-        timestamp: ts,
-        usage,
-        source: sourceOf(record)
-      };
-      const { responseId, model, provider } = message;
-      const entryId = rec.id;
-      const cost = rawUsage?.cost?.total;
-      if (entryId) {
-        out.requestId = entryId;
-      }
-      if (responseId) {
-        out.responseId = responseId;
-      }
-      if (model) {
-        out.model = model;
-      }
-      if (provider) {
-        out.provider = provider;
-      }
-      if (cost !== undefined) {
-        out.costUsd = cost;
-        out.costSource = "agent";
-      }
-      return ok([out]);
+      return ok([
+        buildPiUsageRecord(record, state.sessionId ?? file.sessionId, ts, usage, rec.id, message, rawUsage?.cost?.total)
+      ]);
     },
     end() {
       return [];

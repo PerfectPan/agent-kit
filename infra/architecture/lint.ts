@@ -23,7 +23,7 @@ import { createRequire } from "node:module";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { defineLint, fmt as sharedFmt, lint as sharedLint } from "@perfectpan/lint-config/vite-plus";
+import { fmt as sharedFmt, lint as sharedLint } from "@perfectpan/lint-config/vite-plus";
 import type { DependenciesPolicy, ElementDescriptor } from "eslint-plugin-boundaries";
 import { escapeRegExp } from "es-toolkit";
 import { defineConfig, type UserConfig } from "vite-plus";
@@ -250,24 +250,18 @@ export function packageViteConfig(
     readonly ignoreFixtures?: boolean;
     readonly effectTestBlocks?: readonly string[];
     readonly windowsTestTimeout?: number;
-    /** Temporary per-package modified cyclomatic complexity ceiling for pre-existing functions > 20. */
-    readonly maxComplexity?: number;
   } = {}
 ): UserConfig {
-  const extraRules: NonNullable<OxlintConfig["rules"]> = {};
-  if (options.effectTestBlocks !== undefined) {
-    extraRules["vitest/no-standalone-expect"] = [
-      "error",
-      { additionalTestBlockFunctions: [...options.effectTestBlocks] }
-    ];
-  }
-  if (options.maxComplexity !== undefined) {
-    extraRules.complexity = ["error", { max: options.maxComplexity, variant: "modified" }];
-  }
   const lintConfig: OxlintConfig =
-    options.effectTestBlocks === undefined && options.maxComplexity === undefined
+    options.effectTestBlocks === undefined
       ? sharedLint
-      : defineLint({ rules: extraRules });
+      : {
+          ...sharedLint,
+          rules: {
+            ...sharedLint.rules,
+            "vitest/no-standalone-expect": ["error", { additionalTestBlockFunctions: [...options.effectTestBlocks] }]
+          }
+        };
   const config: UserConfig = {
     fmt: options.ignoreFixtures ? { ...sharedFmt, ignorePatterns: ["test/fixtures/**"] } : sharedFmt,
     lint: withBoundaryLint(lintConfig, configUrl)

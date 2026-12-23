@@ -199,6 +199,56 @@ function restore(saved: unknown): ClaudeCodeUsageState {
   });
 }
 
+function laneKeyOf(rec: ClaudeCodeRecordValue, file: UsageFile): string {
+  let laneId = rec.agentId ?? file.agentLaneId;
+  if (rec.isSidechain) {
+    laneId ??= "sidechain";
+  }
+  return laneId ?? "";
+}
+
+function touchOpenRequest(
+  lane: LaneState,
+  at: number,
+  key: string,
+  usage: Usage | undefined,
+  model: string | undefined,
+  responseId: string | undefined
+): void {
+  const [open] = lane.open.splice(at, 1);
+  open!.usage = claudeCodeRequestUsage(open!.usage, usage) ?? open!.usage;
+  open!.model = model || open!.model;
+  if (responseId && responseId !== key) {
+    open!.responseId = responseId;
+  }
+  lane.open.push(open!);
+}
+
+function buildOpenRequest(
+  rec: ClaudeCodeRecordValue,
+  record: { readonly offset: number; readonly length: number; readonly line: number },
+  file: UsageFile,
+  state: ClaudeCodeUsageState,
+  key: string,
+  ts: number,
+  usage: Usage
+): OpenRequest {
+  const model = rec.message?.model;
+  const responseId = rec.message?.id;
+  return {
+    key,
+    usage,
+    timestamp: ts,
+    offset: record.offset,
+    length: record.length,
+    line: record.line,
+    ...(rec.requestId ? {} : { byMessage: true as const }),
+    ...(responseId && responseId !== key ? { responseId } : {}),
+    ...(model ? { model } : {}),
+    ...(state.sessionId ? {} : { sessionId: file.sessionId })
+  };
+}
+
 /**
  * Claude Code's usage over one session file, by the translator's rules: one record per request key, with the model and
  * message id of the request's last record and the usage that `claudeCodeRequestUsage` keeps. A `<synthetic>` entry is
@@ -229,53 +279,27 @@ export function claudeCodeUsageLines(file: UsageFile, saved?: unknown): UsageLin
       const ts = timeOf(rec.timestamp) ?? state.lastTime ?? file.mtimeMs;
       state.lastTime = ts;
       state.sessionId ||= rec.sessionId;
-      if (rec.type !== "user" && rec.type !== "assistant") {
-        return ok([]);
-      }
       // A synthetic message is one Claude Code wrote itself, with zero usage and no model request behind it: it
       // opens no request and yields no record, even when the entry carries a request id of its own.
-      if (rec.message?.model === SYNTHETIC_MODEL) {
+      if ((rec.type !== "user" && rec.type !== "assistant") || rec.message?.model === SYNTHETIC_MODEL) {
         return ok([]);
       }
       const key = claudeCodeRequestKey(rec);
       if (!key) {
         return ok([]);
       }
-      let laneId = rec.agentId ?? file.agentLaneId;
-      if (rec.isSidechain) {
-        laneId ??= "sidechain";
-      }
-      const laneKey = laneId ?? "";
+      const laneKey = laneKeyOf(rec, file);
       const lane = (state.lanes[laneKey] ??= { open: [], reported: [] });
       const usage = claudeCodeUsageOf(rec.message?.usage);
-      const model = rec.message?.model;
-      const responseId = rec.message?.id;
       const at = lane.open.findIndex((open) => open.key === key);
       if (at >= 0) {
-        const [open] = lane.open.splice(at, 1);
-        open!.usage = claudeCodeRequestUsage(open!.usage, usage) ?? open!.usage;
-        open!.model = model || open!.model;
-        if (responseId && responseId !== key) {
-          open!.responseId = responseId;
-        }
-        lane.open.push(open!);
+        touchOpenRequest(lane, at, key, usage, rec.message?.model, rec.message?.id);
         return ok([]);
       }
       if (!usage || lane.reported.includes(shortHash(key))) {
         return ok([]);
       }
-      lane.open.push({
-        key,
-        usage,
-        timestamp: ts,
-        offset: record.offset,
-        length: record.length,
-        line: record.line,
-        ...(rec.requestId ? {} : { byMessage: true as const }),
-        ...(responseId && responseId !== key ? { responseId } : {}),
-        ...(model ? { model } : {}),
-        ...(state.sessionId ? {} : { sessionId: file.sessionId })
-      });
+      lane.open.push(buildOpenRequest(rec, record, file, state, key, ts, usage));
       return ok(lane.open.length > OPEN_PER_LANE ? [report(laneKey, lane, lane.open.shift()!)] : []);
     },
     end(final) {

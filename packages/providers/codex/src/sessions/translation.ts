@@ -220,6 +220,56 @@ interface CodexRecordContext {
   readonly state: CodexMutableState;
 }
 
+function isCompactionRecord(envelope: string, bare: boolean, payload: CodexPayloadValue): boolean {
+  return (
+    envelope === "compacted" ||
+    (bare && envelope === "compaction") ||
+    (envelope === "response_item" && payload.type === "compaction")
+  );
+}
+
+function stepResult(
+  retroactive: boolean,
+  rec: CodexRecordValue,
+  payload: CodexPayloadValue,
+  envelope: string,
+  parts: readonly CodexPart[]
+): CodexStep {
+  return retroactive
+    ? { ok: true, retroactive: true, rec, payload, envelope, parts: [] }
+    : { ok: true, rec, payload, envelope, parts };
+}
+
+function stepResponseItem(
+  envelope: string,
+  bare: boolean,
+  rec: CodexRecordValue,
+  payload: CodexPayloadValue,
+  recordParts: readonly CodexPart[],
+  emit: (body: TranscriptEventBody, id?: string) => CodexPart
+): CodexStep {
+  const { text, callId, output } = emitResponseItem(
+    bare ? envelope : (payload.type ?? "response_item"),
+    payload,
+    (body) => emit(body)
+  );
+  const last = recordParts[recordParts.length - 1]!;
+  if (text !== undefined) {
+    last.text = text;
+  }
+  if (callId !== undefined) {
+    last.callId = callId;
+  }
+  if (output !== undefined) {
+    last.output = output;
+  }
+  const outcome: CodexStep = { ok: true, rec, payload, envelope, parts: recordParts };
+  if (last.kind === "user" && last.payload.injected !== true && typeof last.payload.text === "string") {
+    outcome.titleCandidate = last.payload.text;
+  }
+  return outcome;
+}
+
 function stepCodexRecord(
   ctx: CodexRecordContext,
   record: SourcedRecord,
@@ -300,17 +350,17 @@ function stepCodexRecord(
   if (envelope === "session_meta") {
     // A forked or resumed rollout repeats earlier sessions' `session_meta`; the first one is this file's.
     noteSkip("session-meta");
-    return { ok: true, rec, payload, envelope, parts: recordParts };
+    return stepResult(false, rec, payload, envelope, recordParts);
   }
   if (envelope === "turn_context") {
     state.model = payload.model ?? state.model;
     noteSkip("turn-context");
-    return { ok: true, rec, payload, envelope, parts: recordParts };
+    return stepResult(false, rec, payload, envelope, recordParts);
   }
   const bookkeeping = BOOKKEEPING.get(envelope);
   if (bookkeeping) {
     noteSkip(bookkeeping);
-    return { ok: true, rec, payload, envelope, parts: recordParts };
+    return stepResult(false, rec, payload, envelope, recordParts);
   }
   const found = codexRecordUsage(state.tracker, envelope, payload, replay.replayed, (responseId) => {
     if (state.responses.has(responseId)) {
@@ -325,21 +375,15 @@ function stepCodexRecord(
     } else {
       request(found.usage, found.responseId);
     }
-    return stepFlags.retroactive
-      ? { ok: true, retroactive: true, rec, payload, envelope, parts: [] }
-      : { ok: true, rec, payload, envelope, parts: recordParts };
+    return stepResult(stepFlags.retroactive, rec, payload, envelope, recordParts);
   }
-  if (
-    envelope === "compacted" ||
-    (bare && envelope === "compaction") ||
-    (envelope === "response_item" && payload.type === "compaction")
-  ) {
+  if (isCompactionRecord(envelope, bare, payload)) {
     const preTokens = codexTokenCounts(payload.latest_token_usage_record?.usage)?.input_tokens;
     const part = emit({ kind: "compaction", payload: preTokens === undefined ? {} : { preTokens } });
     if (!bare) {
       part.history = payload.replacement_history;
     }
-    return { ok: true, rec, payload, envelope, parts: recordParts };
+    return stepResult(false, rec, payload, envelope, recordParts);
   }
   if (envelope === "event_msg") {
     stepCodexEventMsg({
@@ -358,34 +402,13 @@ function stepCodexRecord(
       request,
       noteSkip
     });
-    return stepFlags.retroactive
-      ? { ok: true, retroactive: true, rec, payload, envelope, parts: [] }
-      : { ok: true, rec, payload, envelope, parts: recordParts };
+    return stepResult(stepFlags.retroactive, rec, payload, envelope, recordParts);
   }
   if (envelope !== "response_item" && !bare) {
     emit({ kind: "unknown", payload: { type: envelope } }, lineKey(record));
-    return { ok: true, rec, payload, envelope, parts: recordParts };
+    return stepResult(false, rec, payload, envelope, recordParts);
   }
-  const { text, callId, output } = emitResponseItem(
-    bare ? envelope : (payload.type ?? "response_item"),
-    payload,
-    (body) => emit(body)
-  );
-  const last = recordParts[recordParts.length - 1]!;
-  if (text !== undefined) {
-    last.text = text;
-  }
-  if (callId !== undefined) {
-    last.callId = callId;
-  }
-  if (output !== undefined) {
-    last.output = output;
-  }
-  const outcome: CodexStep = { ok: true, rec, payload, envelope, parts: recordParts };
-  if (last.kind === "user" && last.payload.injected !== true && typeof last.payload.text === "string") {
-    outcome.titleCandidate = last.payload.text;
-  }
-  return outcome;
+  return stepResponseItem(envelope, bare, rec, payload, recordParts, emit);
 }
 
 export function createCodexTranslation(options: CreateCodexTranslationOptions): CodexTranslation {

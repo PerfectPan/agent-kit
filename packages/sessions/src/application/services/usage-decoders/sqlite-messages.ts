@@ -150,6 +150,48 @@ function compactionTriggerOf(reason: string | undefined): CompactionPayload["tri
   return undefined;
 }
 
+type SqliteStoredMessageData = z.infer<typeof SqliteStoredMessage>;
+
+function usageModelOf(message: SqliteStoredMessageData, isV2: boolean): string | undefined {
+  return message.modelId || message.modelID || (isV2 ? message.model?.id : undefined) || undefined;
+}
+
+function usageProviderOf(message: SqliteStoredMessageData, isV2: boolean): string | undefined {
+  return (
+    message.providerId ||
+    message.providerID ||
+    (isV2 ? message.model?.providerID || message.model?.providerId : undefined)
+  );
+}
+
+function isTerminalCompaction(status: string | undefined): boolean {
+  return status === "completed" || status === "error" || status === "failed";
+}
+
+function storedMessageTimestamp(
+  message: SqliteStoredMessageData,
+  row: SqliteMessageRow,
+  isCompaction: boolean
+): { readonly timestamp: number | undefined; readonly inProgressCompaction: boolean } {
+  // OpenCode v2 compaction rows mark completion via `status` without setting `time.completed`; an explicitly
+  // in-progress status must not settle early even when a completion time is also present.
+  const terminalCompaction = isCompaction && isTerminalCompaction(message.status);
+  const inProgressCompaction = isCompaction && message.status !== undefined && !terminalCompaction;
+  const created = message.time?.created;
+  const compactionFallback = created ?? row.created ?? row.settledAt;
+  if (inProgressCompaction) {
+    return { timestamp: row.settledAt === undefined ? undefined : compactionFallback, inProgressCompaction };
+  }
+  const completed = message.time?.completed;
+  if (completed !== undefined) {
+    return { timestamp: completed, inProgressCompaction };
+  }
+  if (terminalCompaction) {
+    return { timestamp: compactionFallback, inProgressCompaction };
+  }
+  return { timestamp: row.settledAt === undefined ? undefined : (created ?? row.settledAt), inProgressCompaction };
+}
+
 /** A stored message row's JSON as the shared SQLite session reader reads it. */
 export function sqliteSessionMessageOf(
   value: unknown,
@@ -164,7 +206,7 @@ export function sqliteSessionMessageOf(
   const isV2 = rowType !== undefined;
   return {
     role,
-    model: message.modelId || message.modelID || (isV2 ? message.model?.id : undefined) || undefined,
+    model: usageModelOf(message, isV2),
     finish: message.finish,
     created: message.time?.created,
     completed: message.time?.completed,
@@ -210,21 +252,7 @@ export function sqliteStoredMessageUsage(
   if (role !== "assistant" && !isCompaction) {
     return undefined;
   }
-  // OpenCode v2 compaction rows mark completion via `status` without setting `time.completed`; an explicitly
-  // in-progress status must not settle early even when a completion time is also present.
-  const terminalCompaction =
-    isCompaction && (message.status === "completed" || message.status === "error" || message.status === "failed");
-  const inProgressCompaction = isCompaction && message.status !== undefined && !terminalCompaction;
-  const timestamp = inProgressCompaction
-    ? row.settledAt === undefined
-      ? undefined
-      : (message.time?.created ?? row.created ?? row.settledAt)
-    : (message.time?.completed ??
-      (terminalCompaction
-        ? (message.time?.created ?? row.created ?? row.settledAt)
-        : row.settledAt === undefined
-          ? undefined
-          : (message.time?.created ?? row.settledAt)));
+  const { timestamp, inProgressCompaction } = storedMessageTimestamp(message, row, isCompaction);
   if (timestamp === undefined) {
     return "running";
   }
@@ -248,11 +276,8 @@ export function sqliteStoredMessageUsage(
     source: row.source
   });
   return applyUsageRecordMeta(record, {
-    model: message.modelId || message.modelID || (isV2 ? message.model?.id : undefined) || undefined,
-    provider:
-      message.providerId ||
-      message.providerID ||
-      (isV2 ? message.model?.providerID || message.model?.providerId : undefined),
+    model: usageModelOf(message, isV2),
+    provider: usageProviderOf(message, isV2),
     cost: message.cost
   });
 }
