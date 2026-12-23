@@ -1,5 +1,5 @@
 {
-  "version": "2026-11-28+89813239c4dadc032818ea0567bb13795ad5ee5c+f225ef1714d6",
+  "version": "2026-12-21+18414b517f4a120286cfdb5699a80882031db6ab+81d7beae5986",
   "prices": {
     "MiniMax-M2": {
       "input_cost_per_token": 3e-7,
@@ -237,16 +237,16 @@
       "output_cost_per_token": 0.000012
     },
     "daybreak-blue-latest": {
-      "input_cost_per_token": 0.000004,
-      "output_cost_per_token": 0.00002,
-      "cache_creation_input_token_cost": 0.000005,
-      "cache_read_input_token_cost": 4e-7,
+      "input_cost_per_token": 0.000005,
+      "output_cost_per_token": 0.00003,
+      "cache_creation_input_token_cost": 0.00000625,
+      "cache_read_input_token_cost": 5e-7,
       "long_context": {
         "above_tokens": 272000,
-        "input_cost_per_token": 0.000008,
-        "output_cost_per_token": 0.00003,
-        "cache_read_input_token_cost": 8e-7,
-        "cache_creation_input_token_cost": 0.00001
+        "input_cost_per_token": 0.00001,
+        "output_cost_per_token": 0.000045,
+        "cache_read_input_token_cost": 0.000001,
+        "cache_creation_input_token_cost": 0.0000125
       }
     },
     "daybreak-red-latest": {
@@ -498,14 +498,19 @@
       "cache_read_input_token_cost": 1.5e-7
     },
     "gemini-4-argon": {
-      "input_cost_per_token": 0.000002,
-      "output_cost_per_token": 0.00001,
-      "cache_read_input_token_cost": 1e-7
+      "input_cost_per_token": 0.000004,
+      "output_cost_per_token": 0.00002,
+      "cache_read_input_token_cost": 2e-7
     },
     "gemini-4-carbon": {
-      "input_cost_per_token": 0.000002,
-      "output_cost_per_token": 0.00001,
-      "cache_read_input_token_cost": 1e-7
+      "input_cost_per_token": 0.000004,
+      "output_cost_per_token": 0.00002,
+      "cache_read_input_token_cost": 2e-7
+    },
+    "gemini-4-helium-eap": {
+      "input_cost_per_token": 0.0000015,
+      "output_cost_per_token": 0.0000075,
+      "cache_read_input_token_cost": 7.5e-8
     },
     "gemini-4-hydrogen": {
       "input_cost_per_token": 0.0000015,
@@ -548,6 +553,11 @@
     "gemini-gemma-2-9b-it": {
       "input_cost_per_token": 3.5e-7,
       "output_cost_per_token": 0.00000105
+    },
+    "gemini-helium": {
+      "input_cost_per_token": 0.0000015,
+      "output_cost_per_token": 0.0000075,
+      "cache_read_input_token_cost": 7.5e-8
     },
     "gemini-omni-1.1-flash": {
       "input_cost_per_token": 0.0000015,
@@ -688,6 +698,12 @@
       "output_cost_per_token": 5e-7,
       "cache_creation_input_token_cost": 0,
       "cache_read_input_token_cost": 3e-8
+    },
+    "glm-5.4": {
+      "input_cost_per_token": 0.0000014,
+      "output_cost_per_token": 0.0000044,
+      "cache_creation_input_token_cost": 0,
+      "cache_read_input_token_cost": 2.6e-7
     },
     "glm-5v-turbo": {
       "input_cost_per_token": 0.0000012,
@@ -1063,16 +1079,16 @@
       }
     },
     "gpt-5.6": {
-      "input_cost_per_token": 0.000004,
-      "output_cost_per_token": 0.00002,
-      "cache_creation_input_token_cost": 0.000005,
-      "cache_read_input_token_cost": 4e-7,
+      "input_cost_per_token": 0.000005,
+      "output_cost_per_token": 0.00003,
+      "cache_creation_input_token_cost": 0.00000625,
+      "cache_read_input_token_cost": 5e-7,
       "long_context": {
         "above_tokens": 272000,
-        "input_cost_per_token": 0.000008,
-        "output_cost_per_token": 0.00003,
-        "cache_read_input_token_cost": 8e-7,
-        "cache_creation_input_token_cost": 0.00001
+        "input_cost_per_token": 0.00001,
+        "output_cost_per_token": 0.000045,
+        "cache_read_input_token_cost": 0.000001,
+        "cache_creation_input_token_cost": 0.0000125
       }
     },
     "gpt-5.6-cyber": {
@@ -1102,16 +1118,16 @@
       }
     },
     "gpt-5.6-sol": {
-      "input_cost_per_token": 0.000004,
-      "output_cost_per_token": 0.00002,
-      "cache_creation_input_token_cost": 0.000005,
-      "cache_read_input_token_cost": 4e-7,
+      "input_cost_per_token": 0.000005,
+      "output_cost_per_token": 0.00003,
+      "cache_creation_input_token_cost": 0.00000625,
+      "cache_read_input_token_cost": 5e-7,
       "long_context": {
         "above_tokens": 272000,
-        "input_cost_per_token": 0.000008,
-        "output_cost_per_token": 0.00003,
-        "cache_read_input_token_cost": 8e-7,
-        "cache_creation_input_token_cost": 0.00001
+        "input_cost_per_token": 0.00001,
+        "output_cost_per_token": 0.000045,
+        "cache_read_input_token_cost": 0.000001,
+        "cache_creation_input_token_cost": 0.0000125
       }
     },
     "gpt-5.6-terra": {
@@ -1171,10 +1187,24 @@
         "above_tokens": 272000,
         "input_cost_per_token": 0.00004,
         "output_cost_per_token": 0.00015,
-        "cache_read_input_token_cost": 0.000004
+        "cache_read_input_token_cost": 0.000004,
+        "cache_creation_input_token_cost": 0.00005
       }
     },
     "gpt-6-luna": {
+      "input_cost_per_token": 1e-7,
+      "output_cost_per_token": 5e-7,
+      "cache_creation_input_token_cost": 1.25e-7,
+      "cache_read_input_token_cost": 1e-8,
+      "long_context": {
+        "above_tokens": 272000,
+        "input_cost_per_token": 2e-7,
+        "output_cost_per_token": 7.5e-7,
+        "cache_read_input_token_cost": 2e-8,
+        "cache_creation_input_token_cost": 2.5e-7
+      }
+    },
+    "gpt-6-luna-healthcare": {
       "input_cost_per_token": 1e-7,
       "output_cost_per_token": 5e-7,
       "cache_creation_input_token_cost": 1.25e-7,
@@ -1238,6 +1268,19 @@
       }
     },
     "gpt-6.1-terra": {
+      "input_cost_per_token": 0.000001,
+      "output_cost_per_token": 0.000005,
+      "cache_creation_input_token_cost": 0.00000125,
+      "cache_read_input_token_cost": 5e-8,
+      "long_context": {
+        "above_tokens": 272000,
+        "input_cost_per_token": 0.000002,
+        "output_cost_per_token": 0.0000075,
+        "cache_read_input_token_cost": 1e-7,
+        "cache_creation_input_token_cost": 0.0000025
+      }
+    },
+    "gpt-6.1-terra-healthcare": {
       "input_cost_per_token": 0.000001,
       "output_cost_per_token": 0.000005,
       "cache_creation_input_token_cost": 0.00000125,
@@ -1315,6 +1358,32 @@
         "cache_creation_input_token_cost": 0.000005
       }
     },
+    "gpt-6.3-astra": {
+      "input_cost_per_token": 0.000008,
+      "output_cost_per_token": 0.00004,
+      "cache_creation_input_token_cost": 0.00001,
+      "cache_read_input_token_cost": 4e-7,
+      "long_context": {
+        "above_tokens": 272000,
+        "input_cost_per_token": 0.000016,
+        "output_cost_per_token": 0.00006,
+        "cache_read_input_token_cost": 8e-7,
+        "cache_creation_input_token_cost": 0.00002
+      }
+    },
+    "gpt-6.3-astra-healthcare": {
+      "input_cost_per_token": 0.000008,
+      "output_cost_per_token": 0.00004,
+      "cache_creation_input_token_cost": 0.00001,
+      "cache_read_input_token_cost": 4e-7,
+      "long_context": {
+        "above_tokens": 272000,
+        "input_cost_per_token": 0.000016,
+        "output_cost_per_token": 0.00006,
+        "cache_read_input_token_cost": 8e-7,
+        "cache_creation_input_token_cost": 0.00002
+      }
+    },
     "gpt-audio": {
       "input_cost_per_token": 0.0000025,
       "output_cost_per_token": 0.00001
@@ -1340,16 +1409,16 @@
       "output_cost_per_token": 0.0000024
     },
     "gpt-daybreak-blue-latest": {
-      "input_cost_per_token": 0.000004,
-      "output_cost_per_token": 0.00002,
-      "cache_creation_input_token_cost": 0.000005,
-      "cache_read_input_token_cost": 4e-7,
+      "input_cost_per_token": 0.000005,
+      "output_cost_per_token": 0.00003,
+      "cache_creation_input_token_cost": 0.00000625,
+      "cache_read_input_token_cost": 5e-7,
       "long_context": {
         "above_tokens": 272000,
-        "input_cost_per_token": 0.000008,
-        "output_cost_per_token": 0.00003,
-        "cache_read_input_token_cost": 8e-7,
-        "cache_creation_input_token_cost": 0.00001
+        "input_cost_per_token": 0.00001,
+        "output_cost_per_token": 0.000045,
+        "cache_read_input_token_cost": 0.000001,
+        "cache_creation_input_token_cost": 0.0000125
       }
     },
     "gpt-daybreak-red-latest": {
@@ -1932,6 +2001,10 @@
       "output_cost_per_token": 0
     },
     "lyria-3.5-pro-preview": {
+      "input_cost_per_token": 0,
+      "output_cost_per_token": 0
+    },
+    "lyria-4": {
       "input_cost_per_token": 0,
       "output_cost_per_token": 0
     },
