@@ -87,8 +87,10 @@ Workspace members are the folders that the globs in `pnpm-workspace.yaml` match 
   schemas, module-private.
 - `infra/architecture` is the private `architecture-boundaries` project: `boundaries.ts` declares allowed package
   dependencies, layer rules, npm and Node built-in allowlists, the Effect allowlist and the provider facts paths used
-  by the agent-marker rule; `lint.ts` turns them into `vp lint` rules that every package's `vite.config.ts` applies through `withBoundaryLint`. Its tests
-  check the package manifests against `boundaries.ts` and lint violating and allowed cases of every rule.
+  by the agent-marker rule; `lint.ts` turns them into `vp lint` rules and exposes `packageViteConfig` and
+  `withBoundaryLint` so every package under `packages/` runs the same shared lint and format configuration. Its tests
+  check the package manifests and `vite.config.ts` files against `boundaries.ts` and the shared config, and lint
+  violating and allowed cases of every rule.
 - `scripts/` is the private `repo-scripts` project for repository automation written in TypeScript and run directly
   by Node.
 - `tests/smoke` is the private `agent-kit-smoke` project: smoke tests against the coding agents installed on this
@@ -148,7 +150,7 @@ For non-trivial changes:
 - Organize code by domain boundaries, layer boundaries, and test boundaries before mechanical one-file-per-export preferences.
 - Keep domain rules, application services, infrastructure adapters, UI/CLI entrypoints, persistence, and test fixtures separated when those responsibilities exist.
 - Put unit tests next to the code they test (for TypeScript, `foo.test.ts` beside `foo.ts`; other languages follow their own convention). Integration tests, which cross modules, run a built artifact, or go through an external boundary such as HTTP or a database, live in the package's `test/` directory, with shared fixtures under `test/fixtures/`.
-- JavaScript or TypeScript projects take shared lint, format, and `tsconfig` rules from the `PerfectPan/lint-config` repository; see its README. Extend those shared configs instead of copying them.
+- JavaScript or TypeScript projects take shared lint, format, and `tsconfig` rules from the `PerfectPan/lint-config` repository; see its README. Extend those shared configs instead of copying them. Every private package under `packages/` must use `packageViteConfig` from `infra/architecture/lint.ts`, and published packages (`packages/agent-kit`, `packages/agent-kit-collab`) must use the unmodified shared `fmt` block and pass the unmodified shared `lint` block (with only `ignorePatterns: ["dist/**"]`) through `withBoundaryLint`. Do not relax shared lint rules, raise limits such as `complexity` or `max-lines`, or add per-package overrides in `vite.config.ts` under `packages/`; refactor the code to satisfy the shared rules instead (`infra/architecture/manifest.test.ts` enforces this).
 - Do not introduce a shared abstraction unless it removes real duplication, clarifies a boundary, or matches an existing project pattern.
 - When a file starts mixing multiple responsibilities or layers, split by responsibility rather than by arbitrary size.
 
