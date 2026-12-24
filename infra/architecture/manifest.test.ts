@@ -4,14 +4,17 @@ import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { checkViteConfigPolicy, type ViteConfigEntryPolicy } from "@perfectpan/lint-config/vite-config-policy";
 import { fmt as sharedFmt, lint as sharedLint } from "@perfectpan/lint-config/vite-plus";
 import { isEqual, pickBy } from "es-toolkit";
+import { resolveConfigFromFile } from "vite-plus";
 import type { OxlintConfig } from "vite-plus/lint";
 import { describe, expect, it } from "vite-plus/test";
 
 import { boundaries } from "./boundaries.ts";
 import { extractAgentMarkers } from "./agent-markers.ts";
 import { boundaryLintOf, withBoundaryLint, workspaceProjects } from "./lint.ts";
+import { pnpmListJson } from "./workspace.ts";
 
 interface WorkspacePackage extends Manifest {
   readonly name: string;
@@ -228,10 +231,88 @@ async function viteConfigOf(folder: string): Promise<LoadedViteConfig> {
   return config.default;
 }
 
+const WEBSITE_CSS = join(root, "apps/website/src/components/app.css");
+const WEBSITE_API_CONFIG = join(root, "apps/website-api/vite.config.ts");
+
+function viteConfigPolicyEntries(workspace: readonly WorkspacePackage[]): Record<string, ViteConfigEntryPolicy> {
+  const entries: Record<string, ViteConfigEntryPolicy> = {
+    "apps/website/vite.config.ts": {
+      fmt: true,
+      lint: {
+        tailwind: {
+          stylesheets: [{ entryPoint: WEBSITE_CSS, files: ["src/**/*.{ts,tsx}"] }],
+          // Matches apps/website/vite.config.ts while literal colours and lengths wait for theme tokens.
+          literalValues: false
+        },
+        shadcn: { ui: ["src/components/ui/*.tsx"], elements: ["button"] },
+        allowOverrides: [
+          {
+            files: [
+              "src/components/landing/chip-row.tsx",
+              "src/components/landing/copy-button.tsx",
+              "src/components/landing/layer-fn-group.tsx"
+            ],
+            rules: ["react/forbid-elements"],
+            reason:
+              "Landing diagram chips and copy button use bespoke layerChip cva and data-node hooks instead of shadcn Button variants."
+          }
+        ]
+      }
+    },
+    "apps/website-api/vite.config.ts": { fmt: true, lint: true },
+    "infra/architecture/vite.config.ts": { fmt: true, lint: true },
+    "scripts/vite.config.ts": { fmt: true, lint: true },
+    "tests/smoke/vite.config.ts": { fmt: true, lint: true }
+  };
+  for (const pkg of workspace) {
+    entries[`${pkg.folder}/vite.config.ts`] = { fmt: true, lint: true };
+  }
+  return entries;
+}
+
 /**
- * Checks that a package's `vite.config.ts` applies the unmodified shared lint and format configs from
- * `@perfectpan/lint-config` without per-package rule overrides or limit bumps. Private packages must go through
- * `packageViteConfig`; published packages may only add `ignorePatterns: ["dist/**"]` to their `lint` block.
+ * `apps/website-api` pins `catalog:typescript6`, so pnpm stores a second peer-resolved copy of
+ * `@perfectpan/lint-config` with a different `.pnpm/` directory hash. Normalize only when both resolved
+ * `oxlint-plugin.js` files belong to the same version and have identical bytes.
+ */
+async function loadConfigForPolicy(filePath: string): Promise<unknown> {
+  const loaded = await resolveConfigFromFile(filePath);
+  if (filePath !== WEBSITE_API_CONFIG) {
+    return loaded;
+  }
+  const config = loaded as LoadedViteConfig;
+  const baselinePlugin = baselineLint.jsPlugins?.[0];
+  const actualPlugin = config.lint?.jsPlugins?.[0];
+  if (typeof baselinePlugin !== "string" || typeof actualPlugin !== "string" || actualPlugin === baselinePlugin) {
+    return loaded;
+  }
+  const normalizedActual = actualPlugin.split("\\").join("/");
+  if (!normalizedActual.endsWith("/node_modules/@perfectpan/lint-config/oxlint-plugin.js")) {
+    return loaded;
+  }
+  const baselineVersion = (
+    JSON.parse(readFileSync(join(dirname(baselinePlugin), "package.json"), "utf8")) as { version?: unknown }
+  ).version;
+  const actualVersion = (
+    JSON.parse(readFileSync(join(dirname(actualPlugin), "package.json"), "utf8")) as { version?: unknown }
+  ).version;
+  if (actualVersion !== baselineVersion || !readFileSync(actualPlugin).equals(readFileSync(baselinePlugin))) {
+    return loaded;
+  }
+  return {
+    ...config,
+    lint: {
+      ...config.lint,
+      jsPlugins: [baselinePlugin, ...(config.lint?.jsPlugins?.slice(1) ?? [])]
+    }
+  };
+}
+
+/**
+ * Checks the `agent-kit`-specific constraints on a package's `vite.config.ts` beyond the shared baseline enforced by
+ * `checkViteConfigPolicy`: exact `withBoundaryLint` overrides (no per-package or pre-boundary overrides), exact
+ * `vitest/no-standalone-expect` rule, exact `lint.ignorePatterns` and `fmt.ignorePatterns`, and for private packages
+ * the `packageViteConfig` factory with no direct `@perfectpan/lint-config` import.
  */
 function packageConfigViolations(
   config: LoadedViteConfig,
@@ -240,22 +321,26 @@ function packageConfigViolations(
   source: string
 ): string[] {
   const configUrl = pathToFileURL(join(root, folder, "vite.config.ts")).href;
-  const expectedBase = published ? { ...baselineLint, ignorePatterns: ["dist/**"] } : baselineLint;
-  const expectedLint = withBoundaryLint(expectedBase, configUrl);
-  const actualLint = (config.lint ?? {}) as Record<string, unknown>;
-  const expectedLintRecord = expectedLint as Record<string, unknown>;
+  const expectedLint = withBoundaryLint(baselineLint, configUrl);
   const violations: string[] = [];
-  const keys = new Set([...Object.keys(expectedLintRecord), ...Object.keys(actualLint)]);
-  for (const key of [...keys].sort()) {
-    if (!isEqual(actualLint[key], expectedLintRecord[key])) {
-      violations.push(`lint.${key}`);
-    }
+  const expectedIgnores = published ? ["dist/**"] : undefined;
+  if (!isEqual(config.lint?.ignorePatterns, expectedIgnores)) {
+    violations.push("lint.ignorePatterns");
   }
-  const allowedFmt =
-    isEqual(config.fmt, baselineFmt) ||
-    (!published && isEqual(config.fmt, { ...baselineFmt, ignorePatterns: ["test/fixtures/**"] }));
-  if (!allowedFmt) {
-    violations.push("fmt");
+  if (!isEqual(config.lint?.overrides, expectedLint.overrides)) {
+    violations.push("lint.overrides");
+  }
+  if (
+    !isEqual(config.lint?.rules?.["vitest/no-standalone-expect"], expectedLint.rules?.["vitest/no-standalone-expect"])
+  ) {
+    violations.push("lint.rules.vitest/no-standalone-expect");
+  }
+  const fmtConfig = config.fmt as { ignorePatterns?: unknown } | undefined;
+  const allowedFmtIgnores =
+    isEqual(fmtConfig?.ignorePatterns, baselineFmt.ignorePatterns) ||
+    (!published && isEqual(fmtConfig?.ignorePatterns, [...baselineFmt.ignorePatterns, "test/fixtures/**"]));
+  if (!allowedFmtIgnores) {
+    violations.push("fmt.ignorePatterns");
   }
   if (!published) {
     if (!/^\s*export default packageViteConfig\(\s*import\.meta\.url(?:\s*,|\s*\))/m.test(source)) {
@@ -532,6 +617,31 @@ describe("the package manifests", () => {
 });
 
 describe("the lint configuration", () => {
+  it("passes the shared vite-config-policy across all workspace configs", async () => {
+    const configs = viteConfigPolicyEntries(packages);
+    const previousRoot = process.env.AGENT_KIT_PNPM_LIST_ROOT;
+    const previousJson = process.env.AGENT_KIT_PNPM_LIST_JSON;
+    process.env.AGENT_KIT_PNPM_LIST_ROOT = root;
+    process.env.AGENT_KIT_PNPM_LIST_JSON = pnpmListJson(root);
+    let result;
+    try {
+      result = await checkViteConfigPolicy({ root, configs, loadConfig: loadConfigForPolicy });
+    } finally {
+      if (previousRoot === undefined) {
+        delete process.env.AGENT_KIT_PNPM_LIST_ROOT;
+      } else {
+        process.env.AGENT_KIT_PNPM_LIST_ROOT = previousRoot;
+      }
+      if (previousJson === undefined) {
+        delete process.env.AGENT_KIT_PNPM_LIST_JSON;
+      } else {
+        process.env.AGENT_KIT_PNPM_LIST_JSON = previousJson;
+      }
+    }
+    expect(result.problems).toEqual([]);
+    expect(result.configs).toHaveLength(Object.keys(configs).length);
+  }, 60_000);
+
   it.each(packages.map(({ folder, private: isPrivate }) => [folder, isPrivate !== true] as const))(
     "of %s uses the unified shared config and boundary rules",
     async (folder, published) => {
@@ -543,7 +653,7 @@ describe("the lint configuration", () => {
     30_000
   );
 
-  it("rejects per-package lint rule overrides, pre-boundary overrides, and custom factories", () => {
+  it("rejects per-package overrides, unexpected ignores, missing Effect test blocks, and custom factories", () => {
     const folder = "packages/sessions";
     const configUrl = pathToFileURL(join(root, folder, "vite.config.ts")).href;
     const baseline = withBoundaryLint(baselineLint, configUrl);
@@ -551,25 +661,39 @@ describe("the lint configuration", () => {
       'import { packageViteConfig } from "../../infra/architecture/lint.ts";\nexport default packageViteConfig(import.meta.url);\n';
 
     expect(packageConfigViolations({ fmt: baselineFmt, lint: baseline }, folder, false, validSource)).toEqual([]);
-
     expect(
       packageConfigViolations(
         {
-          fmt: baselineFmt,
-          lint: { ...baseline, rules: { ...baseline.rules, complexity: ["error", { max: 40, variant: "modified" }] } }
+          fmt: { ...baselineFmt, ignorePatterns: [...baselineFmt.ignorePatterns, "test/fixtures/**"] },
+          lint: baseline
         },
         folder,
         false,
         validSource
       )
-    ).toEqual(["lint.rules"]);
+    ).toEqual([]);
+
+    expect(
+      packageConfigViolations(
+        {
+          fmt: baselineFmt,
+          lint: {
+            ...baseline,
+            rules: { ...baseline.rules, "vitest/no-standalone-expect": "error" }
+          }
+        },
+        folder,
+        false,
+        validSource
+      )
+    ).toEqual(["lint.rules.vitest/no-standalone-expect"]);
 
     expect(
       packageConfigViolations(
         {
           fmt: baselineFmt,
           lint: withBoundaryLint(
-            { ...baselineLint, overrides: [{ files: ["src/**/*.ts"], rules: { complexity: "off" } }] },
+            { ...baselineLint, overrides: [{ files: ["src/**/*.ts"], rules: { "no-console": "error" } }] },
             configUrl
           )
         },
@@ -578,18 +702,6 @@ describe("the lint configuration", () => {
         validSource
       )
     ).toEqual(["lint.overrides"]);
-
-    expect(
-      packageConfigViolations(
-        {
-          fmt: baselineFmt,
-          lint: { ...baseline, options: { ...baseline.options, denyWarnings: false } }
-        },
-        folder,
-        false,
-        validSource
-      )
-    ).toEqual(["lint.options"]);
 
     expect(
       packageConfigViolations(
@@ -602,12 +714,12 @@ describe("the lint configuration", () => {
 
     expect(
       packageConfigViolations(
-        { fmt: { ...baselineFmt, ignorePatterns: ["src/**"] }, lint: baseline },
+        { fmt: { ...baselineFmt, ignorePatterns: ["test/fixtures/**"] }, lint: baseline },
         folder,
         false,
         validSource
       )
-    ).toEqual(["fmt"]);
+    ).toEqual(["fmt.ignorePatterns"]);
 
     expect(
       packageConfigViolations(
@@ -646,14 +758,14 @@ describe("the lint configuration", () => {
     expect(
       packageConfigViolations(
         {
-          fmt: { ...baselineFmt, ignorePatterns: ["test/fixtures/**"] },
+          fmt: { ...baselineFmt, ignorePatterns: [...baselineFmt.ignorePatterns, "test/fixtures/**"] },
           lint: publishedLint
         },
         publishedFolder,
         true,
         publishedSource
       )
-    ).toEqual(["fmt"]);
+    ).toEqual(["fmt.ignorePatterns"]);
   });
 
   it("reports a package whose lint block lacks the boundary rules", () => {

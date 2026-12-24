@@ -172,24 +172,27 @@ export function boundaryLintOf(folder: string): BoundaryLint {
   const rule = boundaries.packages[project.name];
   const base = isShell(project.name) ? [syntax.dynamicImport, ...syntax.shellEntry] : [syntax.dynamicImport];
   const policies: DependenciesPolicy[] = policiesOf(project, workspaceNames);
+  const sourceRules: OxlintOverride["rules"] = {
+    "boundaries/dependencies": error({
+      default: "disallow",
+      checkAllOrigins: true,
+      checkUnknownLocals: true,
+      checkInternals: true,
+      policies
+    }),
+    "boundaries/no-unknown-files": "error",
+    "eslint-js/no-restricted-syntax": error(...base)
+  };
+  if (rule?.nodeBuiltins !== true) {
+    sourceRules["import/no-nodejs-modules"] = "error";
+  }
   const overrides: OxlintOverride[] = [
     {
       files: SOURCES,
       excludeFiles: [...TESTS, DECLARATIONS],
       // A package may replace the top-level plugin list; the Node boundary rule still needs its built-in plugin.
       plugins: ["import"],
-      rules: {
-        "boundaries/dependencies": error({
-          default: "disallow",
-          checkAllOrigins: true,
-          checkUnknownLocals: true,
-          checkInternals: true,
-          policies
-        }),
-        "boundaries/no-unknown-files": "error",
-        "import/no-nodejs-modules": rule?.nodeBuiltins === true ? "off" : "error",
-        "eslint-js/no-restricted-syntax": error(...base)
-      }
+      rules: sourceRules
     },
     ...(!boundaries.agentMarkers.packages.includes(project.name)
       ? []
@@ -263,7 +266,9 @@ export function packageViteConfig(
   } = {}
 ): UserConfig {
   const config: UserConfig = {
-    fmt: options.ignoreFixtures ? { ...sharedFmt, ignorePatterns: ["test/fixtures/**"] } : sharedFmt,
+    fmt: options.ignoreFixtures
+      ? { ...sharedFmt, ignorePatterns: [...sharedFmt.ignorePatterns, "test/fixtures/**"] }
+      : sharedFmt,
     lint: withBoundaryLint(sharedLint, configUrl)
   };
   const timeout =

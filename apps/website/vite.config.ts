@@ -42,7 +42,13 @@ export default defineConfig({
   ],
   fmt: {
     ...fmt,
-    ignorePatterns: ["src/routeTree.gen.ts", ".source/**", "content/docs/en/api/**", "content/docs/zh/api/**"]
+    ignorePatterns: [
+      ...fmt.ignorePatterns,
+      "src/routeTree.gen.ts",
+      ".source/**",
+      "content/docs/en/api/**",
+      "content/docs/zh/api/**"
+    ]
   },
   lint: defineLint({
     tailwind: {
