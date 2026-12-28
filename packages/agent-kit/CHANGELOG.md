@@ -1,5 +1,15 @@
 # Change Log - @rivus/agent-kit
 
+## 0.33.0
+
+### Minor Changes
+
+- [#416](https://github.com/PerfectPan/agent-kit/pull/416) [`690943a`](https://github.com/PerfectPan/agent-kit/commit/690943ae8932329891734e3c94d44a761f0d88c2) Thanks [@PerfectPan](https://github.com/PerfectPan)! - Add `/quota` readers for Codex, Antigravity CLI, Zhipu GLM Coding Plan, and DeepSeek balances, along with an optional `Platform.fetch` HTTP port.
+
+### Patch Changes
+
+- [#418](https://github.com/PerfectPan/agent-kit/pull/418) [`c6b82b4`](https://github.com/PerfectPan/agent-kit/commit/c6b82b4e731bb223ba2cddb9c9933568b6d667f3) Thanks [@github-actions](https://github.com/apps/github-actions)! - Update the LiteLLM price snapshot of `/cost/prices` to `2026-12-28+4a4cab0f7208aea1fc55b2d0c9475962a42af02a+53bff9fc3129`.
+
 ## 0.32.0
 
 ### Minor Changes
