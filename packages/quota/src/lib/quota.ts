@@ -1,3 +1,6 @@
+import { err, ok, type Result } from "@rivus/agent-kit-catalog/public";
+import * as z from "zod/mini";
+
 export type QuotaUnit = "tokens" | "requests" | "credits" | "USD";
 
 export type QuotaBalanceUnit = "CNY" | "USD" | "credits";
@@ -80,34 +83,28 @@ export function clampPercent(value: number): number | null {
 }
 
 /** Parses a JSON string into an unknown value, returning `QuotaInvalidResponse` on malformed JSON. */
-export function parseQuotaJson(
-  provider: string,
-  body: string
-): { readonly ok: true; readonly value: unknown } | { readonly ok: false; readonly error: QuotaError } {
+export function parseQuotaJson(provider: string, body: string): Result<unknown, QuotaError> {
   try {
-    return { ok: true, value: JSON.parse(body) as unknown };
+    return ok(JSON.parse(body) as unknown);
   } catch {
-    return {
-      ok: false,
-      error: { _tag: "QuotaInvalidResponse", provider, message: "response body is not valid JSON" }
-    };
+    return err({ _tag: "QuotaInvalidResponse", provider, message: "response body is not valid JSON" });
   }
 }
 
-/** Parses a JSON string and validates it with a `zod/mini` schema-like safeParse function. */
-export function parseQuotaPayload<T>(
+/** Parses a JSON string and validates it with a `zod/mini` schema. */
+export function parseQuotaPayload<S extends z.core.$ZodType>(
   provider: string,
   body: string,
-  safeParse: (value: unknown) => { readonly success: true; readonly data: T } | { readonly success: false },
+  schema: S,
   mismatchMessage: string
-): { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: QuotaError } {
+): Result<z.output<S>, QuotaError> {
   const json = parseQuotaJson(provider, body);
   if (!json.ok) {
     return json;
   }
-  const parsed = safeParse(json.value);
+  const parsed = z.safeParse(schema, json.value);
   if (!parsed.success) {
-    return { ok: false, error: { _tag: "QuotaInvalidResponse", provider, message: mismatchMessage } };
+    return err({ _tag: "QuotaInvalidResponse", provider, message: mismatchMessage });
   }
-  return { ok: true, value: parsed.data };
+  return ok(parsed.data);
 }

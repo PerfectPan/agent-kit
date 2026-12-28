@@ -1,7 +1,17 @@
 import { definedFields, ok, type Result } from "@rivus/agent-kit-catalog/public";
 import * as z from "zod/mini";
 
-import { parseQuotaPayload, type QuotaBalance, type QuotaError, type QuotaReading } from "../value-objects/quota.js";
+import {
+  parseQuotaPayload,
+  type QuotaBalance,
+  type QuotaError,
+  type QuotaReadOptions,
+  type QuotaReading
+} from "./quota.js";
+
+const DEEPSEEK_BASE_URL = "https://api.deepseek.com";
+
+export const DEEPSEEK_QUOTA_ID = "deepseek";
 
 const DecimalString = z.string().check(z.regex(/^-?\d+(?:\.\d+)?$/));
 
@@ -25,18 +35,19 @@ function parseDecimal(value: string | undefined): number | undefined {
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
+export function deepSeekEndpoint(options?: QuotaReadOptions): string {
+  const override = options?.credentials?.baseUrl;
+  const base = override !== undefined && override !== "" ? override.replace(/\/+$/, "") : DEEPSEEK_BASE_URL;
+  return base.endsWith("/user/balance") ? base : `${base}/user/balance`;
+}
+
 /** Parses a DeepSeek `GET /user/balance` JSON response. */
 export function parseDeepSeekBalanceResponse(
   provider: string,
   body: string,
   observedAtMs: number
 ): Result<QuotaReading, QuotaError> {
-  const parsed = parseQuotaPayload(
-    provider,
-    body,
-    (value) => z.safeParse(DeepSeekBalanceResponse, value),
-    "response does not match balance schema"
-  );
+  const parsed = parseQuotaPayload(provider, body, DeepSeekBalanceResponse, "response does not match balance schema");
   if (!parsed.ok) {
     return parsed;
   }

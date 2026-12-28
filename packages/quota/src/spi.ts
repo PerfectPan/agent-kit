@@ -12,8 +12,8 @@ export {
   type QuotaSource,
   type QuotaUnit,
   type QuotaWindow
-} from "./domain/quota/value-objects/quota.js";
-export { type QuotaAdapter, type QuotaPlatform, type QuotaServiceTable } from "./application/spi.js";
-export { QuotaAbortedError, raceAbort, withQuotaDeadline } from "./application/services/deadline.js";
-export { findExecutableCandidates, isEaccesError } from "./application/services/executable.js";
-export { DEFAULT_QUOTA_TIMEOUT_MS } from "./application/services/http.js";
+} from "./lib/quota.js";
+export { type QuotaAdapter, type QuotaPlatform, type QuotaServiceTable } from "./infra/read-quota.js";
+export { QuotaAbortedError, raceAbort, withQuotaDeadline } from "./infra/deadline.js";
+export { findExecutableCandidates, isEaccesError } from "./infra/executable.js";
+export { DEFAULT_QUOTA_TIMEOUT_MS } from "./infra/http.js";

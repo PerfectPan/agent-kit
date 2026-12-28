@@ -1,7 +1,7 @@
 import * as z from "zod/mini";
 
-import type { QuotaPlatform } from "../spi.js";
 import { QuotaAbortedError, raceAbort } from "./deadline.js";
+import type { QuotaPlatform } from "./read-quota.js";
 
 const EaccesCode = z.looseObject({ code: z.literal("EACCES") });
 

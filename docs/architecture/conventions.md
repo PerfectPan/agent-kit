@@ -12,6 +12,7 @@ Start from the knowledge and the invariants, not from the file you want to write
 | discovery | `@rivus/agent-kit-discovery` | Supporting | Installation detection and probe recipe interfaces |
 | sessions | `@rivus/agent-kit-sessions` | Core | Session, transcript and usage models; reading and decoding use cases |
 | cost | `@rivus/agent-kit-cost` | Supporting | Pricing formulas and summaries over injected price tables; the LiteLLM price snapshot |
+| quota | `@rivus/agent-kit-quota` | Technical | Stateless quota/balance types, `zod/mini` codecs, HTTP/CLI helpers, and DeepSeek/Zhipu adapters |
 | harness | `@rivus/agent-kit-harness` | Core | Extension strategies, hook and install interfaces, plans and the ledger |
 | acp | `@rivus/agent-kit-acp` | Supporting | ACP profile interfaces, sessions and bindings |
 | lease, lanes | `@rivus/agent-kit-collab` | Generic | Mutual exclusion and scheduling between agents |
@@ -64,6 +65,11 @@ Agent-specific code lives in providers. A domain `adapters/` folder holds only s
 and renderers. The five such folders are harness lifecycle (hook payloads), sessions transcript (ACP updates),
 sessions usage (usage lines), cost pricing (LiteLLM price lists) and discovery installation (version output).
 They are pure. The `layer` rule prevents the model layer from importing them. They are the only domain layer allowed schema dependencies such as `zod/mini`.
+
+Contexts declared with `kind: "technical"` in `boundaries.ts` (such as `quota`) bridge external mechanisms without a
+domain model: they keep only `lib/` (pure value types and `zod/mini` codecs; no IO or `Platform`) and `infra/`
+(`Platform`-backed drivers, SPI interfaces, and dispatch) beside `public.ts` / `spi.ts`. Any `domain/`, `application/`,
+or stray non-entry file under `src/` is rejected by `[context-kind]`.
 
 | Layer | Responsibility | Boundary enforcement |
 | --- | --- | --- |
@@ -414,7 +420,7 @@ dependency. [`lint.ts`](../../infra/architecture/lint.ts) generates each package
 
 | Check | Authority and evidence |
 | --- | --- |
-| `layer`, `package-dependency`, `types-only`, `external-dependency`, `deep-import`, `relative-escape`, `public-entry`, `spi-import`, `effect` | Boundary manifest and generated import policies; `lint-cases.ts`, `spi-cases.ts`, `sibling-entry-cases.ts`, `lib-cases.ts` |
+| `layer`, `context-kind`, `package-dependency`, `types-only`, `external-dependency`, `deep-import`, `relative-escape`, `public-entry`, `spi-import`, `effect` | Boundary manifest and generated import policies; `lint-cases.ts`, `spi-cases.ts`, `sibling-entry-cases.ts`, `lib-cases.ts` |
 | `provider-entry`, `shell-entry` | `lint.ts`; provider cases and shell cases in `lint-cases.ts` |
 | `node-builtin`, `dynamic-import`, `source-file`, `parse`, `unresolved` | Built-in Node rule, syntax selectors, parser and resolver; `lint-cases.ts` |
 | `undeclared-package`, entry files/exports, workspace dependencies, test-only dependencies, production cycles, forbidden barrels and policies folders | `manifest.test.ts`; unknown source packages also fail lint |

@@ -1,8 +1,10 @@
 import { err, ok, type Result } from "@rivus/agent-kit-catalog/public";
 import type { PlatformHttpRequest, PlatformHttpResponse } from "@rivus/agent-kit-platform/public";
 
-import type { QuotaError, QuotaReadOptions, QuotaReading } from "../../domain/quota/value-objects/quota.js";
-import type { QuotaAdapter, QuotaPlatform } from "../spi.js";
+import { DEEPSEEK_QUOTA_ID, deepSeekEndpoint, parseDeepSeekBalanceResponse } from "../lib/deepseek.js";
+import type { QuotaError, QuotaReadOptions, QuotaReading } from "../lib/quota.js";
+import { ZHIPU_QUOTA_ID, parseZhipuQuotaResponse, zhipuEndpoint } from "../lib/zhipu.js";
+import type { QuotaAdapter, QuotaPlatform } from "./read-quota.js";
 
 export const DEFAULT_QUOTA_TIMEOUT_MS = 8_000;
 
@@ -58,7 +60,7 @@ async function fetchQuotaJson(
   return ok(response);
 }
 
-export function createApiKeyQuotaAdapter(config: {
+function createApiKeyQuotaAdapter(config: {
   readonly provider: string;
   readonly label: string;
   readonly endpoint: (options?: QuotaReadOptions) => string;
@@ -96,3 +98,20 @@ export function createApiKeyQuotaAdapter(config: {
     }
   };
 }
+
+export const deepSeekQuotaAdapter: QuotaAdapter = createApiKeyQuotaAdapter({
+  provider: DEEPSEEK_QUOTA_ID,
+  label: "DeepSeek balance",
+  endpoint: deepSeekEndpoint,
+  authorization: (apiKey) => `Bearer ${apiKey}`,
+  parse: parseDeepSeekBalanceResponse
+});
+
+// Per zai-org/zai-coding-plugins, /api/monitor/usage/quota/limit authenticates with the bare key.
+export const zhipuQuotaAdapter: QuotaAdapter = createApiKeyQuotaAdapter({
+  provider: ZHIPU_QUOTA_ID,
+  label: "Zhipu GLM Coding Plan quota",
+  endpoint: zhipuEndpoint,
+  authorization: (apiKey) => apiKey,
+  parse: parseZhipuQuotaResponse
+});

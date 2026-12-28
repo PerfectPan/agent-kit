@@ -5,10 +5,16 @@ import {
   clampPercent,
   parseQuotaPayload,
   type QuotaError,
+  type QuotaReadOptions,
   type QuotaReading,
   type QuotaUnit,
   type QuotaWindow
-} from "../value-objects/quota.js";
+} from "./quota.js";
+
+const ZHIPU_CN_URL = "https://open.bigmodel.cn/api/monitor/usage/quota/limit";
+const ZHIPU_GLOBAL_URL = "https://api.z.ai/api/monitor/usage/quota/limit";
+
+export const ZHIPU_QUOTA_ID = "zhipu";
 
 const ZhipuLimitItem = z.looseObject({
   type: z.string(),
@@ -105,18 +111,24 @@ function mapZhipuWindow(item: z.output<typeof ZhipuLimitItem>): QuotaWindow | un
   });
 }
 
+export function zhipuEndpoint(options?: QuotaReadOptions): string {
+  const override = options?.credentials?.baseUrl;
+  if (override !== undefined && override !== "") {
+    const normalized = override.replace(/\/+$/, "");
+    return normalized.endsWith("/api/monitor/usage/quota/limit")
+      ? normalized
+      : `${normalized}/api/monitor/usage/quota/limit`;
+  }
+  return options?.credentials?.region === "global" ? ZHIPU_GLOBAL_URL : ZHIPU_CN_URL;
+}
+
 /** Parses a Zhipu BigModel / Z.ai GLM Coding Plan `/api/monitor/usage/quota/limit` JSON payload. */
 export function parseZhipuQuotaResponse(
   provider: string,
   body: string,
   observedAtMs: number
 ): Result<QuotaReading, QuotaError> {
-  const parsed = parseQuotaPayload(
-    provider,
-    body,
-    (value) => z.safeParse(ZhipuResponse, value),
-    "response does not match quota limit schema"
-  );
+  const parsed = parseQuotaPayload(provider, body, ZhipuResponse, "response does not match quota limit schema");
   if (!parsed.ok) {
     return parsed;
   }

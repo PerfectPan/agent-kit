@@ -35,6 +35,7 @@ export interface Policy {
 const MANIFEST = "infra/architecture/boundaries.ts";
 /** `adapters` comes first: its folder sits inside `domain/`, and the first matching element wins. */
 export const LAYERS: readonly Layer[] = ["adapters", "domain", "application", "infra", "lib"];
+const TECHNICAL_LAYERS: readonly Layer[] = ["infra", "lib"];
 const EFFECT_MODULES = [...boundaries.effect.modules];
 const EFFECT_ENTRY = boundaries.effect.workspaceEntry.slice(1);
 export const IMPORT_TYPE = "import-type";
@@ -196,7 +197,8 @@ function forbiddenByDefault(project: Project, rule: PackageRule, workspaceNames:
 }
 
 function allowed(project: Project, rule: PackageRule, targets: Map<string, Target>): Policy[] {
-  const kinds = ["src", ...LAYERS] as const;
+  const activeLayers: readonly Layer[] = rule.kind === "technical" ? TECHNICAL_LAYERS : LAYERS;
+  const kinds = ["src", ...activeLayers] as const;
   const workspace = kinds.flatMap((kind): Policy[] => {
     const mode = kind === "src" ? "any" : boundaries.layers[kind].workspace;
     const hidden = kind === "src" ? [] : (boundaries.layers[kind].hidden ?? []);
@@ -219,10 +221,22 @@ function allowed(project: Project, rule: PackageRule, targets: Map<string, Targe
   });
   const effectPaths = effectPathsOf(project);
   return [
-    { from: element(project, "src"), allow: { to: local(project) } },
-    ...LAYERS.map((layer): Policy => ({
+    {
+      from: element(project, "src"),
+      allow: {
+        to:
+          rule.kind === "technical"
+            ? [local(project, "src"), ...TECHNICAL_LAYERS.map((target) => local(project, target))]
+            : local(project)
+      }
+    },
+    ...activeLayers.map((layer): Policy => ({
       from: element(project, layer),
-      allow: { to: boundaries.layers[layer].layers.map((target) => local(project, target)) }
+      allow: {
+        to: boundaries.layers[layer].layers
+          .filter((target) => activeLayers.includes(target))
+          .map((target) => local(project, target))
+      }
     })),
     ...workspace,
     ...npm,

@@ -13,7 +13,16 @@
  */
 export type Layer = "domain" | "adapters" | "application" | "infra" | "lib";
 
+/**
+ * Context layout kind: `business` (default) allows all layers (`domain/`, `adapters/`, `application/`, `infra/`,
+ * `lib/`); `technical` holds only `lib/` (pure types and `zod/mini` codecs) and `infra/` (IO, ports, and drivers),
+ * refusing `domain/`, `application/`, and stray non-entry files under `[context-kind]`.
+ */
+type ContextKind = "business" | "technical";
+
 export interface PackageRule {
+  /** Context kind; omitted defaults to `"business"`. */
+  readonly kind?: ContextKind;
   /** Entries this package exposes to siblings with dependsOn access; SPI access is declared separately. */
   readonly siblingEntries: readonly string[];
   /** Workspace packages this package may import through their declared sibling entries. */
@@ -250,6 +259,7 @@ export const boundaries: BoundaryRules = {
     // quota is plain TS with optional Platform.fetch and process runners; zhipu and deepseek live in the context
     // because they are model-platform billing providers rather than coding agents.
     [QUOTA]: {
+      kind: "technical",
       siblingEntries: ["public"],
       spi: true,
       dependsOn: [CATALOG, PLATFORM],

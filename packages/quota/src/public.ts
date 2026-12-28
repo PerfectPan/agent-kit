@@ -1,7 +1,7 @@
-export { readQuota } from "./application/use-cases/read-quota.js";
-export { DEEPSEEK_QUOTA_ID, deepSeekQuotaAdapter } from "./application/services/deepseek.js";
-export { ZHIPU_QUOTA_ID, zhipuQuotaAdapter } from "./application/services/zhipu.js";
-export type { QuotaAdapter, QuotaPlatform, QuotaServiceTable } from "./application/spi.js";
+export { readQuota, type QuotaAdapter, type QuotaPlatform, type QuotaServiceTable } from "./infra/read-quota.js";
+export { deepSeekQuotaAdapter, zhipuQuotaAdapter } from "./infra/http.js";
+export { DEEPSEEK_QUOTA_ID } from "./lib/deepseek.js";
+export { ZHIPU_QUOTA_ID } from "./lib/zhipu.js";
 export type {
   QuotaBalance,
   QuotaBalanceUnit,
@@ -13,4 +13,4 @@ export type {
   QuotaSource,
   QuotaUnit,
   QuotaWindow
-} from "./domain/quota/value-objects/quota.js";
+} from "./lib/quota.js";

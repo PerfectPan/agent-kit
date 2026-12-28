@@ -1,6 +1,6 @@
 import { err, type Result } from "@rivus/agent-kit-catalog/public";
 
-import type { QuotaError } from "../../domain/quota/value-objects/quota.js";
+import type { QuotaError } from "../lib/quota.js";
 import { DEFAULT_QUOTA_TIMEOUT_MS } from "./http.js";
 
 const MAX_TIMEOUT_MS = 2_147_483_647;
