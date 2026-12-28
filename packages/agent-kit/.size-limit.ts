@@ -14,7 +14,7 @@ const nodeOnly = {
 // `pnpm size:update` sets every limit to the measured size plus headroom (scripts/lib/size-budgets.ts); do not edit them
 // by hand.
 export default [
-  { name: "@rivus/agent-kit/providers", path: "dist/providers.js", import: "*", limit: "105318 B" },
+  { name: "@rivus/agent-kit/providers", path: "dist/providers.js", import: "*", limit: "105266 B" },
   // About 33 kB of it is the ACP SDK, a dependency the measurement includes. The entry and the SDK both parse with
   // zod, which the measurement counts as well, so zod's own growth lands here.
   { name: "@rivus/agent-kit/acp", path: "dist/acp.js", import: "*", limit: "48569 B" },
@@ -39,7 +39,7 @@ export default [
   { name: "@rivus/agent-kit/node/effect", path: "dist/node/effect.js", import: "*", limit: "7386 B", ...nodeOnly },
   { name: "@rivus/agent-kit/platform", path: "dist/platform.js", import: "*", limit: "393 B" },
   { name: "@rivus/agent-kit/platform/effect", path: "dist/platform/effect.js", import: "*", limit: "472 B" },
-  { name: "@rivus/agent-kit/quota", path: "dist/quota.js", import: "*", limit: "14290 B" },
+  { name: "@rivus/agent-kit/quota", path: "dist/quota.js", import: "*", limit: "14301 B" },
   // The hidden spellings' starts accept preceding escapes — JSON, URL encoding and ANSI SGR sequences — which adds
   // alternation branches to the built regexes, and the credential shapes (provider prefixes, JWTs, Slack webhooks,
   // labelled assignments, authorization values and URL passwords) add their patterns and the filters that keep code.
@@ -52,9 +52,9 @@ export default [
   // The claude-code summarize pass, the streaming time merge and the prompts rule grow /sessions and /transcript,
   // and the prompts conformance check grows /testing; the Codex and Grok passes and their shared record dispatches
   // grow all three.
-  { name: "@rivus/agent-kit/sessions", path: "dist/sessions.js", import: "*", limit: "76733 B" },
-  { name: "@rivus/agent-kit/testing", path: "dist/testing.js", import: "*", limit: "29571 B", ...nodeOnly },
+  { name: "@rivus/agent-kit/sessions", path: "dist/sessions.js", import: "*", limit: "76719 B" },
+  { name: "@rivus/agent-kit/testing", path: "dist/testing.js", import: "*", limit: "29585 B", ...nodeOnly },
   { name: "@rivus/agent-kit/testing/effect", path: "dist/testing/effect.js", import: "*", limit: "2485 B" },
-  { name: "@rivus/agent-kit/transcript", path: "dist/transcript.js", import: "*", limit: "76813 B" },
-  { name: "@rivus/agent-kit/transcript/usage", path: "dist/transcript/usage.js", import: "*", limit: "33937 B" }
+  { name: "@rivus/agent-kit/transcript", path: "dist/transcript.js", import: "*", limit: "76899 B" },
+  { name: "@rivus/agent-kit/transcript/usage", path: "dist/transcript/usage.js", import: "*", limit: "33939 B" }
 ] satisfies SizeLimitConfig;

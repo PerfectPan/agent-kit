@@ -1,4 +1,4 @@
-import { type ByteRange, type Line, splitLines } from "@rivus/agent-kit-platform/public";
+import { type ByteRange, concatBytes, type Line, splitLines } from "@rivus/agent-kit-platform/public";
 import type { SessionPlatform } from "../../spi.js";
 
 export interface ReadOptions {
@@ -66,16 +66,7 @@ export async function readBytes(
   }
   options.progress?.add(length);
   options.signal?.throwIfAborted();
-  if (chunks.length === 1) {
-    return chunks[0]!;
-  }
-  const out = new Uint8Array(length);
-  let at = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, at);
-    at += chunk.byteLength;
-  }
-  return out;
+  return concatBytes(chunks, length);
 }
 
 /** The whole file as UTF-8 text, without a leading byte order mark. */

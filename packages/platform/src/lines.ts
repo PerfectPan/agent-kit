@@ -21,7 +21,11 @@ export interface SplitLinesOptions {
   readonly startLine?: number;
 }
 
-function concat(parts: Uint8Array[], length: number): Uint8Array {
+/** Concatenates byte chunks of total `length` bytes, returning the single chunk as-is when only one is given. */
+export function concatBytes(parts: readonly Uint8Array[], length: number): Uint8Array {
+  if (parts.length === 1) {
+    return parts[0]!;
+  }
   const out = new Uint8Array(length);
   let at = 0;
   for (const part of parts) {
@@ -72,7 +76,7 @@ export async function* splitLines(
     let newline = chunk.indexOf(LF);
     while (newline !== -1) {
       const head = chunk.subarray(start, newline);
-      const bytes = pendingLength === 0 ? head : concat([...pending, head], pendingLength + head.byteLength);
+      const bytes = pendingLength === 0 ? head : concatBytes([...pending, head], pendingLength + head.byteLength);
       pending = [];
       pendingLength = 0;
       yield toLine(bytes, true);
@@ -86,6 +90,6 @@ export async function* splitLines(
     }
   }
   if (pendingLength > 0) {
-    yield toLine(concat(pending, pendingLength), false);
+    yield toLine(concatBytes(pending, pendingLength), false);
   }
 }
