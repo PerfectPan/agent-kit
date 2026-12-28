@@ -42,12 +42,27 @@ export async function readBytes(
   range?: ByteRange,
   options: ReadOptions = {}
 ): Promise<Uint8Array> {
+  const maxBytes = range?.end === undefined ? undefined : Math.max(0, range.end - range.start);
+  if (maxBytes === 0) {
+    options.signal?.throwIfAborted();
+    options.progress?.add(0);
+    options.signal?.throwIfAborted();
+    return new Uint8Array(0);
+  }
   const chunks: Uint8Array[] = [];
   let length = 0;
   for await (const chunk of abortable(platform.fs.read(path, range), options.signal)) {
-    // Copy: a producer may reuse its chunk buffer after the next pull. Buffer#slice returns a view, not a copy.
-    chunks.push(Uint8Array.prototype.slice.call(chunk));
-    length += chunk.byteLength;
+    const remaining = maxBytes === undefined ? undefined : maxBytes - length;
+    const exceeded = remaining !== undefined && chunk.byteLength > remaining;
+    const slice = exceeded ? chunk.subarray(0, remaining) : chunk;
+    if (slice.byteLength > 0) {
+      // Copy: a producer may reuse its chunk buffer after the next pull. Buffer#slice returns a view, not a copy.
+      chunks.push(Uint8Array.prototype.slice.call(slice));
+      length += slice.byteLength;
+    }
+    if (exceeded) {
+      break;
+    }
   }
   options.progress?.add(length);
   options.signal?.throwIfAborted();

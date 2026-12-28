@@ -10,13 +10,16 @@ import {
   type QuotaReading,
   type QuotaWindow
 } from "@rivus/agent-kit-quota/spi";
-import { joinPath } from "@rivus/agent-kit-sessions/spi";
+import { joinPath, readBytes, walkFiles } from "@rivus/agent-kit-sessions/spi";
 import * as z from "zod/mini";
 
 import { CODEX_ID, CODEX_SESSIONS_DIR } from "../facts.js";
 import { CODEX_SESSION_FILES } from "../layout.js";
 import { normalizeCodexPlan, pushCodexRateLimitBucket } from "./format.js";
-import { readTailText } from "./tail.js";
+
+/** Maximum bytes read from the tail of each rollout JSONL file during fallback. */
+const TAIL_READ_BYTES = 512 * 1024;
+const NEWLINE_BYTE = 0x0a;
 
 const LogWindow = z.looseObject({
   used_percent: z.number(),
@@ -67,10 +70,30 @@ interface FoundRateLimitEvent {
   readonly observedAtMs: number;
 }
 
-function throwIfAborted(signal: AbortSignal): void {
-  if (signal.aborted) {
-    throw new QuotaAbortedError();
+async function readTailText(
+  platform: QuotaPlatform,
+  file: { readonly path: string; readonly size: number },
+  signal: AbortSignal
+): Promise<string> {
+  if (file.size <= 0) {
+    return "";
   }
+  const rawStart = Math.max(0, file.size - TAIL_READ_BYTES);
+  const readStart = rawStart > 0 ? rawStart - 1 : 0;
+  const buf = await raceAbort(readBytes(platform, file.path, { start: readStart, end: file.size }, { signal }), signal);
+  if (buf.byteLength === 0) {
+    return "";
+  }
+  const decoder = new TextDecoder();
+  if (rawStart === 0) {
+    return decoder.decode(buf);
+  }
+  const decoded = decoder.decode(buf.subarray(1));
+  if (buf[0] === NEWLINE_BYTE) {
+    return decoded;
+  }
+  const firstNewline = decoded.indexOf("\n");
+  return firstNewline >= 0 ? decoded.slice(firstNewline + 1) : "";
 }
 
 async function pushRolloutStat(
@@ -79,6 +102,9 @@ async function pushRolloutStat(
   out: RankedJsonl[],
   signal: AbortSignal
 ): Promise<void> {
+  if (signal.aborted) {
+    throw new QuotaAbortedError();
+  }
   try {
     const stat = await raceAbort(platform.fs.stat(full), signal);
     if (stat?.kind === "file") {
@@ -89,37 +115,6 @@ async function pushRolloutStat(
       throw error;
     }
     // Skip unreadable individual rollout files.
-  }
-}
-
-async function collectNewestRollouts(
-  platform: QuotaPlatform,
-  dir: string,
-  depth: number,
-  out: RankedJsonl[],
-  signal: AbortSignal
-): Promise<void> {
-  if (depth > 5) {
-    return;
-  }
-  throwIfAborted(signal);
-  let entries;
-  try {
-    entries = await raceAbort(platform.fs.list(dir), signal);
-  } catch (error) {
-    if (error instanceof QuotaAbortedError) {
-      throw error;
-    }
-    return;
-  }
-  for (const entry of entries) {
-    throwIfAborted(signal);
-    const full = joinPath(dir, entry.name);
-    if (entry.kind === "dir") {
-      await collectNewestRollouts(platform, full, depth + 1, out, signal);
-    } else if (entry.kind === "file" && CODEX_SESSION_FILES.match(entry.name)) {
-      await pushRolloutStat(platform, full, out, signal);
-    }
   }
 }
 
@@ -306,8 +301,26 @@ export async function readCodexFromLogs(
         message: "no Codex sessions directory found for fallback"
       });
     }
+    let paths: string[];
+    try {
+      paths = await raceAbort(
+        walkFiles(platform, sessionsDir, CODEX_SESSION_FILES, { signal: stepSignal, onError: () => undefined }),
+        stepSignal
+      );
+    } catch (error) {
+      if (error instanceof QuotaAbortedError || stepSignal.aborted) {
+        throw error;
+      }
+      return err({
+        _tag: "QuotaUnavailable",
+        provider: CODEX_ID,
+        message: error instanceof Error ? error.message : String(error)
+      });
+    }
     const files: RankedJsonl[] = [];
-    await collectNewestRollouts(platform, sessionsDir, 0, files, stepSignal);
+    for (const path of paths) {
+      await pushRolloutStat(platform, path, files, stepSignal);
+    }
     const newest = files.toSorted((a, b) => b.mtimeMs - a.mtimeMs).slice(0, 8);
     const bestByKey = await scanNewestLogEvents(platform, newest, stepSignal);
     if (bestByKey.size === 0) {

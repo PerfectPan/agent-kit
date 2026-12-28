@@ -26,6 +26,32 @@ describe("readBytes", () => {
     };
     expect(new TextDecoder().decode(await readBytes(platform, "/f"))).toBe("aabb");
   });
+
+  it("caps reads at range.end - range.start and closes the underlying iterator", async () => {
+    let returned = false;
+    const platform: SessionPlatform = {
+      fs: {
+        async stat() {
+          return undefined;
+        },
+        async list() {
+          return [];
+        },
+        read: () => ({
+          [Symbol.asyncIterator]: () => ({
+            next: async () => ({ done: false, value: new TextEncoder().encode("abc") }),
+            return: async () => {
+              returned = true;
+              return { done: true, value: undefined };
+            }
+          })
+        })
+      }
+    };
+    const bytes = await readBytes(platform, "/f", { start: 0, end: 5 });
+    expect(new TextDecoder().decode(bytes)).toBe("abcab");
+    expect(returned).toBe(true);
+  });
 });
 
 describe("readLines", () => {
