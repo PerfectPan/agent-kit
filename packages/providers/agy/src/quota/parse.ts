@@ -12,71 +12,74 @@ import {
 
 import { AGY_ID } from "../facts.js";
 
+const optStr = z.optional(z.nullable(z.string()));
+const optNum = z.optional(z.nullable(z.number()));
+const optBool = z.optional(z.nullable(z.boolean()));
+
 const AgyBucketSchema = z.looseObject({
-  id: z.optional(z.nullable(z.string())),
-  bucket_id: z.optional(z.nullable(z.string())),
-  bucketId: z.optional(z.nullable(z.string())),
-  display_name: z.optional(z.nullable(z.string())),
-  displayName: z.optional(z.nullable(z.string())),
-  name: z.optional(z.nullable(z.string())),
-  window: z.optional(z.nullable(z.string())),
-  window_seconds: z.optional(z.nullable(z.number())),
-  windowSeconds: z.optional(z.nullable(z.number())),
-  remaining_fraction: z.optional(z.nullable(z.number())),
-  remainingFraction: z.optional(z.nullable(z.number())),
-  remaining_amount: z.optional(z.nullable(z.number())),
-  remainingAmount: z.optional(z.nullable(z.number())),
-  reset_time: z.optional(z.nullable(z.string())),
-  resetTime: z.optional(z.nullable(z.string())),
-  reset_in_seconds: z.optional(z.nullable(z.number())),
-  resetInSeconds: z.optional(z.nullable(z.number())),
-  disabled: z.optional(z.nullable(z.boolean()))
+  id: optStr,
+  bucket_id: optStr,
+  bucketId: optStr,
+  display_name: optStr,
+  displayName: optStr,
+  name: optStr,
+  window: optStr,
+  window_seconds: optNum,
+  windowSeconds: optNum,
+  remaining_fraction: optNum,
+  remainingFraction: optNum,
+  remaining_amount: optNum,
+  remainingAmount: optNum,
+  reset_time: optStr,
+  resetTime: optStr,
+  reset_in_seconds: optNum,
+  resetInSeconds: optNum,
+  disabled: optBool
 });
 
 const AgyGroupSchema = z.looseObject({
-  id: z.optional(z.nullable(z.string())),
-  group_name: z.optional(z.nullable(z.string())),
-  display_name: z.optional(z.nullable(z.string())),
-  displayName: z.optional(z.nullable(z.string())),
-  name: z.optional(z.nullable(z.string())),
+  id: optStr,
+  group_name: optStr,
+  display_name: optStr,
+  displayName: optStr,
+  name: optStr,
   buckets: z.optional(z.nullable(z.array(AgyBucketSchema)))
 });
 
 const AgyCreditsSchema = z.union([
   z.number(),
   z.looseObject({
-    remaining: z.optional(z.nullable(z.number())),
-    remaining_credits: z.optional(z.nullable(z.number())),
-    available: z.optional(z.nullable(z.boolean()))
+    remaining: optNum,
+    remaining_credits: optNum,
+    available: optBool
   })
 ]);
 
 const agyIdentityFields = {
-  plan: z.optional(z.nullable(z.string())),
-  plan_tier: z.optional(z.nullable(z.string())),
-  plan_name: z.optional(z.nullable(z.string())),
-  user_tier: z.optional(z.nullable(z.string())),
-  email: z.optional(z.nullable(z.string())),
-  account: z.optional(z.nullable(z.string()))
+  plan: optStr,
+  plan_tier: optStr,
+  plan_name: optStr,
+  user_tier: optStr,
+  email: optStr,
+  account: optStr
 };
 
 const AgyUsageResponse = z.looseObject({
   ...agyIdentityFields,
   groups: z.optional(z.nullable(z.array(AgyGroupSchema))),
   buckets: z.optional(z.nullable(z.array(AgyBucketSchema))),
-  quota: z.optional(z.nullable(z.record(z.string(), AgyBucketSchema))),
   credits: z.optional(z.nullable(AgyCreditsSchema)),
-  remaining_credits: z.optional(z.nullable(z.number()))
+  remaining_credits: optNum
 });
 
 const AgyCommandEnvelope = z.looseObject({
-  status: z.optional(z.nullable(z.string())),
-  error: z.optional(z.nullable(z.string())),
+  status: optStr,
+  error: optStr,
   ...agyIdentityFields,
   command: z.optional(
     z.nullable(
       z.looseObject({
-        name: z.optional(z.nullable(z.string())),
+        name: optStr,
         data: z.optional(z.unknown())
       })
     )
@@ -194,29 +197,15 @@ function extractAgyCredits(data: z.output<typeof AgyUsageResponse>): QuotaBalanc
   if (typeof credits === "number" && Number.isFinite(credits)) {
     return [{ id: "credits", unit: "credits", available: credits > 0, unlimited: false, remaining: credits }];
   }
-  let availableOverride: boolean | undefined;
-  if (typeof credits === "object" && credits !== null) {
-    availableOverride = credits.available ?? undefined;
-    const remaining = credits.remaining ?? credits.remaining_credits ?? undefined;
-    if (remaining !== undefined && Number.isFinite(remaining)) {
-      return [
-        { id: "credits", unit: "credits", available: availableOverride ?? remaining > 0, unlimited: false, remaining }
-      ];
-    }
+  const creditObj = typeof credits === "object" && credits !== null ? credits : undefined;
+  const availableOverride = creditObj?.available ?? undefined;
+  const remaining = creditObj?.remaining ?? creditObj?.remaining_credits ?? data.remaining_credits ?? undefined;
+  if (remaining === undefined || !Number.isFinite(remaining)) {
+    return [];
   }
-  const fallback = data.remaining_credits;
-  if (fallback !== undefined && fallback !== null && Number.isFinite(fallback)) {
-    return [
-      {
-        id: "credits",
-        unit: "credits",
-        available: availableOverride ?? fallback > 0,
-        unlimited: false,
-        remaining: fallback
-      }
-    ];
-  }
-  return [];
+  return [
+    { id: "credits", unit: "credits", available: availableOverride ?? remaining > 0, unlimited: false, remaining }
+  ];
 }
 
 function extractAgyWindows(data: z.output<typeof AgyUsageResponse>, observedAtMs: number): QuotaWindow[] {
@@ -242,19 +231,11 @@ function extractAgyWindows(data: z.output<typeof AgyUsageResponse>, observedAtMs
       windows.push(mapped);
     }
   }
-  if (data.quota !== undefined && data.quota !== null) {
-    for (const [key, bucket] of Object.entries(data.quota)) {
-      const mapped = mapBucket(bucket, undefined, key, observedAtMs);
-      if (mapped !== undefined) {
-        windows.push(mapped);
-      }
-    }
-  }
   return windows;
 }
 
 function hasQuotaContainer(data: z.output<typeof AgyUsageResponse>): boolean {
-  return [data.groups, data.buckets, data.quota, data.credits, data.remaining_credits].some(
+  return [data.groups, data.buckets, data.credits, data.remaining_credits].some(
     (value) => value !== undefined && value !== null
   );
 }

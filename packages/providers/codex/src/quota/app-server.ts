@@ -13,7 +13,7 @@ import {
 import * as z from "zod/mini";
 
 import { CODEX_ID } from "../facts.js";
-import { buildCodexWindow, mapCodexCredits, mapCodexSpendControl, normalizeCodexPlan } from "./format.js";
+import { normalizeCodexPlan, pushCodexRateLimitBucket } from "./format.js";
 import { drainStream, exchangeAppServerEnvelopes, type RpcEnvelopeData } from "./rpc.js";
 
 const CodexAccount = z.looseObject({
@@ -65,22 +65,6 @@ const GetRateLimitsResult = z.looseObject({
   rateLimitsByLimitId: z.optional(z.nullable(z.record(z.string(), RpcSnapshot)))
 });
 
-function mapRpcWindow(
-  raw: z.output<typeof RpcWindow>,
-  idPrefix: string,
-  slot: "primary" | "secondary",
-  group: string | undefined
-): QuotaWindow {
-  return buildCodexWindow({
-    idPrefix,
-    slot,
-    group,
-    usedPercent: raw.usedPercent,
-    windowMinutes: raw.windowDurationMins,
-    resetsAtSec: raw.resetsAt
-  });
-}
-
 function pushRpcSnapshot(
   snapshot: z.output<typeof RpcSnapshot>,
   idPrefix: string,
@@ -88,31 +72,33 @@ function pushRpcSnapshot(
   windows: QuotaWindow[],
   balances: QuotaBalance[]
 ): void {
-  if (snapshot.primary !== undefined && snapshot.primary !== null) {
-    windows.push(mapRpcWindow(snapshot.primary, idPrefix, "primary", group));
-  }
-  if (snapshot.secondary !== undefined && snapshot.secondary !== null) {
-    windows.push(mapRpcWindow(snapshot.secondary, idPrefix, "secondary", group));
-  }
-  if (snapshot.credits !== undefined && snapshot.credits !== null) {
-    const id = idPrefix === "" ? "credits" : `${idPrefix}:credits`;
-    const balance = mapCodexCredits(
-      id,
-      snapshot.credits.hasCredits,
-      snapshot.credits.unlimited,
-      snapshot.credits.balance
-    );
-    if (balance !== undefined) {
-      balances.push(balance);
-    }
-  }
-  const lim = snapshot.individualLimit;
-  if (lim !== undefined && lim !== null) {
-    const spend = mapCodexSpendControl(idPrefix, group, lim);
-    if (spend !== undefined) {
-      windows.push(spend);
-    }
-  }
+  const { primary, secondary, credits, individualLimit } = snapshot;
+  pushCodexRateLimitBucket(
+    {
+      idPrefix,
+      group,
+      primary:
+        primary === undefined || primary === null
+          ? null
+          : {
+              usedPercent: primary.usedPercent,
+              windowMinutes: primary.windowDurationMins,
+              resetsAtSec: primary.resetsAt
+            },
+      secondary:
+        secondary === undefined || secondary === null
+          ? null
+          : {
+              usedPercent: secondary.usedPercent,
+              windowMinutes: secondary.windowDurationMins,
+              resetsAtSec: secondary.resetsAt
+            },
+      credits: credits ?? null,
+      spend: individualLimit ?? null
+    },
+    windows,
+    balances
+  );
 }
 
 interface AccountCheckInfo {

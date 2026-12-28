@@ -89,17 +89,19 @@ describe("agyQuota", () => {
     ]);
   });
 
-  it("maps unauthenticated and API key errors", async () => {
+  it("maps unauthenticated (after >512 chars of stderr) and API key errors", async () => {
     const unauth = createMemoryPlatform({
       env: { PATH: "/opt/bin" },
       now: () => NOW,
       commands: {
-        "/opt/bin/agy": { code: 1, stderr: "Error: Please sign in to view account usage." }
+        "/opt/bin/agy": { code: 1, stderr: `${"x".repeat(600)} Error: Please sign in to view account usage.` }
       }
     });
-    expect((await agyQuota.read(unauth)).ok).toBe(false);
     const r1 = await agyQuota.read(unauth);
     expect(r1.ok ? "" : r1.error._tag).toBe("QuotaUnauthenticated");
+    if (!r1.ok && r1.error._tag === "QuotaUnauthenticated") {
+      expect(r1.error.message.length).toBeLessThanOrEqual(512);
+    }
 
     const byok = createMemoryPlatform({
       env: { PATH: "/opt/bin" },
@@ -112,7 +114,7 @@ describe("agyQuota", () => {
     expect(r2.ok ? "" : r2.error._tag).toBe("QuotaAccountUnsupported");
   });
 
-  it("accepts null optional Go fields and rejects objects with no quota container", async () => {
+  it("accepts null optional Go fields and rejects objects with only null or absent quota containers", async () => {
     const withNulls = createMemoryPlatform({
       env: { PATH: "/opt/bin" },
       now: () => NOW,
@@ -138,7 +140,14 @@ describe("agyQuota", () => {
       env: { PATH: "/opt/bin" },
       now: () => NOW,
       commands: {
-        "/opt/bin/agy": { code: 0, stdout: JSON.stringify({ error: "unexpected" }) }
+        "/opt/bin/agy": {
+          code: 0,
+          stdout: JSON.stringify({
+            error: "unexpected",
+            groups: null,
+            buckets: null
+          })
+        }
       }
     });
     const badResult = await agyQuota.read(emptyObj);
@@ -159,7 +168,7 @@ describe("agyQuota", () => {
     expect(result.ok ? "" : result.error._tag).toBe("QuotaTimeout");
   });
 
-  it("unwraps command.data envelopes with outer account fallback and rejects bad status or command name", async () => {
+  it("unwraps command.data envelopes with outer account fallback, ignores blank strings and epoch-zero reset_time, and rejects bad status or command name", async () => {
     const enveloped = createMemoryPlatform({
       env: { PATH: "/opt/bin" },
       now: () => NOW,
@@ -173,10 +182,23 @@ describe("agyQuota", () => {
             command: {
               name: "usage",
               data: {
+                plan_tier: "   ",
+                email: "",
                 groups: [
                   {
-                    group_name: "Gemini",
-                    buckets: [{ id: "5h", window: "5h", remaining_fraction: 0.75 }]
+                    group_name: "   ",
+                    name: "Gemini",
+                    buckets: [
+                      {
+                        id: "  ",
+                        bucket_id: "5h",
+                        display_name: "",
+                        window: "5h",
+                        remaining_fraction: 0.75,
+                        reset_time: "1970-01-01T00:00:00Z",
+                        reset_in_seconds: 120
+                      }
+                    ]
                   }
                 ]
               }
@@ -190,7 +212,17 @@ describe("agyQuota", () => {
     if (okResult.ok) {
       expect(okResult.value.plan).toBe("Enterprise");
       expect(okResult.value.accountId).toBe("outer@example.com");
-      expect(okResult.value.windows[0]?.remainingPercent).toBeCloseTo(75);
+      expect(okResult.value.windows).toEqual([
+        {
+          id: "Gemini:5h",
+          label: "5h",
+          group: "Gemini",
+          windowSeconds: 18_000,
+          remainingPercent: 75,
+          usedPercent: 25,
+          resetsAtMs: NOW + 120_000
+        }
+      ]);
     }
 
     const badCmd = createMemoryPlatform({
@@ -246,22 +278,7 @@ describe("agyQuota", () => {
     }
   });
 
-  it("classifies auth errors appearing after more than 512 chars of stderr", async () => {
-    const platform = createMemoryPlatform({
-      env: { PATH: "/opt/bin" },
-      now: () => NOW,
-      commands: {
-        "/opt/bin/agy": {
-          code: 1,
-          stderr: `${"x".repeat(600)} Authentication required`
-        }
-      }
-    });
-    const result = await agyQuota.read(platform);
-    expect(result.ok ? "" : result.error._tag).toBe("QuotaUnauthenticated");
-  });
-
-  it("returns QuotaTimeout when findExecutable hangs past timeoutMs", async () => {
+  it("returns QuotaTimeout when findExecutableCandidates hangs past timeoutMs", async () => {
     vi.useFakeTimers();
     const base = createMemoryPlatform({ env: { PATH: "/opt/bin" }, now: () => NOW });
     const platform = {

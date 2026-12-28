@@ -39,7 +39,7 @@ export default [
   { name: "@rivus/agent-kit/node/effect", path: "dist/node/effect.js", import: "*", limit: "7386 B", ...nodeOnly },
   { name: "@rivus/agent-kit/platform", path: "dist/platform.js", import: "*", limit: "393 B" },
   { name: "@rivus/agent-kit/platform/effect", path: "dist/platform/effect.js", import: "*", limit: "472 B" },
-  { name: "@rivus/agent-kit/quota", path: "dist/quota.js", import: "*", limit: "14264 B" },
+  { name: "@rivus/agent-kit/quota", path: "dist/quota.js", import: "*", limit: "14195 B" },
   // The hidden spellings' starts accept preceding escapes — JSON, URL encoding and ANSI SGR sequences — which adds
   // alternation branches to the built regexes, and the credential shapes (provider prefixes, JWTs, Slack webhooks,
   // labelled assignments, authorization values and URL passwords) add their patterns and the filters that keep code.

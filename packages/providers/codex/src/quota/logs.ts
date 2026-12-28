@@ -15,7 +15,7 @@ import * as z from "zod/mini";
 
 import { CODEX_ID, CODEX_SESSIONS_DIR } from "../facts.js";
 import { CODEX_SESSION_FILES } from "../layout.js";
-import { buildCodexWindow, mapCodexCredits, mapCodexSpendControl, normalizeCodexPlan } from "./format.js";
+import { normalizeCodexPlan, pushCodexRateLimitBucket } from "./format.js";
 import { readTailText } from "./tail.js";
 
 const LogWindow = z.looseObject({
@@ -171,55 +171,49 @@ function pushLogBucket(
   windows: QuotaWindow[],
   balances: QuotaBalance[]
 ): void {
-  const limits = found.event.payload.rate_limits;
-  if (limits.primary !== undefined && limits.primary !== null) {
-    windows.push(
-      buildCodexWindow({
-        idPrefix,
-        slot: "primary",
-        group,
-        usedPercent: limits.primary.used_percent,
-        windowMinutes: limits.primary.window_minutes,
-        resetsAtSec: limits.primary.resets_at
-      })
-    );
-  }
-  if (limits.secondary !== undefined && limits.secondary !== null) {
-    windows.push(
-      buildCodexWindow({
-        idPrefix,
-        slot: "secondary",
-        group,
-        usedPercent: limits.secondary.used_percent,
-        windowMinutes: limits.secondary.window_minutes,
-        resetsAtSec: limits.secondary.resets_at
-      })
-    );
-  }
-  if (limits.credits !== undefined && limits.credits !== null) {
-    const balance = mapCodexCredits(
-      idPrefix === "" ? "credits" : `${idPrefix}:credits`,
-      limits.credits.has_credits === true,
-      limits.credits.unlimited === true,
-      limits.credits.balance
-    );
-    if (balance !== undefined) {
-      balances.push(balance);
-    }
-  }
-  const lim = limits.individual_limit;
-  if (lim !== undefined && lim !== null) {
-    const spend = mapCodexSpendControl(idPrefix, group, {
-      limit: lim.limit,
-      used: lim.used == null ? null : String(lim.used),
-      remainingPercent: lim.remaining_percent,
-      resetsAt: lim.resets_at,
-      unit: lim.unit
-    });
-    if (spend !== undefined) {
-      windows.push(spend);
-    }
-  }
+  const { primary, secondary, credits, individual_limit: lim } = found.event.payload.rate_limits;
+  pushCodexRateLimitBucket(
+    {
+      idPrefix,
+      group,
+      primary:
+        primary === undefined || primary === null
+          ? null
+          : {
+              usedPercent: primary.used_percent,
+              windowMinutes: primary.window_minutes,
+              resetsAtSec: primary.resets_at
+            },
+      secondary:
+        secondary === undefined || secondary === null
+          ? null
+          : {
+              usedPercent: secondary.used_percent,
+              windowMinutes: secondary.window_minutes,
+              resetsAtSec: secondary.resets_at
+            },
+      credits:
+        credits === undefined || credits === null
+          ? null
+          : {
+              hasCredits: credits.has_credits === true,
+              unlimited: credits.unlimited === true,
+              balance: credits.balance
+            },
+      spend:
+        lim === undefined || lim === null
+          ? null
+          : {
+              limit: lim.limit,
+              used: lim.used,
+              remainingPercent: lim.remaining_percent,
+              resetsAt: lim.resets_at,
+              unit: lim.unit
+            }
+    },
+    windows,
+    balances
+  );
 }
 
 function buildLogReading(bestByKey: ReadonlyMap<string, FoundRateLimitEvent>): QuotaReading {

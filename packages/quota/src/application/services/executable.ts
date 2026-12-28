@@ -89,16 +89,3 @@ export async function findExecutableCandidates(
   }
   return candidates;
 }
-
-/**
- * Resolves a CLI command name against absolute entries in `PATH` (case-insensitive `Path` on Windows).
- * Windows only considers `.exe` because `process.spawn` does not execute `.cmd`/`.bat` shims.
- */
-export async function findExecutable(
-  platform: QuotaPlatform,
-  command: string,
-  signal?: AbortSignal
-): Promise<string | undefined> {
-  const candidates = await findExecutableCandidates(platform, command, signal);
-  return candidates[0];
-}
