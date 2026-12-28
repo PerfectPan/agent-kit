@@ -104,6 +104,7 @@ const SESSIONS = "@rivus/agent-kit-sessions";
 const DISCOVERY = "@rivus/agent-kit-discovery";
 const HARNESS = "@rivus/agent-kit-harness";
 const COST = "@rivus/agent-kit-cost";
+const QUOTA = "@rivus/agent-kit-quota";
 const SHELL = "@rivus/agent-kit";
 const COLLAB = "@rivus/agent-kit-collab";
 const ACP = "@rivus/agent-kit-acp";
@@ -162,7 +163,10 @@ function providerRule(
 
 export const boundaries: BoundaryRules = {
   packages: {
-    [CODEX]: providerRule("codex"),
+    [CODEX]: providerRule("codex", {
+      providerServices: [...ALL_PROVIDER_SERVICES, "quota"],
+      spiImports: [...ALL_PROVIDER_SPI, QUOTA]
+    }),
     [CLAUDE_CODE]: providerRule("claude-code"),
     [GROK]: providerRule("grok", { testsOnly: [TESTING, PLATFORM] }),
     [OPENCODE]: providerRule("opencode", { testsOnly: [TESTING, PLATFORM_NODE] }),
@@ -181,7 +185,10 @@ export const boundaries: BoundaryRules = {
     }),
     [DIM]: providerRule("dim", { testsOnly: [TESTING, PLATFORM_NODE] }),
     [KIMI]: providerRule("kimi"),
-    [AGY]: providerRule("agy"),
+    [AGY]: providerRule("agy", {
+      providerServices: [...ALL_PROVIDER_SERVICES, "quota"],
+      spiImports: [...ALL_PROVIDER_SPI, QUOTA]
+    }),
     [COPILOT]: providerRule("copilot"),
     [CLINE]: providerRule("cline"),
     [KILO]: providerRule("kilo", { testsOnly: [TESTING, PLATFORM_NODE] }),
@@ -238,6 +245,15 @@ export const boundaries: BoundaryRules = {
       siblingEntries: ["public"],
       dependsOn: [CATALOG, SESSIONS],
       typesOnly: [SESSIONS],
+      external: ["zod/mini"]
+    },
+    // quota is plain TS with optional Platform.fetch and process runners; zhipu and deepseek live in the context
+    // because they are model-platform billing providers rather than coding agents.
+    [QUOTA]: {
+      siblingEntries: ["public"],
+      spi: true,
+      dependsOn: [CATALOG, PLATFORM],
+      testsOnly: [TESTING],
       external: ["zod/mini"]
     },
     // The ACP SDK is an internal dependency kept behind one module, so no SDK type reaches public.ts. The tests spawn a
@@ -329,6 +345,7 @@ export const boundaries: BoundaryRules = {
     "src/providers/unsupported.ts": ["./types.js", "./identity.js"],
     "src/providers/usage.ts": ["./merge.js", "./types.js"],
     "src/providers.ts": ["./providers/types.js", "./providers/builtin.js"],
+    "src/quota.ts": ["./providers/quota.js"],
     "src/sessions.ts": ["./providers/sessions.js", "./providers/identity.js", "./providers/types.js"],
     "src/testing.ts": ["./providers/hooks.js", "./providers/identity.js", "./providers/types.js"],
     "src/transcript/usage.ts": ["../providers/usage.js", "../providers/identity.js", "../providers/types.js"],
@@ -373,6 +390,6 @@ export const boundaries: BoundaryRules = {
     }
   },
   agentMarkers: {
-    packages: [CATALOG, DISCOVERY, SESSIONS, HARNESS, ACP, COST]
+    packages: [CATALOG, DISCOVERY, SESSIONS, HARNESS, ACP, COST, QUOTA]
   }
 };

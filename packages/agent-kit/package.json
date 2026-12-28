@@ -83,6 +83,10 @@
     "./providers": {
       "types": "./dist/providers.d.ts",
       "default": "./dist/providers.js"
+    },
+    "./quota": {
+      "types": "./dist/quota.d.ts",
+      "default": "./dist/quota.js"
     }
   },
   "files": [
@@ -141,6 +145,7 @@
     "@rivus/agent-kit-provider-qoder": "workspace:*",
     "@rivus/agent-kit-provider-qwen-code": "workspace:*",
     "@rivus/agent-kit-provider-zcode": "workspace:*",
+    "@rivus/agent-kit-quota": "workspace:*",
     "@rivus/agent-kit-redact": "workspace:*",
     "@rivus/agent-kit-sessions": "workspace:*",
     "@rivus/agent-kit-testing": "workspace:*",

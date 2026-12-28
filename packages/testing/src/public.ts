@@ -11,7 +11,8 @@ export {
   type MemoryFile,
   type MemoryPlatform,
   type MemoryPlatformOptions,
-  type MemoryRunResult
+  type MemoryRunResult,
+  type MemorySpawnCommand
 } from "./memory-platform.js";
 export {
   type ConformanceCheck,

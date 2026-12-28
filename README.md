@@ -130,6 +130,7 @@ Every built-in provider also ships `identity`. `✓` supported · `◐` partial 
 | Detect installed Agents and their login state       | `/discovery`                                             |
 | List sessions and read transcripts                  | `/sessions`, `/transcript`                               |
 | Scan token usage; price it                          | `/transcript/usage`, `/cost`, `/cost/prices`             |
+| Read subscription quotas and API balances           | `/quota`                                                 |
 | Read a hook payload inside a hook process           | `/harness/events`                                        |
 | Install and remove hooks and skills                 | `/harness` (Effect)                                      |
 | Drive an Agent over ACP                             | `/acp` (Effect)                                          |

@@ -13,7 +13,8 @@
     "./install": "./src/install.ts",
     "./usage": "./src/usage.ts",
     "./acp": "./src/acp.ts",
-    "./sessions": "./src/sessions.ts"
+    "./sessions": "./src/sessions.ts",
+    "./quota": "./src/quota.ts"
   },
   "scripts": {
     "build": "",
@@ -27,6 +28,7 @@
     "@rivus/agent-kit-catalog": "workspace:*",
     "@rivus/agent-kit-discovery": "workspace:*",
     "@rivus/agent-kit-harness": "workspace:*",
+    "@rivus/agent-kit-quota": "workspace:*",
     "@rivus/agent-kit-sessions": "workspace:*",
     "zod": "catalog:",
     "@rivus/agent-kit-acp": "workspace:*"

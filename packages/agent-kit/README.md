@@ -33,6 +33,7 @@ The entry table describes the source API. Verify the exports of the npm version 
 | `@rivus/agent-kit/harness`          | Effect: `planInstall`, `applyInstall`, `verify`, `uninstall`, `inventory`, `doctor`, `discardPlan`, `HarnessLive` and its ports | anywhere, with `effect` and a platform   |
 | `@rivus/agent-kit/harness/events`   | `readHookEvent`, `builtinHookDialects`, `LifecycleEvent`                                                                        | anywhere, no imports                     |
 | `@rivus/agent-kit/platform`         | `Platform` (type only)                                                                                                          | anywhere                                 |
+| `@rivus/agent-kit/quota`            | `readQuota`, `builtinQuotaProviders`, `QuotaReading`, `QuotaWindow`, `QuotaBalance`, `QuotaError`                               | anywhere, with a platform                |
 | `@rivus/agent-kit/redact`           | `redact`, `redactText`: hide home path spellings and secret-shaped strings                                                      | anywhere, no imports                     |
 | `@rivus/agent-kit/node`             | `createNodePlatform`                                                                                                            | Node                                     |
 | `@rivus/agent-kit/platform/effect`  | `PlatformService`: the `Platform` as an Effect service                                                                          | anywhere, with `effect`                  |
@@ -45,6 +46,8 @@ The entry table describes the source API. Verify the exports of the npm version 
 
 `builtinProviders` from `/providers` exposes each agent's `identity`, `discovery`, `install`, `sessions`,
 `usage` and `acp` services when supported. Select a descriptor by `id`, then check the optional service before use.
+`builtinQuotaProviders` from `/quota` exposes the built-in subscription and balance readers (`agy`, `codex`, `deepseek`,
+`zhipu`).
 The ordinary entries share these service objects. Hook commands keep using `builtinHookDialects` from
 `/harness/events`, whose isolated build imports nothing and owns separate hook objects.
 `/catalog` retains `AgentKitError` and `isAgentKitError` so callers can recognize errors from shell functions.

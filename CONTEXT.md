@@ -148,6 +148,20 @@ The last N calendar days up to now, from a midnight in a time zone, over which u
 **UsageSummary**:
 Usage and cost totals over a CalendarWindow, overall and grouped by agent, model or both, each with its cost and its TokensPerSecond (Beta) over the records that are one whole request carrying both counts; a record split by model adds its duration to no group.
 
+## quota
+
+**QuotaReading**:
+One point-in-time snapshot of a provider's subscription rate-limit windows and/or account balances, returned by a QuotaAdapter with `source` (`live` or `log`) and `observedAtMs`.
+
+**QuotaWindow**:
+One rolling or periodic rate-limit window inside a QuotaReading (such as `5h` or `7d`), carrying `remainingPercent`, `usedPercent`, optional remaining/limit amounts, and optional `resetsAtMs`. Missing upstream fields are omitted or `null`, never coerced to `0`.
+
+**QuotaBalance**:
+One monetary or credit balance entry inside a QuotaReading (such as `CNY`, `USD`, or `credits`), with `available`, `unlimited`, and optional `remaining`.
+
+**QuotaAdapter**:
+One provider's quota reader (`quota-v1`): translates live API/CLI responses or session-log fallbacks into a QuotaReading or a typed QuotaError.
+
 ## harness
 
 **Harness**:
