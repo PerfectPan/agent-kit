@@ -1,4 +1,4 @@
-export { splitLines } from "./lines.js";
+export { concatBytes, splitLines } from "./lines.js";
 export type { Line, SplitLinesOptions } from "./lines.js";
 export type {
   ByteRange,
@@ -14,7 +14,10 @@ export type {
   OperatingSystem,
   Platform,
   PlatformClock,
+  PlatformFetch,
   PlatformFs,
+  PlatformHttpRequest,
+  PlatformHttpResponse,
   PlatformProcess,
   PlatformSqlite,
   ProcessIdentity,

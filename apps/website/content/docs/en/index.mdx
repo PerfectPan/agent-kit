@@ -15,7 +15,7 @@ Status is 0.x. A minor release may contain breaking changes. Both packages share
 
 ## Entries
 
-The source API has 18 entries in `@rivus/agent-kit` and three in `@rivus/agent-kit-collab` (21 in total). The tables describe that source API.
+The source API has 19 entries in `@rivus/agent-kit` and three in `@rivus/agent-kit-collab` (22 in total). The tables describe that source API.
 
 | Entry                                                                  | Main exports                                                                                                     | Runs in                                  |
 | ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
@@ -28,6 +28,7 @@ The source API has 18 entries in `@rivus/agent-kit` and three in `@rivus/agent-k
 | [`@rivus/agent-kit/harness`](/docs/connection/harness)                 | Effect: `planInstall`, `applyInstall`, `verify`, `uninstall`, `inventory`, `doctor`, `HarnessLive` and its ports | anywhere, with `effect` and a platform   |
 | [`@rivus/agent-kit/harness/events`](/docs/connection/hook-events)      | `readHookEvent`, `builtinHookDialects`, `LifecycleEvent`                                                         | anywhere, no imports                     |
 | [`@rivus/agent-kit/platform`](/docs/concepts/platform)                 | `Platform` (type only)                                                                                           | anywhere                                 |
+| [`@rivus/agent-kit/quota`](/docs/api/quota)                            | `readQuota`, `builtinQuotaProviders`, `QuotaReading`, `QuotaWindow`, `QuotaBalance`, `QuotaError`                | anywhere, with a platform                |
 | [`@rivus/agent-kit/redact`](/docs/connection/redaction)                | `redact`, `redactText`: hide home path spellings and secret-shaped strings                                       | anywhere, no imports                     |
 | [`@rivus/agent-kit/node`](/docs/concepts/platform)                     | `createNodePlatform`                                                                                             | Node                                     |
 | [`@rivus/agent-kit/platform/effect`](/docs/connection/effect)          | `PlatformService`: the `Platform` as an Effect service                                                           | anywhere, with `effect`                  |

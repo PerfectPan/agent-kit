@@ -203,6 +203,24 @@ export type Compression = "zstd";
  */
 export type Decompress = (format: Compression, bytes: Uint8Array) => Uint8Array;
 
+/** A plain HTTP request passed through `Platform.fetch`; avoids DOM types so plain ES2024 consumers type-check. */
+export interface PlatformHttpRequest {
+  readonly method?: "GET" | "POST";
+  readonly headers?: Readonly<Record<string, string>>;
+  readonly body?: string;
+  readonly timeoutMs: number;
+  readonly signal?: AbortSignal;
+}
+
+/** A plain HTTP response returned by `Platform.fetch` with lowercase header names. */
+export interface PlatformHttpResponse {
+  readonly status: number;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly body: string;
+}
+
+export type PlatformFetch = (url: string, options: PlatformHttpRequest) => Promise<PlatformHttpResponse>;
+
 /**
  * Host capabilities injected into use cases. A use case declares only the part it needs, for example
  * `Pick<Platform, "fs" | "env" | "home">`.
@@ -217,4 +235,6 @@ export interface Platform {
   readonly sqlite?: PlatformSqlite;
   /** Present when the host can decode a compressed session source; absent otherwise. */
   readonly decompress?: Decompress;
+  /** Present when the host can perform outbound HTTP requests; absent otherwise. */
+  readonly fetch?: PlatformFetch;
 }

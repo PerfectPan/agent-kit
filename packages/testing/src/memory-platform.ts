@@ -1,15 +1,18 @@
 import type {
   ByteRange,
+  ChildHandle,
   DirEntry,
   Env,
   FileIdentity,
   FileStat,
   OperatingSystem,
   Platform,
+  PlatformFetch,
   PlatformFs,
   PlatformProcess,
   RunOptions,
-  RunResult
+  RunResult,
+  SpawnOptions
 } from "@rivus/agent-kit-platform/public";
 
 /** A seeded file: its content, or its content and modification time. */
@@ -30,7 +33,16 @@ export interface MemoryPlatformOptions {
    * that `stat` and `PATH` lookups find it.
    */
   readonly commands?: Readonly<Record<string, MemoryCommand>>;
+  /**
+   * Programs `process.spawn` can start, by absolute path. Seeding one also creates an empty file at its path.
+   */
+  readonly spawns?: Readonly<Record<string, MemorySpawnCommand>>;
+  /** Optional handler for `Platform.fetch`. */
+  readonly fetch?: PlatformFetch;
 }
+
+/** A scripted child process for `process.spawn`; returns a `ChildHandle`. */
+export type MemorySpawnCommand = (args: readonly string[], options: SpawnOptions) => ChildHandle;
 
 /** What a scripted program does in one run; `code` defaults to 0 and the output to empty. */
 export interface MemoryRunResult {
@@ -50,11 +62,12 @@ export type MemoryCommand =
   | ((args: readonly string[], options: RunOptions) => MemoryRunResult | Promise<MemoryRunResult>);
 
 /**
- * The part of Platform that `createMemoryPlatform` implements. Its processes are the scripted `commands`, run only
- * through `process.run`; it has no SQLite, so it runs in a browser as well as in Node.
+ * The part of Platform that `createMemoryPlatform` implements. Its processes are the scripted `commands` and
+ * `spawns`; it has no SQLite, so it runs in a browser as well as in Node.
  */
 export type MemoryPlatform = Pick<Platform, "env" | "home" | "os" | "fs" | "clock"> & {
-  readonly process: Pick<PlatformProcess, "run">;
+  readonly process: Pick<PlatformProcess, "run"> & Partial<Pick<PlatformProcess, "spawn">>;
+  readonly fetch?: PlatformFetch;
 };
 
 interface StoredFile {
@@ -221,6 +234,14 @@ export function createMemoryPlatform(options: MemoryPlatformOptions = {}): Memor
       putFile(key, new Uint8Array(0), now());
     }
   }
+  const spawns = new Map<string, MemorySpawnCommand>();
+  for (const [path, handler] of Object.entries(options.spawns ?? {})) {
+    const key = normalize(path);
+    spawns.set(key, handler);
+    if (!files.has(key)) {
+      putFile(key, new Uint8Array(0), now());
+    }
+  }
   const env: Env = Object.freeze({ ...options.env });
 
   const fs: PlatformFs = {
@@ -340,13 +361,25 @@ export function createMemoryPlatform(options: MemoryPlatformOptions = {}): Memor
 
   const os = options.os ?? "linux";
   const run = createMemoryRunner(os, env, files, dirs, commands);
+  const spawn: PlatformProcess["spawn"] = (command, args, spawnOptions) => {
+    const key = normalize(command);
+    if (!files.has(key)) {
+      throw fsError("ENOENT", command);
+    }
+    const handler = spawns.get(key);
+    if (handler === undefined) {
+      throw fsError("EACCES", command);
+    }
+    return handler(args, spawnOptions);
+  };
 
-  return {
+  const platform: MemoryPlatform = {
     env,
     home: options.home ?? "/u/me",
     os,
     fs,
-    process: { run },
+    process: { run, spawn },
     clock: { now, monotonic: () => performance.now() }
   };
+  return options.fetch === undefined ? platform : { ...platform, fetch: options.fetch };
 }

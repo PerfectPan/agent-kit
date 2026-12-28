@@ -203,6 +203,31 @@ export function boundaryLintOf(folder: string): BoundaryLint {
             rules: { "eslint-js/no-restricted-syntax": error(...base, ...syntax.agentMarker) }
           }
         ]),
+    ...(rule?.kind !== "technical"
+      ? []
+      : [
+          {
+            files: SOURCES,
+            excludeFiles: [
+              ...TESTS,
+              DECLARATIONS,
+              "src/lib/**/*.ts",
+              "src/infra/**/*.ts",
+              "src/public.ts",
+              ...(rule.spi ? ["src/spi.ts"] : [])
+            ],
+            rules: {
+              "eslint-js/no-restricted-syntax": error(
+                ...base,
+                ...(boundaries.agentMarkers.packages.includes(project.name) ? syntax.agentMarker : []),
+                {
+                  selector: "Program",
+                  message: `[context-kind] ${project.name} is a technical context (lib/ and infra/ only; see ${MANIFEST})`
+                }
+              )
+            }
+          }
+        ]),
     {
       files: ["src/**/*.{d.ts,js,jsx,mjs,cjs,mts,cts,tsx}"],
       excludeFiles: TESTS,

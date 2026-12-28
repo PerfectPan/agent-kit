@@ -65,5 +65,52 @@ export const libCases: Case[] = [
     fresh("src/lib/x"),
     `export type { Platform } from "${PLATFORM}/public";`,
     "layer"
+  ),
+  allowed(
+    "quota lib: catalog and zod/mini",
+    "quota",
+    fresh("src/lib/x"),
+    'export { ok } from "@rivus/agent-kit-catalog/public";\nexport * as z from "zod/mini";'
+  ),
+  allowed(
+    "quota infra: lib and platform",
+    "quota",
+    fresh("src/infra/x"),
+    `export type { Platform } from "${PLATFORM}/public";\nexport { clampPercent } from "../lib/quota.js";`
+  ),
+  rejects(
+    "quota lib: no Platform dependency",
+    "quota",
+    fresh("src/lib/x"),
+    `export type { Platform } from "${PLATFORM}/public";`,
+    "layer"
+  ),
+  rejects(
+    "quota lib: no infra dependency",
+    "quota",
+    fresh("src/lib/x"),
+    'export { readQuota } from "../infra/read-quota.js";',
+    "layer"
+  ),
+  rejects(
+    "quota: domain/ forbidden in technical context",
+    "quota",
+    fresh("src/domain/x"),
+    "export const x = 1;",
+    "context-kind"
+  ),
+  rejects(
+    "quota: application/ forbidden in technical context",
+    "quota",
+    fresh("src/application/x"),
+    "export const x = 1;",
+    "context-kind"
+  ),
+  rejects(
+    "quota: stray top-level src file forbidden in technical context",
+    "quota",
+    fresh("src/x"),
+    "export const x = 1;",
+    "context-kind"
   )
 ];

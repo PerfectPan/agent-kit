@@ -2,6 +2,7 @@ import { homedir } from "node:os";
 
 import type { Env, OperatingSystem, Platform } from "@rivus/agent-kit-platform/public";
 
+import { nodeFetch } from "./fetch.js";
 import { nodeFs } from "./fs.js";
 import { createNodeProcess } from "./process.js";
 import { nodeSqlite } from "./sqlite.js";
@@ -34,6 +35,7 @@ export function createNodePlatform(options: NodePlatformOptions = {}): Platform 
     process: createNodeProcess(env, os),
     clock: { now: Date.now, monotonic: () => performance.now() },
     sqlite: nodeSqlite,
-    decompress: nodeDecompress
+    decompress: nodeDecompress,
+    fetch: nodeFetch
   };
 }

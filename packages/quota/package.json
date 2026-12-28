@@ -1,0 +1,32 @@
+{
+  "name": "@rivus/agent-kit-quota",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Account quota and balance readers for coding agents and model platforms. Bundled into @rivus/agent-kit.",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    "./public": "./src/public.ts",
+    "./spi": "./src/spi.ts"
+  },
+  "scripts": {
+    "build": "",
+    "lint": "vp lint 2>&1",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vp test --passWithNoTests 2>&1",
+    "format": "vp fmt .",
+    "format:check": "vp fmt --check ."
+  },
+  "dependencies": {
+    "@rivus/agent-kit-catalog": "workspace:*",
+    "@rivus/agent-kit-platform": "workspace:*",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@perfectpan/lint-config": "catalog:",
+    "@rivus/agent-kit-testing": "workspace:*",
+    "typescript": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}

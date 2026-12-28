@@ -654,6 +654,9 @@ importers:
       '@rivus/agent-kit-provider-zcode':
         specifier: workspace:*
         version: link:../providers/zcode
+      '@rivus/agent-kit-quota':
+        specifier: workspace:*
+        version: link:../quota
       '@rivus/agent-kit-redact':
         specifier: workspace:*
         version: link:../redact
@@ -938,6 +941,9 @@ importers:
       '@rivus/agent-kit-harness':
         specifier: workspace:*
         version: link:../../harness
+      '@rivus/agent-kit-quota':
+        specifier: workspace:*
+        version: link:../../quota
       '@rivus/agent-kit-sessions':
         specifier: workspace:*
         version: link:../../sessions
@@ -1114,6 +1120,9 @@ importers:
       '@rivus/agent-kit-harness':
         specifier: workspace:*
         version: link:../../harness
+      '@rivus/agent-kit-quota':
+        specifier: workspace:*
+        version: link:../../quota
       '@rivus/agent-kit-sessions':
         specifier: workspace:*
         version: link:../../sessions
@@ -1697,6 +1706,31 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.4
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.7.0(@arethetypeswrong/core@0.18.5)(@types/node@24.19.4)(@vitest/browser-preview@5.1.0)(@vitest/ui@5.1.0)(@voidzero-dev/vite-plus-core@8.3.8000(@arethetypeswrong/core@0.18.5)(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(yaml@2.9.1))(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(vitest@5.1.0)(yaml@2.9.1)
+
+  packages/quota:
+    dependencies:
+      '@rivus/agent-kit-catalog':
+        specifier: workspace:*
+        version: link:../catalog
+      '@rivus/agent-kit-platform':
+        specifier: workspace:*
+        version: link:../platform
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
+    devDependencies:
+      '@perfectpan/lint-config':
+        specifier: 'catalog:'
+        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/cd066abd210f95d9b69378ebfcff49fa0464cc52(56c76c31a5a32c159d884bda89a3092c)
+      '@rivus/agent-kit-testing':
+        specifier: workspace:*
+        version: link:../testing
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
