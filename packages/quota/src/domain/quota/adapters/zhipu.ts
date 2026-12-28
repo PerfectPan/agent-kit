@@ -23,13 +23,15 @@ const ZhipuLimitItem = z.looseObject({
 
 const ZhipuResponse = z.looseObject({
   code: z.optional(z.number()),
-  msg: z.optional(z.string()),
+  msg: z.optional(z.nullable(z.string())),
   success: z.optional(z.boolean()),
   data: z.optional(
-    z.looseObject({
-      level: z.optional(z.string()),
-      limits: z.optional(z.array(ZhipuLimitItem))
-    })
+    z.nullable(
+      z.looseObject({
+        level: z.optional(z.nullable(z.string())),
+        limits: z.optional(z.nullable(z.array(ZhipuLimitItem)))
+      })
+    )
   )
 });
 
@@ -134,7 +136,7 @@ export function parseZhipuQuotaResponse(
     });
   }
   const limits = payload.data?.limits;
-  if (limits === undefined) {
+  if (limits === undefined || limits === null) {
     return err({ _tag: "QuotaInvalidResponse", provider, message: "missing data.limits array" });
   }
   const windows: QuotaWindow[] = [];

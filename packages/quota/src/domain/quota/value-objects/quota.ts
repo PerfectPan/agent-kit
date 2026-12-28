@@ -1,4 +1,4 @@
-export type QuotaUnit = "tokens" | "requests" | "credits";
+export type QuotaUnit = "tokens" | "requests" | "credits" | "USD";
 
 export type QuotaBalanceUnit = "CNY" | "USD" | "credits";
 

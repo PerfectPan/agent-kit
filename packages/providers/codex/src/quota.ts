@@ -1,7 +1,8 @@
 import { err, homeFromRule, type Result } from "@rivus/agent-kit-catalog/spi";
 import {
   DEFAULT_QUOTA_TIMEOUT_MS,
-  findExecutable,
+  findExecutableCandidates,
+  withQuotaDeadline,
   type QuotaAdapter,
   type QuotaError,
   type QuotaPlatform,
@@ -22,7 +23,25 @@ function resolveCodexHome(platform: QuotaPlatform, options?: QuotaReadOptions): 
 }
 
 function shouldReturnLiveResult(live: Result<QuotaReading, QuotaError>, signal?: AbortSignal): boolean {
-  return live.ok || live.error._tag === "QuotaAccountUnsupported" || signal?.aborted === true;
+  if (live.ok || signal?.aborted === true) {
+    return true;
+  }
+  const tag = live.error._tag;
+  return tag === "QuotaAccountUnsupported" || tag === "QuotaUnauthenticated" || tag === "QuotaTimeout";
+}
+
+function isRetryableEacces(result: Result<QuotaReading, QuotaError>): boolean {
+  return !result.ok && result.error._tag === "QuotaUnavailable" && /\bEACCES\b/.test(result.error.message);
+}
+
+function normalizeTimeout(
+  result: Result<QuotaReading, QuotaError>,
+  timeoutMs: number
+): Result<QuotaReading, QuotaError> {
+  if (!result.ok && result.error._tag === "QuotaTimeout") {
+    return err({ _tag: "QuotaTimeout", provider: CODEX_ID, timeoutMs });
+  }
+  return result;
 }
 
 export const codexQuota: QuotaAdapter = {
@@ -30,26 +49,44 @@ export const codexQuota: QuotaAdapter = {
   provider: CODEX_ID,
   async read(platform: QuotaPlatform, options?: QuotaReadOptions): Promise<Result<QuotaReading, QuotaError>> {
     const timeoutMs = options?.timeoutMs ?? DEFAULT_QUOTA_TIMEOUT_MS;
-    const signal = options?.signal;
-    if (signal?.aborted) {
-      return err({ _tag: "QuotaTimeout", provider: CODEX_ID, timeoutMs });
-    }
     const codexHome = resolveCodexHome(platform, options);
     const allowFallback = options?.allowLogFallback !== false;
 
-    const executable = await findExecutable(platform, CODEX_ID);
-    if (executable !== undefined && platform.process.spawn !== undefined) {
-      const live = await readCodexViaAppServer(platform, executable, codexHome, timeoutMs, signal);
-      if (shouldReturnLiveResult(live, signal) || !allowFallback) {
-        return live;
+    return withQuotaDeadline(CODEX_ID, timeoutMs, options?.signal, async (stepSignal, remainingMs) => {
+      const candidates = await findExecutableCandidates(platform, CODEX_ID, stepSignal);
+      if (candidates.length > 0 && platform.process.spawn !== undefined) {
+        let live: Result<QuotaReading, QuotaError> = err({
+          _tag: "QuotaUnavailable",
+          provider: CODEX_ID,
+          message: "codex binary not found on PATH"
+        });
+        for (const executable of candidates) {
+          live = await readCodexViaAppServer(platform, executable, codexHome, remainingMs(), stepSignal);
+          if (stepSignal.aborted) {
+            return err({ _tag: "QuotaTimeout", provider: CODEX_ID, timeoutMs });
+          }
+          if (!isRetryableEacces(live)) {
+            break;
+          }
+        }
+        if (shouldReturnLiveResult(live, stepSignal) || !allowFallback) {
+          return normalizeTimeout(live, timeoutMs);
+        }
+        const fallback = normalizeTimeout(
+          await readCodexFromLogs(platform, codexHome, stepSignal, remainingMs()),
+          timeoutMs
+        );
+        return fallback.ok || fallback.error._tag === "QuotaTimeout" ? fallback : live;
       }
-      const fallback = await readCodexFromLogs(platform, codexHome, signal, timeoutMs);
-      return fallback.ok || fallback.error._tag === "QuotaTimeout" ? fallback : live;
-    }
 
-    if (!allowFallback) {
-      return err({ _tag: "QuotaUnavailable", provider: CODEX_ID, message: "codex binary not found on PATH" });
-    }
-    return readCodexFromLogs(platform, codexHome, signal, timeoutMs);
+      if (!allowFallback) {
+        const message =
+          candidates.length > 0
+            ? "this platform does not support spawning codex app-server"
+            : "codex binary not found on PATH";
+        return err({ _tag: "QuotaUnavailable", provider: CODEX_ID, message });
+      }
+      return normalizeTimeout(await readCodexFromLogs(platform, codexHome, stepSignal, remainingMs()), timeoutMs);
+    });
   }
 };

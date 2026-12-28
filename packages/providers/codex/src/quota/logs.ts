@@ -1,7 +1,9 @@
 import { definedFields, err, ok, type Result } from "@rivus/agent-kit-catalog/spi";
 import {
-  clampPercent,
   DEFAULT_QUOTA_TIMEOUT_MS,
+  QuotaAbortedError,
+  raceAbort,
+  withQuotaDeadline,
   type QuotaBalance,
   type QuotaError,
   type QuotaPlatform,
@@ -11,11 +13,10 @@ import {
 import { joinPath } from "@rivus/agent-kit-sessions/spi";
 import * as z from "zod/mini";
 
-import { CODEX_ID, CODEX_SESSION_SUFFIX, CODEX_SESSIONS_DIR } from "../facts.js";
-import { codexWindowLabel, mapCodexCredits, normalizeCodexPlan } from "./format.js";
-
-/** Maximum bytes read from the tail of each rollout JSONL file during fallback. */
-const TAIL_READ_BYTES = 512 * 1024;
+import { CODEX_ID, CODEX_SESSIONS_DIR } from "../facts.js";
+import { CODEX_SESSION_FILES } from "../layout.js";
+import { buildCodexWindow, mapCodexCredits, mapCodexSpendControl, normalizeCodexPlan } from "./format.js";
+import { readTailText } from "./tail.js";
 
 const LogWindow = z.looseObject({
   used_percent: z.number(),
@@ -29,6 +30,14 @@ const LogCredits = z.looseObject({
   balance: z.optional(z.nullable(z.union([z.string(), z.number()])))
 });
 
+const LogSpendControl = z.looseObject({
+  limit: z.string(),
+  used: z.optional(z.nullable(z.union([z.string(), z.number()]))),
+  remaining_percent: z.optional(z.nullable(z.number())),
+  resets_at: z.optional(z.nullable(z.number())),
+  unit: z.optional(z.nullable(z.string()))
+});
+
 const LogTokenCountEvent = z.looseObject({
   timestamp: z.optional(z.string()),
   type: z.literal("event_msg"),
@@ -37,9 +46,11 @@ const LogTokenCountEvent = z.looseObject({
     rate_limits: z.looseObject({
       plan_type: z.optional(z.nullable(z.string())),
       limit_id: z.optional(z.nullable(z.string())),
+      limit_name: z.optional(z.nullable(z.string())),
       primary: z.optional(z.nullable(LogWindow)),
       secondary: z.optional(z.nullable(LogWindow)),
-      credits: z.optional(z.nullable(LogCredits))
+      credits: z.optional(z.nullable(LogCredits)),
+      individual_limit: z.optional(z.nullable(LogSpendControl))
     })
   })
 });
@@ -50,78 +61,80 @@ interface RankedJsonl {
   readonly size: number;
 }
 
+interface FoundRateLimitEvent {
+  readonly key: string;
+  readonly event: z.output<typeof LogTokenCountEvent>;
+  readonly observedAtMs: number;
+}
+
+function throwIfAborted(signal: AbortSignal): void {
+  if (signal.aborted) {
+    throw new QuotaAbortedError();
+  }
+}
+
+async function pushRolloutStat(
+  platform: QuotaPlatform,
+  full: string,
+  out: RankedJsonl[],
+  signal: AbortSignal
+): Promise<void> {
+  try {
+    const stat = await raceAbort(platform.fs.stat(full), signal);
+    if (stat?.kind === "file") {
+      out.push({ path: full, mtimeMs: stat.mtimeMs, size: stat.size });
+    }
+  } catch (error) {
+    if (error instanceof QuotaAbortedError) {
+      throw error;
+    }
+    // Skip unreadable individual rollout files.
+  }
+}
+
 async function collectNewestRollouts(
   platform: QuotaPlatform,
   dir: string,
   depth: number,
   out: RankedJsonl[],
-  signal?: AbortSignal
+  signal: AbortSignal
 ): Promise<void> {
-  if (depth > 5 || signal?.aborted) {
+  if (depth > 5) {
     return;
   }
+  throwIfAborted(signal);
   let entries;
   try {
-    entries = await platform.fs.list(dir);
-  } catch {
+    entries = await raceAbort(platform.fs.list(dir), signal);
+  } catch (error) {
+    if (error instanceof QuotaAbortedError) {
+      throw error;
+    }
     return;
   }
   for (const entry of entries) {
-    if (signal?.aborted) {
-      return;
-    }
+    throwIfAborted(signal);
     const full = joinPath(dir, entry.name);
     if (entry.kind === "dir") {
       await collectNewestRollouts(platform, full, depth + 1, out, signal);
-    } else if (entry.kind === "file" && entry.name.endsWith(CODEX_SESSION_SUFFIX)) {
-      const stat = await platform.fs.stat(full);
-      if (stat?.kind === "file") {
-        out.push({ path: full, mtimeMs: stat.mtimeMs, size: stat.size });
-      }
+    } else if (entry.kind === "file" && CODEX_SESSION_FILES.match(entry.name)) {
+      await pushRolloutStat(platform, full, out, signal);
     }
   }
 }
 
-async function readTailText(platform: QuotaPlatform, file: RankedJsonl, signal?: AbortSignal): Promise<string> {
-  const start = Math.max(0, file.size - TAIL_READ_BYTES);
-  const decoder = new TextDecoder();
-  let text = "";
-  const stream = start > 0 ? platform.fs.read(file.path, { start }) : platform.fs.read(file.path);
-  for await (const chunk of stream) {
-    if (signal?.aborted) {
-      break;
-    }
-    text += decoder.decode(chunk, { stream: true });
-  }
-  text += decoder.decode();
-  if (start > 0) {
-    const firstNewline = text.indexOf("\n");
-    return firstNewline >= 0 ? text.slice(firstNewline + 1) : text;
-  }
-  return text;
+function normalizedBucketKey(limitId: string | null | undefined): string {
+  const trimmed = limitId?.trim();
+  return trimmed !== undefined && trimmed !== "" ? trimmed : "codex";
 }
 
-function mapLogWindow(raw: z.output<typeof LogWindow>, defaultMins: number, fallbackLabel: string): QuotaWindow {
-  const mins = raw.window_minutes ?? defaultMins;
-  const windowSeconds = Number.isFinite(mins) && mins > 0 ? Math.round(mins * 60) : null;
-  const usedPercent = clampPercent(raw.used_percent);
-  const label = codexWindowLabel(windowSeconds, fallbackLabel);
-  return {
-    id: label,
-    label,
-    windowSeconds,
-    usedPercent,
-    remainingPercent: usedPercent === null ? null : Math.max(0, Math.min(100, 100 - usedPercent)),
-    resetsAtMs:
-      typeof raw.resets_at === "number" && Number.isFinite(raw.resets_at) ? Math.round(raw.resets_at * 1000) : null
-  };
-}
-
-function findLastRateLimitEvent(
+function collectRateLimitEventsFromText(
   text: string,
-  fallbackMs: number
-): { event: z.output<typeof LogTokenCountEvent>; observedAtMs: number } | undefined {
+  fallbackMs: number,
+  bestByKey: Map<string, FoundRateLimitEvent>
+): void {
   const lines = text.split("\n");
+  const seenInFile = new Set<string>();
   for (let i = lines.length - 1; i >= 0; i -= 1) {
     const line = lines[i]?.trim();
     if (line === undefined || line === "" || !line.includes('"rate_limits"')) {
@@ -137,25 +150,55 @@ function findLastRateLimitEvent(
     if (!parsed.success) {
       continue;
     }
+    const key = normalizedBucketKey(parsed.data.payload.rate_limits.limit_id);
+    if (seenInFile.has(key)) {
+      continue;
+    }
+    seenInFile.add(key);
     const ts = parsed.data.timestamp === undefined ? NaN : Date.parse(parsed.data.timestamp);
-    return { event: parsed.data, observedAtMs: Number.isFinite(ts) ? ts : fallbackMs };
+    const observedAtMs = Number.isFinite(ts) ? ts : fallbackMs;
+    const prev = bestByKey.get(key);
+    if (prev === undefined || observedAtMs > prev.observedAtMs) {
+      bestByKey.set(key, { key, event: parsed.data, observedAtMs });
+    }
   }
-  return undefined;
 }
 
-function buildLogReading(found: { event: z.output<typeof LogTokenCountEvent>; observedAtMs: number }): QuotaReading {
+function pushLogBucket(
+  found: FoundRateLimitEvent,
+  idPrefix: string,
+  group: string | undefined,
+  windows: QuotaWindow[],
+  balances: QuotaBalance[]
+): void {
   const limits = found.event.payload.rate_limits;
-  const windows: QuotaWindow[] = [];
-  const balances: QuotaBalance[] = [];
   if (limits.primary !== undefined && limits.primary !== null) {
-    windows.push(mapLogWindow(limits.primary, 300, "5h"));
+    windows.push(
+      buildCodexWindow({
+        idPrefix,
+        slot: "primary",
+        group,
+        usedPercent: limits.primary.used_percent,
+        windowMinutes: limits.primary.window_minutes,
+        resetsAtSec: limits.primary.resets_at
+      })
+    );
   }
   if (limits.secondary !== undefined && limits.secondary !== null) {
-    windows.push(mapLogWindow(limits.secondary, 10_080, "7d"));
+    windows.push(
+      buildCodexWindow({
+        idPrefix,
+        slot: "secondary",
+        group,
+        usedPercent: limits.secondary.used_percent,
+        windowMinutes: limits.secondary.window_minutes,
+        resetsAtSec: limits.secondary.resets_at
+      })
+    );
   }
   if (limits.credits !== undefined && limits.credits !== null) {
     const balance = mapCodexCredits(
-      "credits",
+      idPrefix === "" ? "credits" : `${idPrefix}:credits`,
       limits.credits.has_credits === true,
       limits.credits.unlimited === true,
       limits.credits.balance
@@ -164,78 +207,122 @@ function buildLogReading(found: { event: z.output<typeof LogTokenCountEvent>; ob
       balances.push(balance);
     }
   }
+  const lim = limits.individual_limit;
+  if (lim !== undefined && lim !== null) {
+    const spend = mapCodexSpendControl(idPrefix, group, {
+      limit: lim.limit,
+      used: lim.used == null ? null : String(lim.used),
+      remainingPercent: lim.remaining_percent,
+      resetsAt: lim.resets_at,
+      unit: lim.unit
+    });
+    if (spend !== undefined) {
+      windows.push(spend);
+    }
+  }
+}
+
+function buildLogReading(bestByKey: ReadonlyMap<string, FoundRateLimitEvent>): QuotaReading {
+  const windows: QuotaWindow[] = [];
+  const balances: QuotaBalance[] = [];
+  const codexBucket = bestByKey.get("codex");
+  if (codexBucket !== undefined) {
+    pushLogBucket(codexBucket, "", undefined, windows, balances);
+  }
+  const extraKeys = [...bestByKey.keys()].filter((key) => key !== "codex").toSorted();
+  for (const key of extraKeys) {
+    const bucket = bestByKey.get(key);
+    if (bucket === undefined) {
+      continue;
+    }
+    const group = bucket.event.payload.rate_limits.limit_name?.trim() || key;
+    pushLogBucket(bucket, key, group, windows, balances);
+  }
+  let observedAtMs = 0;
+  let newestBucket: FoundRateLimitEvent | undefined;
+  for (const bucket of bestByKey.values()) {
+    if (bucket.observedAtMs > observedAtMs) {
+      observedAtMs = bucket.observedAtMs;
+      newestBucket = bucket;
+    }
+  }
+  const plan =
+    normalizeCodexPlan(codexBucket?.event.payload.rate_limits.plan_type) ??
+    normalizeCodexPlan(newestBucket?.event.payload.rate_limits.plan_type);
   return definedFields({
     provider: CODEX_ID,
-    plan: normalizeCodexPlan(limits.plan_type),
-    observedAtMs: found.observedAtMs,
+    plan,
+    observedAtMs,
     source: "log" as const,
     windows,
     balances
   });
 }
 
-async function scanNewestLogEvent(
+async function scanNewestLogEvents(
   platform: QuotaPlatform,
   newest: readonly RankedJsonl[],
-  signal?: AbortSignal
-): Promise<{ event: z.output<typeof LogTokenCountEvent>; observedAtMs: number } | undefined> {
-  let best: { event: z.output<typeof LogTokenCountEvent>; observedAtMs: number } | undefined;
+  signal: AbortSignal
+): Promise<Map<string, FoundRateLimitEvent>> {
+  const bestByKey = new Map<string, FoundRateLimitEvent>();
   for (const file of newest) {
-    if (signal?.aborted) {
-      return undefined;
+    if (signal.aborted) {
+      throw new QuotaAbortedError();
     }
     let text: string;
     try {
       text = await readTailText(platform, file, signal);
-    } catch {
+    } catch (error) {
+      if (error instanceof QuotaAbortedError) {
+        throw error;
+      }
       continue;
     }
-    if (signal?.aborted) {
-      return undefined;
-    }
-    const found = findLastRateLimitEvent(text, file.mtimeMs);
-    if (found !== undefined && (best === undefined || found.observedAtMs > best.observedAtMs)) {
-      best = found;
-    }
+    collectRateLimitEventsFromText(text, file.mtimeMs, bestByKey);
   }
-  return best;
+  return bestByKey;
 }
 
-/** Falls back to the newest `token_count` `rate_limits` event recorded under `$CODEX_HOME/sessions`. */
+/** Falls back to the newest `token_count` `rate_limits` event per bucket under `$CODEX_HOME/sessions`. */
 export async function readCodexFromLogs(
   platform: QuotaPlatform,
   codexHome: string,
   signal?: AbortSignal,
   timeoutMs: number = DEFAULT_QUOTA_TIMEOUT_MS
 ): Promise<Result<QuotaReading, QuotaError>> {
-  if (signal?.aborted) {
-    return err({ _tag: "QuotaTimeout", provider: CODEX_ID, timeoutMs });
-  }
-  const sessionsDir = joinPath(codexHome, CODEX_SESSIONS_DIR);
-  const rootStat = await platform.fs.stat(sessionsDir);
-  if (rootStat?.kind !== "dir") {
-    return err({
-      _tag: "QuotaUnavailable",
-      provider: CODEX_ID,
-      message: "no Codex sessions directory found for fallback"
-    });
-  }
-  const files: RankedJsonl[] = [];
-  await collectNewestRollouts(platform, sessionsDir, 0, files, signal);
-  if (signal?.aborted) {
-    return err({ _tag: "QuotaTimeout", provider: CODEX_ID, timeoutMs });
-  }
-  const newest = files.toSorted((a, b) => b.mtimeMs - a.mtimeMs).slice(0, 8);
-  const best = await scanNewestLogEvent(platform, newest, signal);
-  if (signal?.aborted) {
-    return err({ _tag: "QuotaTimeout", provider: CODEX_ID, timeoutMs });
-  }
-  if (best === undefined) {
-    return err({
-      _tag: "QuotaUnavailable",
-      provider: CODEX_ID,
-      message: "no rate_limits event found in Codex session logs"
-    });
-  }
-  return ok(buildLogReading(best));
+  return withQuotaDeadline(CODEX_ID, timeoutMs, signal, async (stepSignal) => {
+    const sessionsDir = joinPath(codexHome, CODEX_SESSIONS_DIR);
+    let rootStat;
+    try {
+      rootStat = await raceAbort(platform.fs.stat(sessionsDir), stepSignal);
+    } catch (error) {
+      if (error instanceof QuotaAbortedError) {
+        throw error;
+      }
+      return err({
+        _tag: "QuotaUnavailable",
+        provider: CODEX_ID,
+        message: error instanceof Error ? error.message : String(error)
+      });
+    }
+    if (rootStat?.kind !== "dir") {
+      return err({
+        _tag: "QuotaUnavailable",
+        provider: CODEX_ID,
+        message: "no Codex sessions directory found for fallback"
+      });
+    }
+    const files: RankedJsonl[] = [];
+    await collectNewestRollouts(platform, sessionsDir, 0, files, stepSignal);
+    const newest = files.toSorted((a, b) => b.mtimeMs - a.mtimeMs).slice(0, 8);
+    const bestByKey = await scanNewestLogEvents(platform, newest, stepSignal);
+    if (bestByKey.size === 0) {
+      return err({
+        _tag: "QuotaUnavailable",
+        provider: CODEX_ID,
+        message: "no rate_limits event found in Codex session logs"
+      });
+    }
+    return ok(buildLogReading(bestByKey));
+  });
 }

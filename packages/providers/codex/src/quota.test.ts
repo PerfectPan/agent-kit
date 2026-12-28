@@ -1,11 +1,16 @@
 import { createMemoryPlatform, type MemorySpawnCommand } from "@rivus/agent-kit-testing/public";
-import { describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { codexQuota } from "./quota.js";
+import { parseCodexBalanceNumber } from "./quota/format.js";
 
 type ChildHandle = ReturnType<MemorySpawnCommand>;
 
 const NOW = 1_790_000_000_000;
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 function fakeAppServer(responses: readonly Record<string, unknown>[]): ChildHandle {
   const encoder = new TextEncoder();
@@ -130,46 +135,6 @@ describe("codexQuota", () => {
     expect(result.ok ? "" : result.error._tag).toBe("QuotaAccountUnsupported");
   });
 
-  it("falls back to newest rollout token_count rate_limits event with log timestamp", async () => {
-    const eventTime = "2026-12-28T01:00:00.000Z";
-    const rollout = [
-      JSON.stringify({ timestamp: "2026-12-28T00:00:00.000Z", type: "session_meta", payload: { id: "s1" } }),
-      JSON.stringify({
-        timestamp: eventTime,
-        type: "event_msg",
-        payload: {
-          type: "token_count",
-          info: { total_token_usage: { input_tokens: 10, output_tokens: 5 } },
-          rate_limits: {
-            plan_type: "plus",
-            primary: { used_percent: 40, window_minutes: 300, resets_at: 1_790_005_000 },
-            secondary: { used_percent: 20, window_minutes: 10_080, resets_at: 1_790_500_000 }
-          }
-        }
-      })
-    ].join("\n");
-
-    const platform = createMemoryPlatform({
-      home: "/u/me",
-      env: { PATH: "/empty" },
-      now: () => NOW,
-      files: {
-        "/u/me/.codex/sessions/2026/12/28/rollout-1.jsonl": rollout
-      }
-    });
-
-    const result = await codexQuota.read(platform);
-    expect(result.ok).toBe(true);
-    if (!result.ok) {
-      return;
-    }
-    expect(result.value.source).toBe("log");
-    expect(result.value.plan).toBe("plus");
-    expect(result.value.observedAtMs).toBe(Date.parse(eventTime));
-    expect(result.value.windows[0]?.remainingPercent).toBe(60);
-    expect(result.value.windows[1]?.remainingPercent).toBe(80);
-  });
-
   it("returns QuotaTimeout without reading logs when signal is already aborted", async () => {
     const controller = new AbortController();
     controller.abort();
@@ -226,5 +191,178 @@ describe("codexQuota", () => {
     expect(result.value.source).toBe("log");
     expect(result.value.plan).toBe("team");
     expect(result.value.windows[0]?.remainingPercent).toBe(75);
+  });
+
+  it("maps USD spend control unit, used value, blank balance, missing window duration, and accountId override", async () => {
+    const platform = createMemoryPlatform({
+      home: "/u/me",
+      env: { PATH: "/opt/bin" },
+      now: () => NOW,
+      spawns: {
+        "/opt/bin/codex": () =>
+          fakeAppServer([
+            {
+              id: 2,
+              result: {
+                account: { type: "chatgpt", email: "user@example.com" },
+                userId: "user-123"
+              }
+            },
+            {
+              id: 3,
+              result: {
+                accountId: "  acct-from-limits  ",
+                rateLimits: {
+                  limitId: "codex",
+                  planType: "pro",
+                  primary: { usedPercent: 30, windowDurationMins: null, resetsAt: null },
+                  secondary: { usedPercent: 10 },
+                  credits: { hasCredits: true, unlimited: false, balance: "   " },
+                  individualLimit: {
+                    limit: "100.00",
+                    used: "12.50",
+                    remainingPercent: 87.5,
+                    resetsAt: 1_790_200_000,
+                    unit: "usd"
+                  }
+                }
+              }
+            }
+          ])
+      }
+    });
+
+    const result = await codexQuota.read(platform);
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    expect(result.value.accountId).toBe("acct-from-limits");
+    expect(result.value.windows[0]).toEqual({
+      id: "primary",
+      label: "Primary",
+      windowSeconds: null,
+      remainingPercent: 70,
+      usedPercent: 30,
+      resetsAtMs: null
+    });
+    expect(result.value.windows[1]).toEqual({
+      id: "secondary",
+      label: "Secondary",
+      windowSeconds: null,
+      remainingPercent: 90,
+      usedPercent: 10,
+      resetsAtMs: null
+    });
+    expect(result.value.windows[2]).toEqual({
+      id: "spend-limit",
+      label: "Spend",
+      windowSeconds: null,
+      remainingPercent: 87.5,
+      usedPercent: 12.5,
+      limit: 100,
+      used: 12.5,
+      unit: "USD",
+      resetsAtMs: 1_790_200_000_000
+    });
+    expect(result.value.balances).toEqual([
+      { id: "credits", unit: "credits", available: true, unlimited: false, remaining: null }
+    ]);
+    expect(parseCodexBalanceNumber("")).toBeNull();
+    expect(parseCodexBalanceNumber("   ")).toBeNull();
+  });
+
+  it("drains verbose stderr concurrently without deadlocking RPC", async () => {
+    const encoder = new TextEncoder();
+    const responses = [
+      { id: 2, result: { account: { type: "chatgpt" } } },
+      {
+        id: 3,
+        result: {
+          rateLimits: {
+            limitId: "codex",
+            primary: { usedPercent: 15, windowDurationMins: 300 }
+          }
+        }
+      }
+    ];
+    let stdoutController: ReadableStreamDefaultController<Uint8Array> | undefined;
+    let stderrReads = 0;
+    const platform = createMemoryPlatform({
+      home: "/u/me",
+      env: { PATH: "/opt/bin" },
+      now: () => NOW,
+      spawns: {
+        "/opt/bin/codex": () => ({
+          stdin: new WritableStream<Uint8Array>({ write: () => undefined }),
+          stdout: new ReadableStream<Uint8Array>({
+            start(controller) {
+              stdoutController = controller;
+            }
+          }),
+          stderr: new ReadableStream<Uint8Array>({
+            pull(controller) {
+              stderrReads += 1;
+              if (stderrReads <= 32) {
+                controller.enqueue(encoder.encode("w".repeat(8192)));
+                return;
+              }
+              controller.close();
+              for (const message of responses) {
+                stdoutController?.enqueue(encoder.encode(`${JSON.stringify(message)}\n`));
+              }
+              stdoutController?.close();
+            }
+          }),
+          exited: Promise.resolve({ code: 0, signal: null }),
+          kill: () => undefined
+        })
+      }
+    });
+
+    const result = await codexQuota.read(platform);
+    expect(stderrReads).toBeGreaterThan(32);
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.value.windows[0]?.remainingPercent).toBe(85);
+    }
+  });
+
+  it("returns QuotaTimeout without starting log fallback when app-server exceeds deadline", async () => {
+    vi.useFakeTimers();
+    let sessionsStatted = false;
+    const base = createMemoryPlatform({
+      home: "/u/me",
+      env: { PATH: "/opt/bin" },
+      now: () => NOW,
+      files: { "/opt/bin/codex": "#!/bin/sh" },
+      spawns: {
+        "/opt/bin/codex": () => ({
+          stdin: new WritableStream<Uint8Array>({ write: () => undefined }),
+          stdout: new ReadableStream<Uint8Array>({ start: () => undefined }),
+          stderr: new ReadableStream<Uint8Array>({ start: (c) => c.close() }),
+          exited: new Promise<{ code: number; signal: null }>(() => undefined),
+          kill: () => undefined
+        })
+      }
+    });
+    const platform = {
+      ...base,
+      fs: {
+        ...base.fs,
+        stat: async (p: string, opts?: { readonly followSymlinks?: boolean }) => {
+          if (p.includes("sessions")) {
+            sessionsStatted = true;
+          }
+          return base.fs.stat(p, opts);
+        }
+      }
+    };
+
+    const pending = codexQuota.read(platform, { timeoutMs: 30 });
+    await vi.advanceTimersByTimeAsync(30);
+    const result = await pending;
+    expect(result.ok ? "" : result.error._tag).toBe("QuotaTimeout");
+    expect(sessionsStatted).toBe(false);
   });
 });

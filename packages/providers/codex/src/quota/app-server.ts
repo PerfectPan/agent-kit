@@ -1,6 +1,9 @@
 import { definedFields, err, ok, type Result } from "@rivus/agent-kit-catalog/spi";
 import {
-  clampPercent,
+  isEaccesError,
+  QuotaAbortedError,
+  raceAbort,
+  withQuotaDeadline,
   type QuotaBalance,
   type QuotaError,
   type QuotaPlatform,
@@ -10,17 +13,13 @@ import {
 import * as z from "zod/mini";
 
 import { CODEX_ID } from "../facts.js";
-import { codexWindowLabel, mapCodexCredits, normalizeCodexPlan, parseCodexBalanceNumber } from "./format.js";
-
-const RpcEnvelope = z.looseObject({
-  id: z.optional(z.union([z.number(), z.string()])),
-  result: z.optional(z.unknown()),
-  error: z.optional(z.looseObject({ code: z.optional(z.number()), message: z.optional(z.string()) }))
-});
+import { buildCodexWindow, mapCodexCredits, mapCodexSpendControl, normalizeCodexPlan } from "./format.js";
+import { drainStream, exchangeAppServerEnvelopes, type RpcEnvelopeData } from "./rpc.js";
 
 const CodexAccount = z.looseObject({
   type: z.string(),
-  email: z.optional(z.nullable(z.string()))
+  email: z.optional(z.nullable(z.string())),
+  planType: z.optional(z.nullable(z.string()))
 });
 
 const GetAccountResult = z.looseObject({
@@ -44,9 +43,10 @@ const RpcCredits = z.looseObject({
 
 const RpcSpendControl = z.looseObject({
   limit: z.string(),
-  remainingPercent: z.number(),
-  resetsAt: z.number(),
-  unit: z.optional(z.string())
+  used: z.optional(z.nullable(z.string())),
+  remainingPercent: z.optional(z.nullable(z.number())),
+  resetsAt: z.optional(z.nullable(z.number())),
+  unit: z.optional(z.nullable(z.string()))
 });
 
 const RpcSnapshot = z.looseObject({
@@ -60,35 +60,24 @@ const RpcSnapshot = z.looseObject({
 });
 
 const GetRateLimitsResult = z.looseObject({
+  accountId: z.optional(z.nullable(z.string())),
   rateLimits: RpcSnapshot,
   rateLimitsByLimitId: z.optional(z.nullable(z.record(z.string(), RpcSnapshot)))
 });
-
-type RpcEnvelopeData = z.output<typeof RpcEnvelope>;
 
 function mapRpcWindow(
   raw: z.output<typeof RpcWindow>,
   idPrefix: string,
   slot: "primary" | "secondary",
-  group: string | undefined,
-  defaultMins: number
+  group: string | undefined
 ): QuotaWindow {
-  const mins = raw.windowDurationMins ?? defaultMins;
-  const windowSeconds = Number.isFinite(mins) && mins > 0 ? Math.round(mins * 60) : null;
-  const usedPercent = clampPercent(raw.usedPercent);
-  const remainingPercent = usedPercent === null ? null : Math.max(0, Math.min(100, 100 - usedPercent));
-  const resetsAtMs =
-    typeof raw.resetsAt === "number" && Number.isFinite(raw.resetsAt) ? Math.round(raw.resetsAt * 1000) : null;
-  const baseLabel = codexWindowLabel(windowSeconds, slot === "primary" ? "5h" : "7d");
-  const id = idPrefix === "" ? baseLabel : `${idPrefix}:${slot}`;
-  return definedFields({
-    id,
-    label: baseLabel,
+  return buildCodexWindow({
+    idPrefix,
+    slot,
     group,
-    windowSeconds,
-    remainingPercent,
-    usedPercent,
-    resetsAtMs
+    usedPercent: raw.usedPercent,
+    windowMinutes: raw.windowDurationMins,
+    resetsAtSec: raw.resetsAt
   });
 }
 
@@ -100,10 +89,10 @@ function pushRpcSnapshot(
   balances: QuotaBalance[]
 ): void {
   if (snapshot.primary !== undefined && snapshot.primary !== null) {
-    windows.push(mapRpcWindow(snapshot.primary, idPrefix, "primary", group, 300));
+    windows.push(mapRpcWindow(snapshot.primary, idPrefix, "primary", group));
   }
   if (snapshot.secondary !== undefined && snapshot.secondary !== null) {
-    windows.push(mapRpcWindow(snapshot.secondary, idPrefix, "secondary", group, 10_080));
+    windows.push(mapRpcWindow(snapshot.secondary, idPrefix, "secondary", group));
   }
   if (snapshot.credits !== undefined && snapshot.credits !== null) {
     const id = idPrefix === "" ? "credits" : `${idPrefix}:credits`;
@@ -118,100 +107,29 @@ function pushRpcSnapshot(
     }
   }
   const lim = snapshot.individualLimit;
-  if (lim !== undefined && lim !== null && lim.limit !== "unlimited") {
-    const remPct = clampPercent(lim.remainingPercent);
-    windows.push(
-      definedFields({
-        id: idPrefix === "" ? "spend-limit" : `${idPrefix}:spend-limit`,
-        label: "Spend",
-        group,
-        windowSeconds: null,
-        remainingPercent: remPct,
-        usedPercent: remPct === null ? null : Math.max(0, Math.min(100, 100 - remPct)),
-        limit: parseCodexBalanceNumber(lim.limit) ?? undefined,
-        unit: "credits" as const,
-        resetsAtMs: Number.isFinite(lim.resetsAt) ? Math.round(lim.resetsAt * 1000) : null
-      })
-    );
-  }
-}
-
-function parseEnvelopeLine(line: string): RpcEnvelopeData | undefined {
-  if (line === "") {
-    return undefined;
-  }
-  let parsedJson: unknown;
-  try {
-    parsedJson = JSON.parse(line);
-  } catch {
-    return undefined;
-  }
-  const env = z.safeParse(RpcEnvelope, parsedJson);
-  return env.success ? env.data : undefined;
-}
-
-function recordEnvelope(
-  line: string,
-  state: { account: RpcEnvelopeData | undefined; limits: RpcEnvelopeData | undefined }
-): void {
-  const env = parseEnvelopeLine(line);
-  if (env?.id === 2) {
-    state.account = env;
-  } else if (env?.id === 3) {
-    state.limits = env;
-  }
-}
-
-async function readAppServerEnvelopes(
-  reader: ReadableStreamDefaultReader<Uint8Array>
-): Promise<{ account: RpcEnvelopeData | undefined; limits: RpcEnvelopeData | undefined }> {
-  const decoder = new TextDecoder();
-  const state: { account: RpcEnvelopeData | undefined; limits: RpcEnvelopeData | undefined } = {
-    account: undefined,
-    limits: undefined
-  };
-  let buffer = "";
-
-  while (state.account === undefined || state.limits === undefined) {
-    const chunk = await reader.read();
-    if (chunk.done) {
-      buffer += decoder.decode();
-      const tail = buffer.trim();
-      if (tail !== "") {
-        recordEnvelope(tail, state);
-      }
-      break;
-    }
-    buffer += decoder.decode(chunk.value, { stream: true });
-    for (;;) {
-      const newline = buffer.indexOf("\n");
-      if (newline < 0) {
-        break;
-      }
-      const line = buffer.slice(0, newline).trim();
-      buffer = buffer.slice(newline + 1);
-      recordEnvelope(line, state);
+  if (lim !== undefined && lim !== null) {
+    const spend = mapCodexSpendControl(idPrefix, group, lim);
+    if (spend !== undefined) {
+      windows.push(spend);
     }
   }
-  return state;
 }
 
-function checkCodexAccount(accountEnvelope: RpcEnvelopeData | undefined): Result<string | undefined, QuotaError> {
+interface AccountCheckInfo {
+  readonly accountId: string | undefined;
+  readonly accountType: string | undefined;
+  readonly planType: string | undefined;
+}
+
+function checkCodexAccount(accountEnvelope: RpcEnvelopeData | undefined): Result<AccountCheckInfo, QuotaError> {
   if (accountEnvelope?.result === undefined) {
-    return ok(undefined);
+    return ok({ accountId: undefined, accountType: undefined, planType: undefined });
   }
   const parsed = z.safeParse(GetAccountResult, accountEnvelope.result);
   if (!parsed.success) {
-    return ok(undefined);
+    return ok({ accountId: undefined, accountType: undefined, planType: undefined });
   }
   const acct = parsed.data.account;
-  if (acct !== undefined && acct !== null && acct.type !== "chatgpt") {
-    return err({
-      _tag: "QuotaAccountUnsupported",
-      provider: CODEX_ID,
-      reason: `Codex account type "${acct.type}" has no subscription rate limits`
-    });
-  }
   if ((acct === undefined || acct === null) && parsed.data.requiresOpenaiAuth === true) {
     return err({
       _tag: "QuotaUnauthenticated",
@@ -221,7 +139,84 @@ function checkCodexAccount(accountEnvelope: RpcEnvelopeData | undefined): Result
   }
   const rawId =
     parsed.data.workspaceRouting?.chatgptAccountId ?? parsed.data.userId ?? parsed.data.account?.email ?? undefined;
-  return ok(rawId === "" ? undefined : rawId);
+  return ok({
+    accountId: rawId === "" ? undefined : rawId,
+    accountType: acct?.type,
+    planType: acct?.planType ?? undefined
+  });
+}
+
+function unsupportedAccountError(accountType: string | undefined): QuotaError {
+  return {
+    _tag: "QuotaAccountUnsupported",
+    provider: CODEX_ID,
+    reason: `Codex account type "${accountType}" has no subscription rate limits`
+  };
+}
+
+function parseLimitsEnvelope(
+  limitsEnvelope: RpcEnvelopeData | undefined,
+  isNonChatgpt: boolean,
+  accountType: string | undefined
+): Result<z.output<typeof GetRateLimitsResult>, QuotaError> {
+  if (limitsEnvelope === undefined) {
+    return err(
+      isNonChatgpt
+        ? unsupportedAccountError(accountType)
+        : {
+            _tag: "QuotaUnavailable",
+            provider: CODEX_ID,
+            message: "codex app-server closed before returning rate limits"
+          }
+    );
+  }
+  if (limitsEnvelope.error !== undefined) {
+    if (isNonChatgpt) {
+      return err(unsupportedAccountError(accountType));
+    }
+    const msg = limitsEnvelope.error.message ?? "RPC error reading rate limits";
+    const _tag = /auth|sign in|login/i.test(msg) ? "QuotaUnauthenticated" : "QuotaUnavailable";
+    return err({ _tag, provider: CODEX_ID, message: msg });
+  }
+  const parsedLimits = z.safeParse(GetRateLimitsResult, limitsEnvelope.result);
+  if (!parsedLimits.success) {
+    return err(
+      isNonChatgpt
+        ? unsupportedAccountError(accountType)
+        : {
+            _tag: "QuotaInvalidResponse",
+            provider: CODEX_ID,
+            message: "codex app-server rate limits response did not match schema"
+          }
+    );
+  }
+  return ok(parsedLimits.data);
+}
+
+function collectRateLimitItems(data: z.output<typeof GetRateLimitsResult>): {
+  windows: QuotaWindow[];
+  balances: QuotaBalance[];
+} {
+  const windows: QuotaWindow[] = [];
+  const balances: QuotaBalance[] = [];
+  const primary = data.rateLimits;
+  const primaryId = primary.limitId?.trim() || "codex";
+  const primaryPrefix = primaryId === "codex" ? "" : primaryId;
+  const primaryGroup = primaryId === "codex" ? undefined : primary.limitName?.trim() || primaryId;
+  pushRpcSnapshot(primary, primaryPrefix, primaryGroup, windows, balances);
+
+  const byId = data.rateLimitsByLimitId;
+  if (byId !== undefined && byId !== null) {
+    for (const [limitId, snapshot] of Object.entries(byId)) {
+      if (limitId === primaryId) {
+        continue;
+      }
+      const prefix = limitId === "codex" ? "" : limitId;
+      const group = limitId === "codex" ? undefined : snapshot.limitName?.trim() || limitId;
+      pushRpcSnapshot(snapshot, prefix, group, windows, balances);
+    }
+  }
+  return { windows, balances };
 }
 
 function buildAppServerReading(
@@ -233,47 +228,25 @@ function buildAppServerReading(
   if (!accountCheck.ok) {
     return accountCheck;
   }
-  if (limitsEnvelope === undefined) {
-    return err({
-      _tag: "QuotaUnavailable",
-      provider: CODEX_ID,
-      message: "codex app-server closed before returning rate limits"
-    });
-  }
-  if (limitsEnvelope.error !== undefined) {
-    const msg = limitsEnvelope.error.message ?? "RPC error reading rate limits";
-    const _tag = /auth|sign in|login/i.test(msg) ? "QuotaUnauthenticated" : "QuotaUnavailable";
-    return err({ _tag, provider: CODEX_ID, message: msg });
-  }
-  const parsedLimits = z.safeParse(GetRateLimitsResult, limitsEnvelope.result);
-  if (!parsedLimits.success) {
-    return err({
-      _tag: "QuotaInvalidResponse",
-      provider: CODEX_ID,
-      message: "codex app-server rate limits response did not match schema"
-    });
+  const { accountId: fallbackAccountId, accountType, planType: accountPlan } = accountCheck.value;
+  const isNonChatgpt = accountType !== undefined && accountType !== "chatgpt";
+  const parsedLimits = parseLimitsEnvelope(limitsEnvelope, isNonChatgpt, accountType);
+  if (!parsedLimits.ok) {
+    return parsedLimits;
   }
 
-  const windows: QuotaWindow[] = [];
-  const balances: QuotaBalance[] = [];
-  const primary = parsedLimits.data.rateLimits;
-  pushRpcSnapshot(primary, "", undefined, windows, balances);
-
-  const byId = parsedLimits.data.rateLimitsByLimitId;
-  if (byId !== undefined && byId !== null) {
-    for (const [limitId, snapshot] of Object.entries(byId)) {
-      if (limitId === primary.limitId || (primary.limitId == null && limitId === "codex")) {
-        continue;
-      }
-      pushRpcSnapshot(snapshot, limitId, snapshot.limitName ?? limitId, windows, balances);
-    }
+  const { windows, balances } = collectRateLimitItems(parsedLimits.value);
+  if (isNonChatgpt && windows.length === 0 && balances.length === 0) {
+    return err(unsupportedAccountError(accountType));
   }
 
+  const limitsAccountId = parsedLimits.value.accountId?.trim();
+  const accountId = limitsAccountId !== undefined && limitsAccountId !== "" ? limitsAccountId : fallbackAccountId;
   return ok(
     definedFields({
       provider: CODEX_ID,
-      accountId: accountCheck.value,
-      plan: normalizeCodexPlan(primary.planType),
+      accountId,
+      plan: normalizeCodexPlan(parsedLimits.value.rateLimits.planType) ?? normalizeCodexPlan(accountPlan),
       observedAtMs,
       source: "live" as const,
       windows,
@@ -281,8 +254,6 @@ function buildAppServerReading(
     })
   );
 }
-
-class AppServerStoppedError extends Error {}
 
 /** Reads live account and rate-limit snapshots from `codex app-server` over stdio JSON-RPC. */
 export async function readCodexViaAppServer(
@@ -292,9 +263,6 @@ export async function readCodexViaAppServer(
   timeoutMs: number,
   signal?: AbortSignal
 ): Promise<Result<QuotaReading, QuotaError>> {
-  if (signal?.aborted) {
-    return err({ _tag: "QuotaTimeout", provider: CODEX_ID, timeoutMs });
-  }
   const spawn = platform.process.spawn;
   if (spawn === undefined) {
     return err({
@@ -303,89 +271,63 @@ export async function readCodexViaAppServer(
       message: "this platform does not support spawning codex app-server"
     });
   }
-
-  const controller = new AbortController();
-  const encoder = new TextEncoder();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let onAbort: (() => void) | undefined;
-  let child: ReturnType<typeof spawn> | undefined;
-  let writer: WritableStreamDefaultWriter<Uint8Array> | undefined;
-  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
-
-  try {
-    child = spawn(executable, ["app-server"], {
-      cwd: platform.home,
-      env: { ...platform.env, CODEX_HOME: codexHome },
-      signal: controller.signal
-    });
-    writer = child.stdin.getWriter();
-    reader = child.stdout.getReader();
-
-    const activeWriter = writer;
-    const activeReader = reader;
-    const stopPromise = new Promise<never>((_resolve, reject) => {
-      const stop = (reason: string): void => {
-        controller.abort();
-        reject(new AppServerStoppedError(reason));
-      };
-      timer = setTimeout(() => stop("timeout"), timeoutMs);
-      if (signal !== undefined) {
-        onAbort = () => stop("aborted");
-        if (signal.aborted) {
-          onAbort();
-        } else {
-          signal.addEventListener("abort", onAbort, { once: true });
-        }
-      }
-    });
-
-    const exchange = (async () => {
-      const send = (payload: unknown): Promise<void> =>
-        activeWriter.write(encoder.encode(`${JSON.stringify(payload)}\n`));
-      await send({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "initialize",
-        params: { clientInfo: { name: "agent-kit", version: "1.0.0" } }
+  return withQuotaDeadline(CODEX_ID, timeoutMs, signal, async (stepSignal) => {
+    const controller = new AbortController();
+    const onAbort = (): void => {
+      controller.abort();
+    };
+    stepSignal.addEventListener("abort", onAbort, { once: true });
+    let child: ReturnType<typeof spawn> | undefined;
+    let writer: WritableStreamDefaultWriter<Uint8Array> | undefined;
+    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+    let stderrReader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+    try {
+      child = spawn(executable, ["app-server"], {
+        cwd: platform.home,
+        env: { ...platform.env, CODEX_HOME: codexHome },
+        signal: controller.signal
       });
-      await send({ jsonrpc: "2.0", method: "initialized" });
-      await send({ jsonrpc: "2.0", id: 2, method: "account/read", params: {} });
-      await send({ jsonrpc: "2.0", id: 3, method: "account/rateLimits/read", params: null });
-      return readAppServerEnvelopes(activeReader);
-    })();
-
-    const { account, limits } = await Promise.race([exchange, stopPromise]);
-    return buildAppServerReading(account, limits, platform.clock.now());
-  } catch (error) {
-    if (error instanceof AppServerStoppedError || signal?.aborted) {
-      return err({ _tag: "QuotaTimeout", provider: CODEX_ID, timeoutMs });
-    }
-    return err({
-      _tag: "QuotaUnavailable",
-      provider: CODEX_ID,
-      message: error instanceof Error ? error.message : String(error)
-    });
-  } finally {
-    if (timer !== undefined) {
-      clearTimeout(timer);
-    }
-    if (onAbort !== undefined && signal !== undefined) {
-      signal.removeEventListener("abort", onAbort);
-    }
-    controller.abort();
-    if (writer !== undefined) {
-      writer.close().catch(() => undefined);
-    }
-    if (reader !== undefined) {
-      reader.cancel().catch(() => undefined);
-    }
-    if (child !== undefined) {
-      child.stderr.cancel().catch(() => undefined);
+      stderrReader = drainStream(child.stderr);
+      writer = child.stdin.getWriter();
+      reader = child.stdout.getReader();
+      let spawnError: unknown;
+      const hasSpawnError = { set: false };
+      const spawnFailure = new Promise<never>((_resolve, reject) => {
+        child?.exited.then(
+          () => undefined,
+          (error: unknown) => {
+            spawnError = error;
+            hasSpawnError.set = true;
+            reject(error);
+          }
+        );
+      });
+      const exchange = exchangeAppServerEnvelopes(writer, reader);
+      exchange.catch(() => undefined);
+      spawnFailure.catch(() => undefined);
+      const { account, limits } = await raceAbort(Promise.race([exchange, spawnFailure]), stepSignal);
+      if (hasSpawnError.set && (account === undefined || limits === undefined)) {
+        throw spawnError;
+      }
+      return buildAppServerReading(account, limits, platform.clock.now());
+    } catch (error) {
+      if (error instanceof QuotaAbortedError || stepSignal.aborted) {
+        throw error;
+      }
+      const rawMsg = error instanceof Error ? error.message : String(error);
+      const message = isEaccesError(error) && !/\bEACCES\b/.test(rawMsg) ? `EACCES: ${rawMsg}` : rawMsg;
+      return err({ _tag: "QuotaUnavailable", provider: CODEX_ID, message });
+    } finally {
+      stepSignal.removeEventListener("abort", onAbort);
+      controller.abort();
+      writer?.close().catch(() => undefined);
+      reader?.cancel().catch(() => undefined);
+      stderrReader?.cancel().catch(() => undefined);
       try {
-        child.kill("SIGTERM");
+        child?.kill("SIGTERM");
       } catch {
         // Child already exited.
       }
     }
-  }
+  });
 }

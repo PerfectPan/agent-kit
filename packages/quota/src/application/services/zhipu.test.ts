@@ -152,6 +152,17 @@ describe("zhipuQuotaAdapter", () => {
     });
     const r2 = await zhipuQuotaAdapter.read(code1002, { credentials: { apiKey: "bad" } });
     expect(r2.ok ? "" : r2.error._tag).toBe("QuotaUnauthenticated");
+
+    const code1002NullData = createMemoryPlatform({
+      now: () => NOW,
+      fetch: async () => ({
+        status: 200,
+        headers: {},
+        body: JSON.stringify({ code: 1002, msg: "bad key", data: null })
+      })
+    });
+    const r3 = await zhipuQuotaAdapter.read(code1002NullData, { credentials: { apiKey: "bad" } });
+    expect(r3.ok ? "" : r3.error._tag).toBe("QuotaUnauthenticated");
   });
 
   it("maps invalid JSON or missing limits to QuotaInvalidResponse", async () => {
@@ -161,5 +172,32 @@ describe("zhipuQuotaAdapter", () => {
     });
     const result = await zhipuQuotaAdapter.read(platform, { credentials: { apiKey: "k" } });
     expect(result.ok ? "" : result.error._tag).toBe("QuotaInvalidResponse");
+  });
+
+  it("accepts null msg and data.level fields", async () => {
+    const okNulls = createMemoryPlatform({
+      now: () => NOW,
+      fetch: async () => ({
+        status: 200,
+        headers: {},
+        body: JSON.stringify({ code: 200, msg: null, success: true, data: { level: null, limits: [] } })
+      })
+    });
+    const r1 = await zhipuQuotaAdapter.read(okNulls, { credentials: { apiKey: "k" } });
+    expect(r1.ok).toBe(true);
+    if (r1.ok) {
+      expect(r1.value.plan).toBeUndefined();
+    }
+
+    const errNullMsg = createMemoryPlatform({
+      now: () => NOW,
+      fetch: async () => ({
+        status: 200,
+        headers: {},
+        body: JSON.stringify({ code: 1001, msg: null, success: false })
+      })
+    });
+    const r2 = await zhipuQuotaAdapter.read(errNullMsg, { credentials: { apiKey: "k" } });
+    expect(r2.ok ? "" : r2.error._tag).toBe("QuotaUnauthenticated");
   });
 });

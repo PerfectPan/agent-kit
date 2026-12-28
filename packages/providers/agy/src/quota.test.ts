@@ -1,9 +1,13 @@
 import { createMemoryPlatform } from "@rivus/agent-kit-testing/public";
-import { describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { agyQuota } from "./quota.js";
 
 const NOW = 1_790_000_000_000;
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe("agyQuota", () => {
   it("parses grouped buckets and credits from agy usage --json", async () => {
@@ -153,5 +157,176 @@ describe("agyQuota", () => {
     });
     const result = await agyQuota.read(platform, { signal: controller.signal });
     expect(result.ok ? "" : result.error._tag).toBe("QuotaTimeout");
+  });
+
+  it("unwraps command.data envelopes with outer account fallback and rejects bad status or command name", async () => {
+    const enveloped = createMemoryPlatform({
+      env: { PATH: "/opt/bin" },
+      now: () => NOW,
+      commands: {
+        "/opt/bin/agy": {
+          code: 0,
+          stdout: JSON.stringify({
+            status: "SUCCESS",
+            plan_tier: "Enterprise",
+            email: "outer@example.com",
+            command: {
+              name: "usage",
+              data: {
+                groups: [
+                  {
+                    group_name: "Gemini",
+                    buckets: [{ id: "5h", window: "5h", remaining_fraction: 0.75 }]
+                  }
+                ]
+              }
+            }
+          })
+        }
+      }
+    });
+    const okResult = await agyQuota.read(enveloped);
+    expect(okResult.ok).toBe(true);
+    if (okResult.ok) {
+      expect(okResult.value.plan).toBe("Enterprise");
+      expect(okResult.value.accountId).toBe("outer@example.com");
+      expect(okResult.value.windows[0]?.remainingPercent).toBeCloseTo(75);
+    }
+
+    const badCmd = createMemoryPlatform({
+      env: { PATH: "/opt/bin" },
+      now: () => NOW,
+      commands: {
+        "/opt/bin/agy": {
+          code: 0,
+          stdout: JSON.stringify({
+            status: "ok",
+            command: { name: "whoami", data: { buckets: [{ id: "5h", remaining_fraction: 0.5 }] } }
+          })
+        }
+      }
+    });
+    const badCmdRes = await agyQuota.read(badCmd);
+    expect(badCmdRes.ok ? "" : badCmdRes.error._tag).toBe("QuotaInvalidResponse");
+
+    const errorStatus = createMemoryPlatform({
+      env: { PATH: "/opt/bin" },
+      now: () => NOW,
+      commands: {
+        "/opt/bin/agy": {
+          code: 0,
+          stdout: JSON.stringify({ status: "ERROR", error: "Please sign in first" })
+        }
+      }
+    });
+    const errRes = await agyQuota.read(errorStatus);
+    expect(errRes.ok ? "" : errRes.error._tag).toBe("QuotaUnauthenticated");
+  });
+
+  it("falls through from credits object without remaining to top-level remaining_credits", async () => {
+    const platform = createMemoryPlatform({
+      env: { PATH: "/opt/bin" },
+      now: () => NOW,
+      commands: {
+        "/opt/bin/agy": {
+          code: 0,
+          stdout: JSON.stringify({
+            credits: { available: true },
+            remaining_credits: 1200
+          })
+        }
+      }
+    });
+    const result = await agyQuota.read(platform);
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.value.balances).toEqual([
+        { id: "credits", unit: "credits", available: true, unlimited: false, remaining: 1200 }
+      ]);
+    }
+  });
+
+  it("classifies auth errors appearing after more than 512 chars of stderr", async () => {
+    const platform = createMemoryPlatform({
+      env: { PATH: "/opt/bin" },
+      now: () => NOW,
+      commands: {
+        "/opt/bin/agy": {
+          code: 1,
+          stderr: `${"x".repeat(600)} Authentication required`
+        }
+      }
+    });
+    const result = await agyQuota.read(platform);
+    expect(result.ok ? "" : result.error._tag).toBe("QuotaUnauthenticated");
+  });
+
+  it("returns QuotaTimeout when findExecutable hangs past timeoutMs", async () => {
+    vi.useFakeTimers();
+    const base = createMemoryPlatform({ env: { PATH: "/opt/bin" }, now: () => NOW });
+    const platform = {
+      ...base,
+      fs: {
+        ...base.fs,
+        stat: () => new Promise<undefined>(() => undefined)
+      }
+    };
+    const pending = agyQuota.read(platform, { timeoutMs: 25 });
+    await vi.advanceTimersByTimeAsync(25);
+    const result = await pending;
+    expect(result.ok ? "" : result.error._tag).toBe("QuotaTimeout");
+    expect(result.ok ? 0 : result.error._tag === "QuotaTimeout" ? result.error.timeoutMs : 0).toBe(25);
+  });
+
+  it("returns QuotaTimeout immediately when process.run ignores abort signal", async () => {
+    vi.useFakeTimers();
+    const base = createMemoryPlatform({
+      env: { PATH: "/opt/bin" },
+      now: () => NOW,
+      files: { "/opt/bin/agy": "#!/bin/sh" }
+    });
+    const platform = {
+      ...base,
+      process: {
+        ...base.process,
+        run: () => new Promise<never>(() => undefined)
+      }
+    };
+    const pending = agyQuota.read(platform, { timeoutMs: 30 });
+    await vi.advanceTimersByTimeAsync(30);
+    const result = await pending;
+    expect(result.ok ? "" : result.error._tag).toBe("QuotaTimeout");
+    expect(result.ok ? 0 : result.error._tag === "QuotaTimeout" ? result.error.timeoutMs : 0).toBe(30);
+  });
+
+  it("retries the next PATH candidate when the first candidate fails with EACCES", async () => {
+    const base = createMemoryPlatform({
+      env: { PATH: "/first/bin:/second/bin" },
+      now: () => NOW,
+      files: { "/first/bin/agy": "no-exec", "/second/bin/agy": "#!/bin/sh" }
+    });
+    const platform = {
+      ...base,
+      process: {
+        ...base.process,
+        run: async (cmd: string) => {
+          if (cmd === "/first/bin/agy") {
+            throw Object.assign(new Error("permission denied"), { code: "EACCES" });
+          }
+          return {
+            code: 0,
+            signal: null,
+            stdout: JSON.stringify({ buckets: [{ id: "5h", window: "5h", remaining_fraction: 0.9 }] }),
+            stderr: "",
+            timedOut: false
+          };
+        }
+      }
+    };
+    const res = await agyQuota.read(platform);
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.value.windows[0]?.remainingPercent).toBeCloseTo(90);
+    }
   });
 });
