@@ -21,8 +21,7 @@ import {
   type SessionListFailure,
   type SessionPlatform,
   type SessionPreview,
-  type SessionReadError,
-  type TranscriptEvent
+  type SessionReadError
 } from "@rivus/agent-kit-sessions/spi";
 import { CLINE_DISPLAY_NAME, CLINE_ID } from "./facts.js";
 import { CLINE_SESSION_HOME, clineManifestPath, clineRoots, isClineMain } from "./layout.js";
@@ -149,7 +148,7 @@ function buildClineTranscript(
         time: event.ts
       }))
     )
-  ).map(({ record }) => record.value as TranscriptEvent);
+  ).map(({ record }) => record.value);
   markOrphanToolResults(parsed.events);
   assignSeq(parsed.events);
   return parsed;

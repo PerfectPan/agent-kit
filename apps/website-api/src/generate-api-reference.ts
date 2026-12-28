@@ -10,6 +10,8 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import * as z from "zod/mini";
+
 import { blurbFor, entryBlurbs, missingDeclarationsMessage, publicEntries } from "./api-entries.ts";
 import type { PublicEntry } from "./api-entries.ts";
 import { apiIndexBody, apiMetaPages, rewriteApiLinks, stripFrontmatter, withFrontmatter } from "./api-markdown.ts";
@@ -46,14 +48,15 @@ function packageRoot(packageName: string): string {
   return dirname(require.resolve(`${packageName}/package.json`));
 }
 
-function readExports(root: string): Record<string, string | { readonly types?: string }> {
-  const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
-    exports?: Record<string, string | { readonly types?: string }>;
-  };
-  if (manifest.exports === undefined) {
+const ExportsMapSchema = z.record(z.string(), z.union([z.string(), z.object({ types: z.optional(z.string()) })]));
+const ManifestWithExportsSchema = z.object({ exports: ExportsMapSchema });
+
+function readExports(root: string): Record<string, string | { readonly types?: string | undefined }> {
+  const parsed = z.safeParse(ManifestWithExportsSchema, JSON.parse(readFileSync(join(root, "package.json"), "utf8")));
+  if (!parsed.success) {
     throw new Error(`${root} has no exports map`);
   }
-  return manifest.exports;
+  return parsed.data.exports;
 }
 
 function loadEntries(blurbs: ReadonlyMap<string, string>): {

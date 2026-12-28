@@ -109,8 +109,8 @@ export function checkLedgerVersion(stored: {
   readonly schemaVersion: unknown;
 }): Result<LedgerSchemaVersion, LedgerVersionUnsupported> {
   const { schemaVersion } = stored;
-  const version = schemaVersion as LedgerSchemaVersion;
-  return LEDGER_SCHEMA_VERSIONS_READ.includes(version)
+  const version = LEDGER_SCHEMA_VERSIONS_READ.find((supported) => supported === schemaVersion);
+  return version !== undefined
     ? ok(version)
     : err({ _tag: "LedgerVersionUnsupported", schemaVersion, supported: [...LEDGER_SCHEMA_VERSIONS_READ] });
 }

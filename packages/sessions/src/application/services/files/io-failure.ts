@@ -65,9 +65,9 @@ export function guardIo(platform: SessionPlatform): GuardedIo {
   const fsErrors = new WeakSet<object>();
   const mark = (error: unknown): never => {
     const marked = z.safeParse(MarkedError, error).data;
-    if (marked !== undefined && FS_ERRNO.has(String(marked.code))) {
-      // The parse only succeeds for objects, so the error is one the `WeakSet` can hold.
-      fsErrors.add(error as object);
+    // unknown-data-allow: weak-collection -- WeakSet.add requires an object key to track FS errors from this view
+    if (typeof error === "object" && error !== null && marked !== undefined && FS_ERRNO.has(String(marked.code))) {
+      fsErrors.add(error);
     }
     throw error;
   };
@@ -100,13 +100,18 @@ export function guardIo(platform: SessionPlatform): GuardedIo {
       if (fs === undefined) {
         return undefined;
       }
-      // The raw code value, as the marking errno test saw it.
-      const code = fs.code as string;
+      // The raw code value: strict comparison keeps non-string values such as `["ENOENT"]` out of `SessionNotFound`.
+      const code = fs.code;
       const at = fs.path ?? path;
       if (code === "ENOENT") {
         return { _tag: "SessionNotFound", path: at };
       }
-      return { _tag: "ReadFailed", path: at, message: error instanceof Error ? error.message : code, cause: error };
+      return {
+        _tag: "ReadFailed",
+        path: at,
+        message: error instanceof Error ? error.message : String(code),
+        cause: error
+      };
     }
   };
 }

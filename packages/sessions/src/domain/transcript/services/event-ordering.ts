@@ -25,13 +25,13 @@ export function inheritTimes(times: readonly (number | undefined)[]): number[] {
 }
 
 /** A record with the time its log wrote for it: `time` is `undefined` when it carries none and inherits one. */
-export interface TimedRecord {
-  record: SourcedRecord;
+export interface TimedRecord<R extends SourcedRecord = SourcedRecord> {
+  record: R;
   time: number | undefined;
 }
 
-export interface StampedRecord {
-  record: SourcedRecord;
+export interface StampedRecord<R extends SourcedRecord = SourcedRecord> {
+  record: R;
   ts: number;
 }
 
@@ -40,10 +40,12 @@ export interface StampedRecord {
  * record with the smallest time, and a tie goes to the earlier file. Times inside one file may go backwards (Claude
  * Code writes a compact summary with an earlier time than the boundary it follows); file order wins over them.
  */
-export function mergeByTime(groups: readonly (readonly TimedRecord[])[]): StampedRecord[] {
+export function mergeByTime<R extends SourcedRecord = SourcedRecord>(
+  groups: readonly (readonly TimedRecord<R>[])[]
+): StampedRecord<R>[] {
   const times = groups.map((group) => inheritTimes(group.map(({ time }) => time)));
   const cursor = groups.map(() => 0);
-  const out: StampedRecord[] = [];
+  const out: StampedRecord<R>[] = [];
   for (;;) {
     let pick = -1;
     for (let index = 0; index < groups.length; index++) {

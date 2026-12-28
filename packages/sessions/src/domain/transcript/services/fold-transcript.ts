@@ -173,6 +173,7 @@ function finishTotals(totals: SummaryTotals, gates: SummaryGates, subagents: num
 
 /** A copy without the absent numbers, so summaries from different sources compare equal. */
 export function summaryOf<T extends SessionSummary>(summary: T): T {
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- strips undefined-valued optional keys while preserving the caller's summary subtype T
   return Object.fromEntries(Object.entries(summary).filter(([, value]) => value !== undefined)) as T;
 }
 

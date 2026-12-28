@@ -1,19 +1,18 @@
+import * as z from "zod/mini";
+
+const I18nSearchExportSchema = z.object({
+  type: z.literal("i18n"),
+  data: z.custom<Record<string, unknown>>(z.util.isObject)
+});
+const ExportKindSchema = z.looseObject({ type: z.unknown() });
+
 /** Narrow Fumadocs' `export()` result to the per-locale map from `localeMap`. */
 export function i18nSearchData(value: unknown): Record<string, unknown> {
-  // A build-time guard, not a runtime shape reader: the check throws the mismatched export's kind in the message, so
-  // the site build fails with the shape it found instead of a schema issue list.
-  if (
-    typeof value !== "object" ||
-    value === null ||
-    !("type" in value) ||
-    value.type !== "i18n" ||
-    !("data" in value) ||
-    typeof value.data !== "object" ||
-    value.data === null ||
-    Array.isArray(value.data)
-  ) {
-    const kind = typeof value === "object" && value !== null && "type" in value ? String(value.type) : typeof value;
+  const parsed = z.safeParse(I18nSearchExportSchema, value);
+  if (!parsed.success) {
+    const header = z.safeParse(ExportKindSchema, value);
+    const kind = header.success ? String(header.data.type) : typeof value;
     throw new Error(`expected per-language search export, got ${kind}`);
   }
-  return value.data as Record<string, unknown>;
+  return parsed.data.data;
 }

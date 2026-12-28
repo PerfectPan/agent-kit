@@ -31,6 +31,7 @@ type Format = "json" | "toml";
 
 /** A registration stores `{ enabled: false }` to say it is switched off; anything else counts as enabled. */
 const DisabledRegistration = z.looseObject({ enabled: z.literal(false) });
+const DirectoryContent = z.record(z.string(), z.string());
 
 const parentOf = (path: string): string => path.slice(0, Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")));
 
@@ -275,8 +276,13 @@ function makeArtifactFiles(platform: FilesPlatform): ArtifactFilesShape {
         case "file":
           return yield* writeFile(path, typeof content === "string" ? content : JSON.stringify(content));
         case "dir": {
-          const files = content as Readonly<Record<string, string>>;
-          yield* attempt(path, "write", () => writeDirectoryContent(platform, path, files));
+          const parsed = DirectoryContent.safeParse(content);
+          if (!parsed.success) {
+            return yield* Effect.fail(
+              io(path, "write", new Error("Expected directory content to map names to strings"))
+            );
+          }
+          yield* attempt(path, "write", () => writeDirectoryContent(platform, path, parsed.data));
           return;
         }
         case "json-entry":

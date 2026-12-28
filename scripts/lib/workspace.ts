@@ -4,7 +4,20 @@ import { join, relative } from "node:path";
 import process from "node:process";
 import { parseArgs } from "node:util";
 
+import * as z from "zod/mini";
+
 import { pnpmListJson } from "../../infra/architecture/workspace.ts";
+
+const ListedProject = z.array(z.looseObject({ path: z.string() }));
+const ManifestSchema = z.looseObject({
+  name: z.optional(z.string()),
+  version: z.optional(z.string()),
+  private: z.optional(z.boolean()),
+  dependencies: z.optional(z.record(z.string(), z.string())),
+  devDependencies: z.optional(z.record(z.string(), z.string())),
+  peerDependencies: z.optional(z.record(z.string(), z.string())),
+  optionalDependencies: z.optional(z.record(z.string(), z.string()))
+});
 
 export function exitOnHelp(usage: string): void {
   const { values } = parseArgs({ options: { help: { type: "boolean", short: "h" } } });
@@ -41,7 +54,7 @@ export function findRepositoryRoot(): string {
  * pnpm-workspace.yaml; the root project it also lists holds only the shortcuts and is left out.
  */
 export function parseWorkspaceDirectories(root: string, json: string): string[] {
-  const listed = JSON.parse(json) as { path: string }[];
+  const listed = z.parse(ListedProject, JSON.parse(json));
   return listed.map(({ path }) => relative(root, path).split("\\").join("/")).filter((dir) => dir !== "");
 }
 
@@ -49,7 +62,7 @@ export function parseWorkspaceDirectories(root: string, json: string): string[] 
 export function readWorkspacePackages(root: string): WorkspacePackage[] {
   return parseWorkspaceDirectories(root, pnpmListJson(root)).map((dir) => ({
     dir,
-    manifest: JSON.parse(readFileSync(join(root, dir, "package.json"), "utf8")) as PackageManifest
+    manifest: z.parse(ManifestSchema, JSON.parse(readFileSync(join(root, dir, "package.json"), "utf8")))
   }));
 }
 

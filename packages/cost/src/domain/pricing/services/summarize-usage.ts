@@ -13,7 +13,7 @@ export interface SummarizeOptions {
 }
 
 /** Every count of `Usage`; `satisfies` fails to compile until a count added to `Usage` is listed here. */
-const COUNTS = Object.keys({
+const COUNT_SET = {
   inputTokens: true,
   outputTokens: true,
   totalTokens: true,
@@ -21,7 +21,13 @@ const COUNTS = Object.keys({
   cacheWriteTokens: true,
   cacheWrite1hTokens: true,
   reasoningTokens: true
-} satisfies Record<keyof Usage, true>) as (keyof Usage)[];
+} satisfies Record<keyof Usage, true>;
+
+function isUsageKey(key: string): key is keyof Usage {
+  return Object.hasOwn(COUNT_SET, key);
+}
+
+const COUNTS = Object.keys(COUNT_SET).filter(isUsageKey);
 
 /**
  * Accumulates `usage` into `into.usage` count by count (absent on both sides stays absent; absent on one counts as 0)

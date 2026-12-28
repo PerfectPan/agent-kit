@@ -446,5 +446,6 @@ function redactValue(value: unknown, options: RedactOptions): unknown {
  * plain objects are copied; other objects (dates, class instances) are returned as they are, and nothing is mutated.
  */
 export function redact<T>(value: T, options: RedactOptions): T {
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- deep string-redacting copy preserves the input structure; TypeScript cannot prove the recursive walk returns T
   return redactValue(value, options) as T;
 }

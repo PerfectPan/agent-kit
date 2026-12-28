@@ -1,3 +1,5 @@
+import * as z from "zod/mini";
+
 import {
   AgentKitError,
   type CapabilityUnsupported,
@@ -243,6 +245,12 @@ export function loadTranscriptIncremental(
   });
 }
 
+// `Number.isInteger` preserves integers above `MAX_SAFE_INTEGER` (such as the generous cap in tests).
+const PromptsOptionsSchema = z.object({
+  limit: z.number().check(z.refine(Number.isInteger), z.gte(0)),
+  maxChars: z.number().check(z.refine(Number.isInteger), z.gte(1))
+});
+
 /** The user prompts a caller asked a summary pass to collect, with the caps they carry. */
 function promptsOption(options: { readonly prompts?: SessionPromptsOptions }): SessionPromptsOptions | undefined {
   const rejected = (): AgentKitError =>
@@ -251,18 +259,14 @@ function promptsOption(options: { readonly prompts?: SessionPromptsOptions }): S
       `prompts.limit must be a non-negative integer and prompts.maxChars a positive integer, got ${JSON.stringify(options.prompts)}`
     );
   // A JS caller can pass `null`, or any other value, where the type says the option is absent.
-  const prompts: unknown = options.prompts;
-  if (prompts === null) {
-    throw rejected();
-  }
-  if (prompts === undefined) {
+  if (options.prompts === undefined) {
     return undefined;
   }
-  const { limit, maxChars } = prompts as SessionPromptsOptions;
-  if (!Number.isInteger(limit) || limit < 0 || !Number.isInteger(maxChars) || maxChars < 1) {
+  const parsed = z.safeParse(PromptsOptionsSchema, options.prompts);
+  if (!parsed.success) {
     throw rejected();
   }
-  return { limit, maxChars };
+  return parsed.data;
 }
 
 /**

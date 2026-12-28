@@ -11,6 +11,7 @@ import { boundaryLint } from "@perfectpan/lint-config/boundaries";
 import { defineLint, fmt as sharedFmt } from "@perfectpan/lint-config/vite-plus";
 import { defineConfig, type UserConfig } from "vite-plus";
 import type { OxlintConfig } from "vite-plus/lint";
+import * as z from "zod/mini";
 
 import { boundaries } from "./boundaries.ts";
 import { pnpmListJson } from "./workspace.ts";
@@ -33,15 +34,35 @@ const EFFECT_TEST_RULE: ["error", { additionalTestBlockFunctions: string[] }] = 
  * from the globs in pnpm-workspace.yaml, so a new folder there is covered without registering it. pnpm reports real
  * paths, so `root` must be a real path too.
  */
+const RecordSchema = z.record(z.string(), z.unknown());
+const PackageNameSchema = z.object({ name: z.string() });
+const PackageExportsSchema = z.object({ version: z.string(), exports: RecordSchema });
+const PnpmProjectListSchema = z.array(z.object({ name: z.string(), path: z.string() }));
+
+function readManifest(configUrl: string): Record<string, unknown> {
+  const parsed = z.safeParse(RecordSchema, JSON.parse(readFileSync(new URL("package.json", configUrl), "utf8")));
+  if (!parsed.success) {
+    throw new Error(`Expected package manifest object beside ${configUrl}`);
+  }
+  return parsed.data;
+}
+
 export function workspaceProjects(root: string): Project[] {
-  return (JSON.parse(pnpmListJson(root)) as { name: string; path: string }[])
-    .map(({ name, path }) => ({ name, folder: relative(root, path).split("\\").join("/") }))
+  const parsed = z.safeParse(PnpmProjectListSchema, JSON.parse(pnpmListJson(root)));
+  if (!parsed.success) {
+    throw new Error("Expected pnpm ls --json to return entries with string name and path");
+  }
+  return parsed.data
+    .map((entry) => ({ name: entry.name, folder: relative(root, entry.path).split("\\").join("/") }))
     .filter(({ folder }) => folder !== "");
 }
 
 function packageNameOf(configUrl: string): string {
-  const manifest = JSON.parse(readFileSync(new URL("package.json", configUrl), "utf8")) as { name: string };
-  return manifest.name;
+  const parsed = z.safeParse(PackageNameSchema, readManifest(configUrl));
+  if (!parsed.success) {
+    throw new Error(`Expected string name in package.json beside ${configUrl}`);
+  }
+  return parsed.data.name;
 }
 
 /**
@@ -97,14 +118,14 @@ export function exportEntriesFromManifest(
   configUrl: string,
   toSource: (subpath: string) => string
 ): { readonly version: string; readonly entry: Record<string, string> } {
-  const manifest = JSON.parse(readFileSync(new URL("package.json", configUrl), "utf8")) as {
-    version: string;
-    exports: Record<string, unknown>;
-  };
+  const parsed = z.safeParse(PackageExportsSchema, readManifest(configUrl));
+  if (!parsed.success) {
+    throw new Error(`Expected string version and exports map in package.json beside ${configUrl}`);
+  }
   return {
-    version: manifest.version,
+    version: parsed.data.version,
     entry: Object.fromEntries(
-      Object.keys(manifest.exports)
+      Object.keys(parsed.data.exports)
         .filter((subpath) => subpath !== "./package.json")
         .map((subpath) => [subpath.slice(2), toSource(subpath.slice(2))])
     )

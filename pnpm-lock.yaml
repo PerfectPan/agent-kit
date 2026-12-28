@@ -205,8 +205,8 @@ catalogs:
       specifier: 5.3.1
       version: 5.3.1
     '@perfectpan/lint-config':
-      specifier: github:PerfectPan/lint-config#8beb10edf59ed302c4cfc1a4202c2025aabbff48
-      version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/8beb10edf59ed302c4cfc1a4202c2025aabbff48
+      specifier: github:PerfectPan/lint-config#v0.13.0
+      version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/58e31ef280baab4eee6e81164c02292aaa422e6d
     '@radix-ui/react-slot':
       specifier: 1.5.2
       version: 1.5.2
@@ -343,7 +343,7 @@ importers:
         version: 3.1.0
       '@perfectpan/lint-config':
         specifier: 'catalog:'
-        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/8beb10edf59ed302c4cfc1a4202c2025aabbff48(ba45a42a0991b018dd18ad9618726c65)
+        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/58e31ef280baab4eee6e81164c02292aaa422e6d(ba45a42a0991b018dd18ad9618726c65)
       jscpd:
         specifier: 5.4.3
         version: 5.4.3
@@ -407,7 +407,7 @@ importers:
     devDependencies:
       '@perfectpan/lint-config':
         specifier: 'catalog:'
-        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/8beb10edf59ed302c4cfc1a4202c2025aabbff48(ba45a42a0991b018dd18ad9618726c65)
+        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/58e31ef280baab4eee6e81164c02292aaa422e6d(ba45a42a0991b018dd18ad9618726c65)
       '@tailwindcss/vite':
         specifier: 'catalog:'
         version: 4.3.5(@voidzero-dev/vite-plus-core@8.3.8000(@arethetypeswrong/core@0.18.5)(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(yaml@2.9.1))
@@ -444,6 +444,9 @@ importers:
       vite-plus:
         specifier: 'catalog:'
         version: 1.7.0(@arethetypeswrong/core@0.18.5)(@types/node@24.19.4)(@vitest/browser-preview@5.1.0)(@vitest/ui@5.1.0)(@voidzero-dev/vite-plus-core@8.3.8000(@arethetypeswrong/core@0.18.5)(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(yaml@2.9.1))(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(vitest@5.1.0)(yaml@2.9.1)
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
 
   apps/website-api:
     dependencies:
@@ -459,19 +462,22 @@ importers:
     devDependencies:
       '@perfectpan/lint-config':
         specifier: 'catalog:'
-        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/8beb10edf59ed302c4cfc1a4202c2025aabbff48(229592dbd6ead3511b753f3866a7191a)
+        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/58e31ef280baab4eee6e81164c02292aaa422e6d(229592dbd6ead3511b753f3866a7191a)
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.4
       vite-plus:
         specifier: 'catalog:'
         version: 1.7.0(@arethetypeswrong/core@0.18.5)(@types/node@24.19.4)(@vitest/browser-preview@5.1.0)(@vitest/ui@5.1.0)(@voidzero-dev/vite-plus-core@8.3.8000(@arethetypeswrong/core@0.18.5)(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@6.0.3)(yaml@2.9.1))(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@6.0.3)(vitest@5.1.0)(yaml@2.9.1)
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
 
   infra/architecture:
     devDependencies:
       '@perfectpan/lint-config':
         specifier: 'catalog:'
-        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/8beb10edf59ed302c4cfc1a4202c2025aabbff48(ba45a42a0991b018dd18ad9618726c65)
+        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/58e31ef280baab4eee6e81164c02292aaa422e6d(ba45a42a0991b018dd18ad9618726c65)
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.4
@@ -499,6 +505,9 @@ importers:
       vite-plus:
         specifier: 'catalog:'
         version: 1.7.0(@arethetypeswrong/core@0.18.5)(@types/node@24.19.4)(@vitest/browser-preview@5.1.0)(@vitest/ui@5.1.0)(@voidzero-dev/vite-plus-core@8.3.8000(@arethetypeswrong/core@0.18.5)(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(yaml@2.9.1))(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(vitest@5.1.0)(yaml@2.9.1)
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
 
   packages/acp:
     dependencies:
@@ -523,7 +532,7 @@ importers:
         version: 4.2.1(@vitest/browser-preview@5.1.0)(@vitest/ui@5.1.0)(@voidzero-dev/vite-plus-core@8.3.8000(@arethetypeswrong/core@0.18.5)(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(yaml@2.9.1))(effect@4.2.1)(vitest@5.1.0)
       '@perfectpan/lint-config':
         specifier: 'catalog:'
-        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/8beb10edf59ed302c4cfc1a4202c2025aabbff48(ba45a42a0991b018dd18ad9618726c65)
+        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/58e31ef280baab4eee6e81164c02292aaa422e6d(ba45a42a0991b018dd18ad9618726c65)
       '@rivus/agent-kit-platform-node':
         specifier: workspace:*
         version: link:../platform-node
@@ -569,7 +578,7 @@ importers:
         version: 0.18.5
       '@perfectpan/lint-config':
         specifier: 'catalog:'
-        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/8beb10edf59ed302c4cfc1a4202c2025aabbff48(ba45a42a0991b018dd18ad9618726c65)
+        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/58e31ef280baab4eee6e81164c02292aaa422e6d(ba45a42a0991b018dd18ad9618726c65)
       '@rivus/agent-kit-acp':
         specifier: workspace:*
         version: link:../acp
@@ -708,7 +717,7 @@ importers:
         version: 4.2.1(@vitest/browser-preview@5.1.0)(@vitest/ui@5.1.0)(@voidzero-dev/vite-plus-core@8.3.8000(@arethetypeswrong/core@0.18.5)(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(yaml@2.9.1))(effect@4.2.1)(vitest@5.1.0)
       '@perfectpan/lint-config':
         specifier: 'catalog:'
-        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/8beb10edf59ed302c4cfc1a4202c2025aabbff48(ba45a42a0991b018dd18ad9618726c65)
+        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/58e31ef280baab4eee6e81164c02292aaa422e6d(ba45a42a0991b018dd18ad9618726c65)
       '@rivus/agent-kit':
         specifier: workspace:*
         version: link:../agent-kit
@@ -741,7 +750,7 @@ importers:
     devDependencies:
       '@perfectpan/lint-config':
         specifier: 'catalog:'
-        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/8beb10edf59ed302c4cfc1a4202c2025aabbff48(ba45a42a0991b018dd18ad9618726c65)
+        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/58e31ef280baab4eee6e81164c02292aaa422e6d(ba45a42a0991b018dd18ad9618726c65)
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -763,7 +772,7 @@ importers:
     devDependencies:
       '@perfectpan/lint-config':
         specifier: 'catalog:'
-        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/8beb10edf59ed302c4cfc1a4202c2025aabbff48(ba45a42a0991b018dd18ad9618726c65)
+        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/58e31ef280baab4eee6e81164c02292aaa422e6d(ba45a42a0991b018dd18ad9618726c65)
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -785,7 +794,7 @@ importers:
     devDependencies:
       '@perfectpan/lint-config':
         specifier: 'catalog:'
-        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/8beb10edf59ed302c4cfc1a4202c2025aabbff48(ba45a42a0991b018dd18ad9618726c65)
+        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/58e31ef280baab4eee6e81164c02292aaa422e6d(ba45a42a0991b018dd18ad9618726c65)
       '@rivus/agent-kit-provider-codex':
         specifier: workspace:*
         version: link:../providers/codex
@@ -831,7 +840,7 @@ importers:
         version: 4.2.1(@vitest/browser-preview@5.1.0)(@vitest/ui@5.1.0)(@voidzero-dev/vite-plus-core@8.3.8000(@arethetypeswrong/core@0.18.5)(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(yaml@2.9.1))(effect@4.2.1)(vitest@5.1.0)
       '@perfectpan/lint-config':
         specifier: 'catalog:'
-        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/8beb10edf59ed302c4cfc1a4202c2025aabbff48(ba45a42a0991b018dd18ad9618726c65)
+        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/58e31ef280baab4eee6e81164c02292aaa422e6d(ba45a42a0991b018dd18ad9618726c65)
       '@rivus/agent-kit-platform-node':
         specifier: workspace:*
         version: link:../platform-node
@@ -882,7 +891,7 @@ importers:
         version: 0.76.0
       '@perfectpan/lint-config':
         specifier: 'catalog:'
-        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/8beb10edf59ed302c4cfc1a4202c2025aabbff48(ba45a42a0991b018dd18ad9618726c65)
+        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/58e31ef280baab4eee6e81164c02292aaa422e6d(ba45a42a0991b018dd18ad9618726c65)
       effect:
         specifier: 'catalog:'
         version: 4.2.1
@@ -910,7 +919,7 @@ importers:
         version: 4.2.1(@vitest/browser-preview@5.1.0)(@vitest/ui@5.1.0)(@voidzero-dev/vite-plus-core@8.3.8000(@arethetypeswrong/core@0.18.5)(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(yaml@2.9.1))(effect@4.2.1)(vitest@5.1.0)
       '@perfectpan/lint-config':
         specifier: 'catalog:'
-        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/8beb10edf59ed302c4cfc1a4202c2025aabbff48(ba45a42a0991b018dd18ad9618726c65)
+        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/58e31ef280baab4eee6e81164c02292aaa422e6d(ba45a42a0991b018dd18ad9618726c65)
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.4
@@ -953,7 +962,7 @@ importers:
     devDependencies:
       '@perfectpan/lint-config':
         specifier: 'catalog:'
-        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/8beb10edf59ed302c4cfc1a4202c2025aabbff48(ba45a42a0991b018dd18ad9618726c65)
+        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/58e31ef280baab4eee6e81164c02292aaa422e6d(ba45a42a0991b018dd18ad9618726c65)
       '@rivus/agent-kit-testing':
         specifier: workspace:*
         version: link:../../testing
@@ -981,7 +990,7 @@ importers:
     devDependencies:
       '@perfectpan/lint-config':
         specifier: 'catalog:'
-        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/8beb10edf59ed302c4cfc1a4202c2025aabbff48(ba45a42a0991b018dd18ad9618726c65)
+        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/58e31ef280baab4eee6e81164c02292aaa422e6d(ba45a42a0991b018dd18ad9618726c65)
       '@rivus/agent-kit-testing':
         specifier: workspace:*
         version: link:../../testing
@@ -1018,7 +1027,7 @@ importers:
     devDependencies:
       '@perfectpan/lint-config':
         specifier: 'catalog:'
-        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/8beb10edf59ed302c4cfc1a4202c2025aabbff48(ba45a42a0991b018dd18ad9618726c65)
+        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/58e31ef280baab4eee6e81164c02292aaa422e6d(ba45a42a0991b018dd18ad9618726c65)
       '@rivus/agent-kit-testing':
         specifier: workspace:*
         version: link:../../testing
@@ -1055,7 +1064,7 @@ importers:
     devDependencies:
       '@perfectpan/lint-config':
         specifier: 'catalog:'
-        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/8beb10edf59ed302c4cfc1a4202c2025aabbff48(ba45a42a0991b018dd18ad9618726c65)
+        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/58e31ef280baab4eee6e81164c02292aaa422e6d(ba45a42a0991b018dd18ad9618726c65)
       '@rivus/agent-kit-testing':
         specifier: workspace:*
         version: link:../../testing
@@ -1092,7 +1101,7 @@ importers:
     devDependencies:
       '@perfectpan/lint-config':
         specifier: 'catalog:'
-        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/8beb10edf59ed302c4cfc1a4202c2025aabbff48(ba45a42a0991b018dd18ad9618726c65)
+        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/58e31ef280baab4eee6e81164c02292aaa422e6d(ba45a42a0991b018dd18ad9618726c65)
       '@rivus/agent-kit-testing':
         specifier: workspace:*
         version: link:../../testing
@@ -1132,7 +1141,7 @@ importers:
     devDependencies:
       '@perfectpan/lint-config':
         specifier: 'catalog:'
-        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/8beb10edf59ed302c4cfc1a4202c2025aabbff48(ba45a42a0991b018dd18ad9618726c65)
+        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/58e31ef280baab4eee6e81164c02292aaa422e6d(ba45a42a0991b018dd18ad9618726c65)
       '@rivus/agent-kit-testing':
         specifier: workspace:*
         version: link:../../testing
@@ -1169,7 +1178,7 @@ importers:
     devDependencies:
       '@perfectpan/lint-config':
         specifier: 'catalog:'
-        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/8beb10edf59ed302c4cfc1a4202c2025aabbff48(ba45a42a0991b018dd18ad9618726c65)
+        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/58e31ef280baab4eee6e81164c02292aaa422e6d(ba45a42a0991b018dd18ad9618726c65)
       '@rivus/agent-kit-testing':
         specifier: workspace:*
         version: link:../../testing
@@ -1203,7 +1212,7 @@ importers:
     devDependencies:
       '@perfectpan/lint-config':
         specifier: 'catalog:'
-        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/8beb10edf59ed302c4cfc1a4202c2025aabbff48(ba45a42a0991b018dd18ad9618726c65)
+        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/58e31ef280baab4eee6e81164c02292aaa422e6d(ba45a42a0991b018dd18ad9618726c65)
       '@rivus/agent-kit-testing':
         specifier: workspace:*
         version: link:../../testing
@@ -1240,7 +1249,7 @@ importers:
     devDependencies:
       '@perfectpan/lint-config':
         specifier: 'catalog:'
-        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/8beb10edf59ed302c4cfc1a4202c2025aabbff48(ba45a42a0991b018dd18ad9618726c65)
+        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/58e31ef280baab4eee6e81164c02292aaa422e6d(ba45a42a0991b018dd18ad9618726c65)
       '@rivus/agent-kit-platform-node':
         specifier: workspace:*
         version: link:../../platform-node
@@ -1274,7 +1283,7 @@ importers:
     devDependencies:
       '@perfectpan/lint-config':
         specifier: 'catalog:'
-        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/8beb10edf59ed302c4cfc1a4202c2025aabbff48(ba45a42a0991b018dd18ad9618726c65)
+        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/58e31ef280baab4eee6e81164c02292aaa422e6d(ba45a42a0991b018dd18ad9618726c65)
       '@rivus/agent-kit-testing':
         specifier: workspace:*
         version: link:../../testing
@@ -1311,7 +1320,7 @@ importers:
     devDependencies:
       '@perfectpan/lint-config':
         specifier: 'catalog:'
-        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/8beb10edf59ed302c4cfc1a4202c2025aabbff48(ba45a42a0991b018dd18ad9618726c65)
+        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/58e31ef280baab4eee6e81164c02292aaa422e6d(ba45a42a0991b018dd18ad9618726c65)
       '@rivus/agent-kit-platform-node':
         specifier: workspace:*
         version: link:../../platform-node
@@ -1351,7 +1360,7 @@ importers:
     devDependencies:
       '@perfectpan/lint-config':
         specifier: 'catalog:'
-        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/8beb10edf59ed302c4cfc1a4202c2025aabbff48(ba45a42a0991b018dd18ad9618726c65)
+        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/58e31ef280baab4eee6e81164c02292aaa422e6d(ba45a42a0991b018dd18ad9618726c65)
       '@rivus/agent-kit-testing':
         specifier: workspace:*
         version: link:../../testing
@@ -1388,7 +1397,7 @@ importers:
     devDependencies:
       '@perfectpan/lint-config':
         specifier: 'catalog:'
-        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/8beb10edf59ed302c4cfc1a4202c2025aabbff48(ba45a42a0991b018dd18ad9618726c65)
+        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/58e31ef280baab4eee6e81164c02292aaa422e6d(ba45a42a0991b018dd18ad9618726c65)
       '@rivus/agent-kit-platform-node':
         specifier: workspace:*
         version: link:../../platform-node
@@ -1428,7 +1437,7 @@ importers:
     devDependencies:
       '@perfectpan/lint-config':
         specifier: 'catalog:'
-        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/8beb10edf59ed302c4cfc1a4202c2025aabbff48(ba45a42a0991b018dd18ad9618726c65)
+        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/58e31ef280baab4eee6e81164c02292aaa422e6d(ba45a42a0991b018dd18ad9618726c65)
       '@rivus/agent-kit-platform':
         specifier: workspace:*
         version: link:../../platform
@@ -1468,7 +1477,7 @@ importers:
     devDependencies:
       '@perfectpan/lint-config':
         specifier: 'catalog:'
-        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/8beb10edf59ed302c4cfc1a4202c2025aabbff48(ba45a42a0991b018dd18ad9618726c65)
+        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/58e31ef280baab4eee6e81164c02292aaa422e6d(ba45a42a0991b018dd18ad9618726c65)
       '@rivus/agent-kit-platform-node':
         specifier: workspace:*
         version: link:../../platform-node
@@ -1508,7 +1517,7 @@ importers:
     devDependencies:
       '@perfectpan/lint-config':
         specifier: 'catalog:'
-        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/8beb10edf59ed302c4cfc1a4202c2025aabbff48(ba45a42a0991b018dd18ad9618726c65)
+        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/58e31ef280baab4eee6e81164c02292aaa422e6d(ba45a42a0991b018dd18ad9618726c65)
       '@rivus/agent-kit-testing':
         specifier: workspace:*
         version: link:../../testing
@@ -1545,7 +1554,7 @@ importers:
     devDependencies:
       '@perfectpan/lint-config':
         specifier: 'catalog:'
-        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/8beb10edf59ed302c4cfc1a4202c2025aabbff48(ba45a42a0991b018dd18ad9618726c65)
+        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/58e31ef280baab4eee6e81164c02292aaa422e6d(ba45a42a0991b018dd18ad9618726c65)
       '@rivus/agent-kit-platform-node':
         specifier: workspace:*
         version: link:../../platform-node
@@ -1585,7 +1594,7 @@ importers:
     devDependencies:
       '@perfectpan/lint-config':
         specifier: 'catalog:'
-        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/8beb10edf59ed302c4cfc1a4202c2025aabbff48(ba45a42a0991b018dd18ad9618726c65)
+        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/58e31ef280baab4eee6e81164c02292aaa422e6d(ba45a42a0991b018dd18ad9618726c65)
       '@rivus/agent-kit-testing':
         specifier: workspace:*
         version: link:../../testing
@@ -1622,7 +1631,7 @@ importers:
     devDependencies:
       '@perfectpan/lint-config':
         specifier: 'catalog:'
-        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/8beb10edf59ed302c4cfc1a4202c2025aabbff48(ba45a42a0991b018dd18ad9618726c65)
+        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/58e31ef280baab4eee6e81164c02292aaa422e6d(ba45a42a0991b018dd18ad9618726c65)
       '@rivus/agent-kit-testing':
         specifier: workspace:*
         version: link:../../testing
@@ -1659,7 +1668,7 @@ importers:
     devDependencies:
       '@perfectpan/lint-config':
         specifier: 'catalog:'
-        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/8beb10edf59ed302c4cfc1a4202c2025aabbff48(ba45a42a0991b018dd18ad9618726c65)
+        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/58e31ef280baab4eee6e81164c02292aaa422e6d(ba45a42a0991b018dd18ad9618726c65)
       '@rivus/agent-kit-testing':
         specifier: workspace:*
         version: link:../../testing
@@ -1696,7 +1705,7 @@ importers:
     devDependencies:
       '@perfectpan/lint-config':
         specifier: 'catalog:'
-        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/8beb10edf59ed302c4cfc1a4202c2025aabbff48(ba45a42a0991b018dd18ad9618726c65)
+        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/58e31ef280baab4eee6e81164c02292aaa422e6d(ba45a42a0991b018dd18ad9618726c65)
       '@rivus/agent-kit-platform-node':
         specifier: workspace:*
         version: link:../../platform-node
@@ -1727,7 +1736,7 @@ importers:
     devDependencies:
       '@perfectpan/lint-config':
         specifier: 'catalog:'
-        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/8beb10edf59ed302c4cfc1a4202c2025aabbff48(ba45a42a0991b018dd18ad9618726c65)
+        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/58e31ef280baab4eee6e81164c02292aaa422e6d(ba45a42a0991b018dd18ad9618726c65)
       '@rivus/agent-kit-testing':
         specifier: workspace:*
         version: link:../testing
@@ -1746,7 +1755,7 @@ importers:
     devDependencies:
       '@perfectpan/lint-config':
         specifier: 'catalog:'
-        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/8beb10edf59ed302c4cfc1a4202c2025aabbff48(ba45a42a0991b018dd18ad9618726c65)
+        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/58e31ef280baab4eee6e81164c02292aaa422e6d(ba45a42a0991b018dd18ad9618726c65)
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -1768,7 +1777,7 @@ importers:
     devDependencies:
       '@perfectpan/lint-config':
         specifier: 'catalog:'
-        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/8beb10edf59ed302c4cfc1a4202c2025aabbff48(ba45a42a0991b018dd18ad9618726c65)
+        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/58e31ef280baab4eee6e81164c02292aaa422e6d(ba45a42a0991b018dd18ad9618726c65)
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -1799,7 +1808,7 @@ importers:
     devDependencies:
       '@perfectpan/lint-config':
         specifier: 'catalog:'
-        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/8beb10edf59ed302c4cfc1a4202c2025aabbff48(ba45a42a0991b018dd18ad9618726c65)
+        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/58e31ef280baab4eee6e81164c02292aaa422e6d(ba45a42a0991b018dd18ad9618726c65)
       '@rivus/agent-kit-acp':
         specifier: workspace:*
         version: link:../acp
@@ -1886,7 +1895,7 @@ importers:
     devDependencies:
       '@perfectpan/lint-config':
         specifier: 'catalog:'
-        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/8beb10edf59ed302c4cfc1a4202c2025aabbff48(ba45a42a0991b018dd18ad9618726c65)
+        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/58e31ef280baab4eee6e81164c02292aaa422e6d(ba45a42a0991b018dd18ad9618726c65)
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.4
@@ -1907,7 +1916,7 @@ importers:
         version: 4.2.1(@vitest/browser-preview@5.1.0)(@vitest/ui@5.1.0)(@voidzero-dev/vite-plus-core@8.3.8000(@arethetypeswrong/core@0.18.5)(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(yaml@2.9.1))(effect@4.2.1)(vitest@5.1.0)
       '@perfectpan/lint-config':
         specifier: 'catalog:'
-        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/8beb10edf59ed302c4cfc1a4202c2025aabbff48(ba45a42a0991b018dd18ad9618726c65)
+        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/58e31ef280baab4eee6e81164c02292aaa422e6d(ba45a42a0991b018dd18ad9618726c65)
       '@rivus/agent-kit':
         specifier: workspace:*
         version: link:../../packages/agent-kit
@@ -3143,9 +3152,9 @@ packages:
     resolution: {integrity: sha512-YT6htikBOBQ00XDxZpRZLZ0anEDo7h9s4+YvjRU0/Ng/cLd0D6SZQ3tsms4g/GDer/z8UKlegC5iptEfyRXJcw==}
     engines: {node: ^12.22.0 || ^14.17.0 || >=16.0.0}
 
-  '@perfectpan/lint-config@https://codeload.github.com/PerfectPan/lint-config/tar.gz/8beb10edf59ed302c4cfc1a4202c2025aabbff48':
-    resolution: {gitHosted: true, integrity: sha512-3YSTIlWhQGJKj929SrAgNvFhBkpWf7DIdJM4p9pr/CbFa0IlPAgxftE1ha+TJF0f2+P7JGT/F+kgpsuOW8HLZQ==, tarball: https://codeload.github.com/PerfectPan/lint-config/tar.gz/8beb10edf59ed302c4cfc1a4202c2025aabbff48}
-    version: 0.12.0
+  '@perfectpan/lint-config@https://codeload.github.com/PerfectPan/lint-config/tar.gz/58e31ef280baab4eee6e81164c02292aaa422e6d':
+    resolution: {gitHosted: true, integrity: sha512-3z8fjxia/fcA5haVsvHKqldyf4tpzQAGIWxFmcwlpJNlp/gwBYHVAAffdRrYRAIrdENZd2rKQEd2PbebZNFn4w==, tarball: https://codeload.github.com/PerfectPan/lint-config/tar.gz/58e31ef280baab4eee6e81164c02292aaa422e6d}
+    version: 0.13.0
     peerDependencies:
       eslint: '>=10.0.0'
       eslint-import-resolver-typescript: '>=4.4.5'
@@ -7732,7 +7741,7 @@ snapshots:
 
   '@oxlint/plugins@1.94.0': {}
 
-  '@perfectpan/lint-config@https://codeload.github.com/PerfectPan/lint-config/tar.gz/8beb10edf59ed302c4cfc1a4202c2025aabbff48(229592dbd6ead3511b753f3866a7191a)':
+  '@perfectpan/lint-config@https://codeload.github.com/PerfectPan/lint-config/tar.gz/58e31ef280baab4eee6e81164c02292aaa422e6d(229592dbd6ead3511b753f3866a7191a)':
     optionalDependencies:
       eslint: 10.16.0(jiti@2.7.0)(supports-color@7.2.0)
       eslint-import-resolver-typescript: 4.4.5(eslint@10.16.0(jiti@2.7.0)(supports-color@7.2.0))(supports-color@7.2.0)
@@ -7746,7 +7755,7 @@ snapshots:
       typescript: 6.0.3
       vite-plus: 1.7.0(@arethetypeswrong/core@0.18.5)(@types/node@24.19.4)(@vitest/browser-preview@5.1.0)(@vitest/ui@5.1.0)(@voidzero-dev/vite-plus-core@8.3.8000(@arethetypeswrong/core@0.18.5)(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@6.0.3)(yaml@2.9.1))(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@6.0.3)(vitest@5.1.0)(yaml@2.9.1)
 
-  '@perfectpan/lint-config@https://codeload.github.com/PerfectPan/lint-config/tar.gz/8beb10edf59ed302c4cfc1a4202c2025aabbff48(ba45a42a0991b018dd18ad9618726c65)':
+  '@perfectpan/lint-config@https://codeload.github.com/PerfectPan/lint-config/tar.gz/58e31ef280baab4eee6e81164c02292aaa422e6d(ba45a42a0991b018dd18ad9618726c65)':
     optionalDependencies:
       eslint: 10.16.0(jiti@2.7.0)(supports-color@7.2.0)
       eslint-import-resolver-typescript: 4.4.5(eslint@10.16.0(jiti@2.7.0)(supports-color@7.2.0))(supports-color@7.2.0)

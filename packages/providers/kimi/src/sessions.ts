@@ -42,6 +42,8 @@ import { summarizeKimiRecords } from "./sessions/summarize.js";
 // events. Subagent directories are not sessions of their own, so the walk only follows `agents/main`; the shared
 // file walker cannot express that, so listing reads the directory tree here.
 
+const KimiTimedRecord = z.looseObject({ time: z.number() });
+
 const KimiState = z.looseObject({
   id: z.string(),
   cwd: lenient(z.optional(z.string())),
@@ -144,8 +146,7 @@ async function loadKimi(
   ): boolean => {
     for (const record of wire.records) {
       // The record's own `time` (epoch ms) is the wire's clock; a record without one inherits at the finish.
-      const value = record.value as Record<string, unknown> | undefined;
-      const time = typeof value?.["time"] === "number" ? (value["time"] as number) : 0;
+      const time = z.safeParse(KimiTimedRecord, record.value).data?.time ?? 0;
       if (!run.step(record, time).ok) {
         return false;
       }

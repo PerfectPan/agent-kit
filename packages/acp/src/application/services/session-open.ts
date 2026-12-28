@@ -189,7 +189,7 @@ function claimOpen(conn: ConnectionState, keep: string | undefined): TurnActive 
  * mid-turn, and ACP has no request cancellation, so the connection itself ends and every session settles instead
  * of stranding a turn.
  */
-function endOpen(conn: ConnectionState, exit: Exit.Exit<unknown, unknown>): void {
+function endOpen(conn: ConnectionState, exit: Exit.Exit<unknown, { readonly _tag: string }>): void {
   if (conn.profile.sessions !== "single") {
     return;
   }
@@ -197,7 +197,7 @@ function endOpen(conn: ConnectionState, exit: Exit.Exit<unknown, unknown>): void
     Exit.isSuccess(exit) ||
     (() => {
       const failure = Cause.findErrorOption(exit.cause);
-      return Option.isSome(failure) && (failure.value as { readonly _tag?: string })._tag !== "AcpTimeout";
+      return Option.isSome(failure) && failure.value._tag !== "AcpTimeout";
     })();
   if (!answered && conn.closed === undefined) {
     shutdown(conn, "open-unsettled");

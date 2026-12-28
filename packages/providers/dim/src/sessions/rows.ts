@@ -174,11 +174,12 @@ const DimMessageRowSchema = z.looseObject({
   createdAt: lenient(z.string())
 });
 const DimMessageMetadata = z.looseObject({ runId: lenient(z.optional(z.string())) });
+const RowWithId = z.looseObject({ rowid: Rowid });
 const DimPartList = z.array(z.unknown());
 
 /** The `messages` row as the adapter reads it; `undefined` only for a row without a rowid. */
 export function dimMessageRowOf(value: unknown): DimMessageRow | undefined {
-  const rowid = z.safeParse(Rowid, (value as { rowid?: unknown } | null)?.rowid).data;
+  const rowid = z.safeParse(RowWithId, value).data?.rowid;
   const row = z.safeParse(DimMessageRowSchema, value).data;
   if (rowid === undefined) {
     return undefined;
@@ -265,7 +266,7 @@ export interface DimCheckpointRowValue {
 
 /** The `compaction_states` row as the adapter reads it; `undefined` without a rowid or a `checkpoints` JSON array. */
 export function dimCheckpointRowOf(value: unknown): DimCheckpointRowValue | undefined {
-  const rowid = z.safeParse(Rowid, (value as { rowid?: unknown } | null)?.rowid).data;
+  const rowid = z.safeParse(RowWithId, value).data?.rowid;
   const raw = z.safeParse(DimPartList, jsonOf(z.safeParse(DimCheckpointRow, value).data?.checkpoints)).data;
   if (rowid === undefined || raw === undefined) {
     return undefined;

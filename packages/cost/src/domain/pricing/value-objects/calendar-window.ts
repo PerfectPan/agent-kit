@@ -24,8 +24,17 @@ export type CostErrorCode = "invalid-window";
 function wallClock(clock: Intl.DateTimeFormat, time: number): WallClock {
   const parts: WallClock = { year: 0, month: 0, day: 0, hour: 0, minute: 0, second: 0 };
   for (const part of clock.formatToParts(time)) {
-    if (part.type in parts) {
-      parts[part.type as keyof WallClock] = Number(part.value);
+    switch (part.type) {
+      case "year":
+      case "month":
+      case "day":
+      case "hour":
+      case "minute":
+      case "second":
+        parts[part.type] = Number(part.value);
+        break;
+      default:
+        break;
     }
   }
   return parts;

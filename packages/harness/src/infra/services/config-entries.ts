@@ -25,6 +25,15 @@ export interface EntryEdit {
 
 type Container = { readonly [key: string]: Document } | readonly Document[];
 
+function isDocumentArray(value: Document | undefined): value is readonly Document[] {
+  return Array.isArray(value);
+}
+
+function asJsonValue(value: Document): JsonValue {
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Document adds TOML Date/bigint; callers expect JsonValue and existing behavior passes entries through unchanged
+  return value as JsonValue;
+}
+
 /** The keys of a JSON pointer such as `/hooks/Stop`, unescaped (`~1` is `/`, `~0` is `~`). */
 function pointerKeys(pointer: string): readonly string[] {
   return pointer
@@ -114,7 +123,7 @@ export function entryValue(
   locator: ArtifactLocatorSnapshot
 ): Result<JsonValue | undefined, UnexpectedShape> {
   const found = find(data, locator);
-  return found.ok ? ok(found.value?.value as JsonValue | undefined) : found;
+  return found.ok ? ok(found.value === undefined ? undefined : asJsonValue(found.value.value)) : found;
 }
 
 /** The containers on the way to `path` must be objects (or arrays where an index leads), never scalars. */
@@ -217,12 +226,12 @@ export function listEntries(
   const container = at(data, keys);
   const escape = (key: string) => key.replaceAll("~", "~0").replaceAll("/", "~1");
   if (memberIn === "element") {
-    return Array.isArray(container)
+    return isDocumentArray(container)
       ? container.flatMap((element) => {
           const member = identity(element, memberKeys);
           return member === undefined
             ? []
-            : [{ locator: definedFields({ pointer, member, memberKeys }), value: element as JsonValue }];
+            : [{ locator: definedFields({ pointer, member, memberKeys }), value: asJsonValue(element) }];
         })
       : [];
   }
@@ -230,8 +239,8 @@ export function listEntries(
     return [];
   }
   return Object.entries(container).flatMap(([event, groups]) =>
-    (Array.isArray(groups) ? groups : []).flatMap((group) => {
-      const hooks = isDocumentRecord(group) && Array.isArray(group.hooks) ? group.hooks : [];
+    (isDocumentArray(groups) ? groups : []).flatMap((group) => {
+      const hooks = isDocumentRecord(group) && isDocumentArray(group.hooks) ? group.hooks : [];
       return hooks.flatMap((hook) => {
         const member = identity(hook);
         return member === undefined
@@ -239,7 +248,7 @@ export function listEntries(
           : [
               {
                 locator: { pointer: `${pointer}/${escape(event)}`, member, memberIn: "hook-group" as const },
-                value: hook as JsonValue
+                value: asJsonValue(hook)
               }
             ];
       });

@@ -23,5 +23,6 @@ export function definedFields<T extends Record<string, unknown>>(value: T): Defi
       delete fields[key];
     }
   }
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- every undefined-valued own key was deleted; TypeScript cannot prove the resulting record satisfies DefinedFields<T>
   return fields as DefinedFields<T>;
 }

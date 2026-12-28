@@ -23,11 +23,15 @@ export function docsIndex(): "/docs" {
   return "/docs";
 }
 
+function isGuideEntry(entry: string): entry is GuideEntry {
+  return Object.hasOwn(ENTRY_GUIDE_SLUG, entry);
+}
+
 export function entryGuide(entry: string): { to: "/docs/$"; params: { _splat: string } } {
-  if (!(entry in ENTRY_GUIDE_SLUG)) {
+  if (!isGuideEntry(entry)) {
     throw new Error(`No guide for ${entry}`);
   }
-  const slug = ENTRY_GUIDE_SLUG[entry as GuideEntry];
+  const slug = ENTRY_GUIDE_SLUG[entry];
   return {
     to: "/docs/$",
     params: { _splat: slug }

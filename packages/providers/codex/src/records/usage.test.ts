@@ -219,4 +219,46 @@ describe("codex usage lines", () => {
     emitted[0]!.model = "mutated";
     expect(saved.pending?.[0]?.model).toBeUndefined();
   });
+
+  it("drops corrupt pending entries without discarding the rest of a saved cursor", () => {
+    const nonArray = codexUsageLines(file, {
+      sessionId: "cx-keep",
+      model: "gpt-test",
+      lastTime: 1000,
+      tracker: { usageRecords: true },
+      responses: ["seen-1"],
+      pending: "corrupt"
+    });
+    expect(nonArray.save()).toEqual({
+      sessionId: "cx-keep",
+      model: "gpt-test",
+      lastTime: 1000,
+      fork: { phase: "start" },
+      tracker: { usageRecords: true },
+      responses: ["seen-1"]
+    });
+
+    const validPending = {
+      sessionId: "cx-keep",
+      usage: { inputTokens: 1, outputTokens: 2 },
+      source: { file: file.path, offset: 0, length: 10, line: 1 }
+    };
+    const partial = codexUsageLines(file, {
+      sessionId: "cx-keep",
+      model: "gpt-test",
+      lastTime: 1000,
+      tracker: { usageRecords: false },
+      responses: ["seen-1"],
+      pending: [{ bad: true }, validPending]
+    });
+    expect(partial.save()).toEqual({
+      sessionId: "cx-keep",
+      model: "gpt-test",
+      lastTime: 1000,
+      pending: [validPending],
+      fork: { phase: "start" },
+      tracker: { usageRecords: false },
+      responses: ["seen-1"]
+    });
+  });
 });

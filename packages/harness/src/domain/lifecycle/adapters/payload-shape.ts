@@ -27,9 +27,11 @@ function level(key: string): z.ZodMiniType<unknown> {
   if (schema === undefined) {
     schema = z.transform((value: unknown) => {
       const container = ObjectContainer.safeParse(value).data ?? ArrayContainer.safeParse(value).data;
-      return container !== undefined && Object.hasOwn(container, key)
-        ? (container as Readonly<Record<string, unknown>>)[key]
-        : undefined;
+      if (container === undefined || !Object.hasOwn(container, key)) {
+        return undefined;
+      }
+      const child: unknown = Reflect.get(container, key);
+      return child;
     });
     levels.set(key, schema);
   }
