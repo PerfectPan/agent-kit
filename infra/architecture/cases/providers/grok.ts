@@ -1,4 +1,4 @@
-import { allowed, fresh, rejects, type Case } from "./case.ts";
+import { allowed, fresh, rejects, type Case } from "../builders.ts";
 
 const PI = "@rivus/agent-kit-provider-pi";
 
@@ -69,14 +69,14 @@ export const grokCases: Case[] = [
     "providers/grok",
     "src/hooks.ts",
     'export { grokInstallAdapter } from "./install.js";',
-    "provider-entry"
+    "layer"
   ),
   rejects(
     "grok hooks: no discovery SPI",
     "providers/grok",
     "src/hooks.ts",
     'export { VERSION_FLAG } from "@rivus/agent-kit-discovery/spi";',
-    "provider-entry"
+    "layer"
   ),
   allowed(
     "shell hooks: grok hooks",
@@ -89,14 +89,14 @@ export const grokCases: Case[] = [
     "agent-kit",
     "src/providers/hooks.ts",
     'export { grokInstallAdapter } from "@rivus/agent-kit-provider-grok/install";',
-    "shell-entry"
+    "package-dependency"
   ),
   rejects(
     "shell usage: no grok hooks",
     "agent-kit",
     "src/providers/usage.ts",
     'export { grokHookDialect } from "@rivus/agent-kit-provider-grok/hooks";',
-    "shell-entry"
+    "package-dependency"
   ),
   allowed("grok usage: layout", "providers/grok", "src/usage.ts", 'export { grokRoots } from "./layout.js";'),
   allowed(
@@ -116,14 +116,14 @@ export const grokCases: Case[] = [
     "providers/grok",
     "src/usage.ts",
     'export { grokHookDialect } from "./hooks.js";',
-    "provider-entry"
+    "layer"
   ),
   rejects(
     "grok usage: no ACP SPI",
     "providers/grok",
     "src/usage.ts",
     'export { BASE_ENV } from "@rivus/agent-kit-acp/spi";',
-    "provider-entry"
+    "layer"
   ),
   allowed(
     "grok ACP: base environment SPI",
@@ -148,7 +148,7 @@ export const grokCases: Case[] = [
     "agent-kit",
     "src/providers/acp.ts",
     'export { grokUsageDecoder } from "@rivus/agent-kit-provider-grok/usage";',
-    "shell-entry"
+    "package-dependency"
   ),
   allowed("grok usage: records", "providers/grok", "src/usage.ts", 'export { grokUsageLines } from "./records.js";'),
   rejects(
@@ -156,21 +156,21 @@ export const grokCases: Case[] = [
     "providers/grok",
     "src/records.ts",
     'export { translateGrokRecords } from "./sessions/events.js";',
-    "provider-entry"
+    "layer"
   ),
   rejects(
     "grok layout: no sessions through usage helper",
     "providers/grok",
     "src/layout.ts",
     'export { translateGrokRecords } from "./sessions/events.js";',
-    "provider-entry"
+    "layer"
   ),
   rejects(
     "grok nested records: no sessions",
     "providers/grok",
     fresh("src/records/deep/x"),
     'export { translateGrokRecords } from "../../sessions/events.js";',
-    "provider-entry"
+    "layer"
   ),
   allowed(
     "grok nested records: shared layout and records",
@@ -183,21 +183,21 @@ export const grokCases: Case[] = [
     "providers/grok",
     "src/facts.ts",
     'export { grokRoots } from "./layout.js";',
-    "provider-entry"
+    "layer"
   ),
   rejects(
     "grok facts: no sessions SPI through hooks helper",
     "providers/grok",
     "src/facts.ts",
     'export { readText } from "@rivus/agent-kit-sessions/spi";',
-    "provider-entry"
+    "layer"
   ),
   rejects(
     "grok usage: no sessions",
     "providers/grok",
     "src/usage.ts",
     'export { translateGrokRecords } from "./sessions/events.js";',
-    "provider-entry"
+    "layer"
   ),
   allowed(
     "grok sessions: context SPI",
@@ -230,6 +230,6 @@ export const grokCases: Case[] = [
     "agent-kit",
     "src/providers/hooks.ts",
     'export { grokSessionAdapter } from "@rivus/agent-kit-provider-grok/sessions";',
-    "shell-entry"
+    "package-dependency"
   )
 ];

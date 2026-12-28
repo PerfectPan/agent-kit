@@ -1,4 +1,4 @@
-import { allowed, rejects, fresh, type Case } from "./case.ts";
+import { allowed, rejects, fresh, type Case } from "../builders.ts";
 
 const PI = "@rivus/agent-kit-provider-pi";
 
@@ -74,14 +74,14 @@ export const claudeCodeCases: Case[] = [
     "providers/claude-code",
     "src/hooks.ts",
     'export { claudeCodeInstallAdapter } from "./install.js";',
-    "provider-entry"
+    "layer"
   ),
   rejects(
     "claude-code hooks: no discovery SPI",
     "providers/claude-code",
     "src/hooks.ts",
     'export { VERSION_FLAG } from "@rivus/agent-kit-discovery/spi";',
-    "provider-entry"
+    "layer"
   ),
   allowed(
     "shell hooks: claude-code hooks",
@@ -94,14 +94,14 @@ export const claudeCodeCases: Case[] = [
     "agent-kit",
     "src/providers/hooks.ts",
     'export { claudeCodeInstallAdapter } from "@rivus/agent-kit-provider-claude-code/install";',
-    "shell-entry"
+    "package-dependency"
   ),
   rejects(
     "shell usage: no claude-code hooks",
     "agent-kit",
     "src/providers/usage.ts",
     'export { claudeCodeHookDialect } from "@rivus/agent-kit-provider-claude-code/hooks";',
-    "shell-entry"
+    "package-dependency"
   ),
   allowed(
     "claude-code usage: layout",
@@ -126,14 +126,14 @@ export const claudeCodeCases: Case[] = [
     "providers/claude-code",
     "src/usage.ts",
     'export { claudeCodeHookDialect } from "./hooks.js";',
-    "provider-entry"
+    "layer"
   ),
   rejects(
     "claude-code usage: no ACP SPI",
     "providers/claude-code",
     "src/usage.ts",
     'export { BASE_ENV } from "@rivus/agent-kit-acp/spi";',
-    "provider-entry"
+    "layer"
   ),
   allowed(
     "claude-code ACP: base environment SPI",
@@ -158,7 +158,7 @@ export const claudeCodeCases: Case[] = [
     "agent-kit",
     "src/providers/acp.ts",
     'export { claudeCodeUsageDecoder } from "@rivus/agent-kit-provider-claude-code/usage";',
-    "shell-entry"
+    "package-dependency"
   ),
   allowed(
     "claude-code usage: records",
@@ -171,21 +171,21 @@ export const claudeCodeCases: Case[] = [
     "providers/claude-code",
     "src/records/usage.ts",
     'export { translateClaudeCodeRecords } from "../sessions/events.js";',
-    "provider-entry"
+    "layer"
   ),
   rejects(
     "claude-code layout: no sessions through usage helper",
     "providers/claude-code",
     "src/layout.ts",
     'export { translateClaudeCodeRecords } from "./sessions/events.js";',
-    "provider-entry"
+    "layer"
   ),
   rejects(
     "claude-code nested records: no sessions",
     "providers/claude-code",
     fresh("src/records/deep/x"),
     'export { translateClaudeCodeRecords } from "../../sessions/events.js";',
-    "provider-entry"
+    "layer"
   ),
   allowed(
     "claude-code nested records: shared layout and records",
@@ -198,21 +198,21 @@ export const claudeCodeCases: Case[] = [
     "providers/claude-code",
     "src/facts.ts",
     'export { claudeCodeRoots } from "./layout.js";',
-    "provider-entry"
+    "layer"
   ),
   rejects(
     "claude-code facts: no sessions SPI through hooks helper",
     "providers/claude-code",
     "src/facts.ts",
     'export { readText } from "@rivus/agent-kit-sessions/spi";',
-    "provider-entry"
+    "layer"
   ),
   rejects(
     "claude-code usage: no sessions",
     "providers/claude-code",
     "src/usage.ts",
     'export { translateClaudeCodeRecords } from "./sessions/events.js";',
-    "provider-entry"
+    "layer"
   ),
   allowed(
     "claude-code sessions: context SPI",
@@ -245,6 +245,6 @@ export const claudeCodeCases: Case[] = [
     "agent-kit",
     "src/providers/hooks.ts",
     'export { claudeCodeSessionAdapter } from "@rivus/agent-kit-provider-claude-code/sessions";',
-    "shell-entry"
+    "package-dependency"
   )
 ];

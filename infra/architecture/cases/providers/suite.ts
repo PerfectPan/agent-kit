@@ -1,10 +1,10 @@
-import { claudeCodeCases } from "./provider-claude-code-cases.ts";
-import { codexCases } from "./provider-codex-cases.ts";
-import { dshCases } from "./provider-dsh-cases.ts";
-import { geminiCliCases } from "./provider-gemini-cli-cases.ts";
-import { grokCases } from "./provider-grok-cases.ts";
-import { opencodeCases } from "./provider-opencode-cases.ts";
-import { allowed, fresh, rejects, type Case } from "./case.ts";
+import { claudeCodeCases } from "./claude-code.ts";
+import { codexCases } from "./codex.ts";
+import { dshCases } from "./dsh.ts";
+import { geminiCliCases } from "./gemini-cli.ts";
+import { grokCases } from "./grok.ts";
+import { opencodeCases } from "./opencode.ts";
+import { allowed, fresh, rejects, type Case } from "../builders.ts";
 
 const PI = "@rivus/agent-kit-provider-pi";
 
@@ -81,14 +81,14 @@ export const providerCases: Case[] = [
     "providers/cursor",
     "src/hooks.ts",
     'export { cursorInstallAdapter } from "./install.js";',
-    "provider-entry"
+    "layer"
   ),
   rejects(
     "cursor hooks: no discovery SPI",
     "providers/cursor",
     "src/hooks.ts",
     'export { VERSION_FLAG } from "@rivus/agent-kit-discovery/spi";',
-    "provider-entry"
+    "layer"
   ),
   allowed(
     "shell hooks: cursor hooks",
@@ -101,14 +101,14 @@ export const providerCases: Case[] = [
     "agent-kit",
     "src/providers/hooks.ts",
     'export { cursorInstallAdapter } from "@rivus/agent-kit-provider-cursor/install";',
-    "shell-entry"
+    "package-dependency"
   ),
   rejects(
     "shell usage: no cursor hooks",
     "agent-kit",
     "src/providers/usage.ts",
     'export { cursorHookDialect } from "@rivus/agent-kit-provider-cursor/hooks";',
-    "shell-entry"
+    "package-dependency"
   ),
   rejects(
     "pi: no peer provider by relative path",
@@ -179,30 +179,24 @@ export const providerCases: Case[] = [
     "providers/slim-probe",
     "src/hooks.ts",
     'export { finishSelectorsOf } from "@rivus/agent-kit-harness/spi";',
-    "spi-import"
+    "package-dependency"
   ),
   rejects(
     "pi hooks: no installation",
     "providers/pi",
     "src/hooks.ts",
     'export { piInstallAdapter } from "./install.js";',
-    "provider-entry"
+    "layer"
   ),
   rejects(
     "pi hooks: no sessions SPI",
     "providers/pi",
     "src/hooks.ts",
     'export { readBytes } from "@rivus/agent-kit-sessions/spi";',
-    "provider-entry"
+    "layer"
   ),
   allowed("pi usage: layout", "providers/pi", "src/usage.ts", 'export { piUsageRoots } from "./layout.js";'),
-  rejects(
-    "pi usage: no hooks",
-    "providers/pi",
-    "src/usage.ts",
-    'export { piHookDialect } from "./hooks.js";',
-    "provider-entry"
-  ),
+  rejects("pi usage: no hooks", "providers/pi", "src/usage.ts", 'export { piHookDialect } from "./hooks.js";', "layer"),
   allowed(
     "shell hooks: provider hooks",
     "agent-kit",
@@ -220,6 +214,6 @@ export const providerCases: Case[] = [
     "agent-kit",
     "src/providers/hooks.ts",
     `export { piUsageDecoder } from "${PI}/usage";`,
-    "shell-entry"
+    "package-dependency"
   )
 ];

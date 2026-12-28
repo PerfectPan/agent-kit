@@ -68,8 +68,8 @@ They are pure. The `layer` rule prevents the model layer from importing them. Th
 
 Contexts declared with `kind: "technical"` in `boundaries.ts` (such as `quota`) bridge external mechanisms without a
 domain model: they keep only `lib/` (pure value types and `zod/mini` codecs; no IO or `Platform`) and `infra/`
-(`Platform`-backed drivers, SPI interfaces, and dispatch) beside `public.ts` / `spi.ts`. Any `domain/`, `application/`,
-or stray non-entry file under `src/` is rejected by `[context-kind]`.
+(`Platform`-backed drivers, SPI interfaces, and dispatch) beside `public.ts` / `spi.ts`. Any `domain/` or `application/`
+layer is rejected by `[context-kind]`, and any stray non-entry file under `src/` is rejected by `[undeclared-source]`.
 
 | Layer | Responsibility | Boundary enforcement |
 | --- | --- | --- |
@@ -111,18 +111,18 @@ packages/providers/<agent>/
   test/            agent-specific fixtures, behavior and service conformance tests
 ```
 
-`providerServices` in the boundary manifest declares each service subpath. The manifest test
+`PROVIDER_SPECS` in `infra/architecture/manifest/providers.ts` (surfaced through `packageMeta` in `boundaries.ts`) declares each service subpath. The manifest test
 `requires provider service exports and refuses a barrel` checks the package exports. The
-`package-dependency`, `spi-import` and `relative-escape` rules enforce the provider-to-context direction:
+`package-dependency`, `layer`, `types-only`, `deep-import` and `relative-escape` rules enforce the provider-to-context direction:
 providers use context SPI entries, without importing the shell, another provider or a context's implementation.
 Contexts and testing source do not import providers; integration tests use declared `testsOnly` access.
 Provider interfaces supply Platform slices through the context SPI, so provider code needs no direct Platform import.
 
-The `provider-entry` rule keeps hooks and usage, including their transitive local helpers, within their slim import
-sets. Its lists live in `infra/architecture/lint.ts`, with allowed and rejected cases in `provider-cases.ts` and
+The provider slim-area rules (`PROVIDER_AREAS` in `infra/architecture/manifest/providers.ts`) keep hooks and usage, including their transitive local helpers, within their slim import
+sets, with allowed and rejected cases in `infra/architecture/cases/providers/suite.ts` and
 its agent-specific case files. Keep parsing shared by sessions and usage in `records.ts` or `records/`, not in
 `sessions/`; `facts.ts` must satisfy both slim paths. These restrictions do not grant otherwise undeclared SPI or
-npm access. The `shell-entry` rule binds each service subpath only from its matching shell table module.
+npm access. Shell service-table `from` rules in `boundaries.ts` bind each service subpath only from its matching shell table module.
 
 Relations between agents are data: a HookDialect names `foreignHooks` by agent id rather than importing another
 provider. Formats used by several agents belong to their context's SPI: ACP update translation and the session and
@@ -420,11 +420,10 @@ dependency. [`lint.ts`](../../infra/architecture/lint.ts) generates each package
 
 | Check | Authority and evidence |
 | --- | --- |
-| `layer`, `context-kind`, `package-dependency`, `types-only`, `external-dependency`, `deep-import`, `relative-escape`, `public-entry`, `spi-import`, `effect` | Boundary manifest and generated import policies; `lint-cases.ts`, `spi-cases.ts`, `sibling-entry-cases.ts`, `lib-cases.ts` |
-| `provider-entry`, `shell-entry` | `lint.ts`; provider cases and shell cases in `lint-cases.ts` |
-| `node-builtin`, `dynamic-import`, `source-file`, `parse`, `unresolved` | Built-in Node rule, syntax selectors, parser and resolver; `lint-cases.ts` |
+| `layer`, `context-kind`, `package-dependency`, `types-only`, `external-dependency`, `deep-import`, `relative-escape`, `entry-export`, `pinned` | Shared `@perfectpan/lint-config/boundaries` policies generated from `boundaries.ts` + `manifest/{layers,providers}.ts`; `cases/{suite,spi,sibling-entries,lib,shell-and-effect,sessions-violations,allowed}.ts` and `cases/providers/**` |
+| `node-builtin`, `dynamic-import`, `source-file`, `parse`, `unresolved`, `undeclared-source` | Built-in Node rule, syntax selectors, parser and resolver; `cases/suite.ts` and `run-lint-cases.ts` |
 | `undeclared-package`, entry files/exports, workspace dependencies, test-only dependencies, production cycles, forbidden barrels and policies folders | `manifest.test.ts`; unknown source packages also fail lint |
-| `agent-marker` | `agent-markers.ts`, `agent-markers.test.ts` and marker cases in `lint-cases.ts` |
+| `agent-marker` | `manifest/agent-markers.ts`, `manifest/agent-markers.test.ts` and `cases/markers-and-syntax.ts` |
 
 Generated diagnostics name the rule in brackets; built-in rules and the parser keep their own diagnostics.
 `run-lint-cases.ts` runs allowed and violating cases in a temporary repository copy and checks exact rule ids.
@@ -434,7 +433,7 @@ allowed and rejected cases; run these cases when upgrading the lint plugins too.
 
 An agent marker is a value naming exactly one agent: its id, alias, home directory or environment variable.
 Generic file names, path segments and shared environment names are not markers. Each provider's `facts.ts` exports
-`agentMarkers`; `providerFacts` points to it. The extractor parses source text without executing provider code and
+`agentMarkers`; `packageMeta[name].provider.facts` points to it. The extractor parses source text without executing provider code and
 rejects unsupported declarations. Marker values have one authority in those facts. The `agent-marker` rule covers
 exact literals and slash-separated template pieces in non-test context source, with no source-path exemptions.
 

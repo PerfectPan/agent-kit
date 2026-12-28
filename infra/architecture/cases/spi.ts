@@ -1,4 +1,4 @@
-import { allowed, rejects, fresh, type Case } from "./case.ts";
+import { allowed, rejects, fresh, type Case } from "./builders.ts";
 const SESSIONS = "@rivus/agent-kit-sessions";
 const CATALOG = "@rivus/agent-kit-catalog";
 const PLATFORM = "@rivus/agent-kit-platform";
@@ -56,14 +56,14 @@ export const spiCases: Case[] = [
     "providers/spi-probe",
     fresh("src/domain/probe/x"),
     `export { readBytes } from "${SESSIONS}/spi";`,
-    "layer"
+    "types-only"
   ),
   rejects(
     "provider: dependency without an SPI entry",
     "providers/spi-probe",
     fresh("src/x"),
     `export type { Platform } from "${PLATFORM}/spi";`,
-    "spi-import"
+    "deep-import"
   ),
   ...["acp", "cost"].map((pkg) =>
     rejects(
@@ -71,7 +71,7 @@ export const spiCases: Case[] = [
       pkg,
       fresh("src/x"),
       `export type { SessionAdapter } from "${SESSIONS}/spi";`,
-      "spi-import"
+      "package-dependency"
     )
   ),
   rejects(
@@ -79,13 +79,13 @@ export const spiCases: Case[] = [
     "sessions",
     fresh("src/application/x"),
     `export type { CodingAgent } from "${CATALOG}/spi";`,
-    "spi-import"
+    "package-dependency"
   ),
   rejects(
     "shell entry: context SPI",
     "agent-kit",
     fresh("src/x"),
     `export type { SessionAdapter } from "${SESSIONS}/spi";`,
-    "shell-entry"
+    "package-dependency"
   )
 ];

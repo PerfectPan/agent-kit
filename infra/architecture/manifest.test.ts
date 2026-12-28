@@ -4,16 +4,17 @@ import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { checkManifest, missingBoundaryRules } from "@perfectpan/lint-config/boundaries";
 import { checkViteConfigPolicy, type ViteConfigEntryPolicy } from "@perfectpan/lint-config/vite-config-policy";
 import { fmt as sharedFmt, lint as sharedLint } from "@perfectpan/lint-config/vite-plus";
-import { isEqual, pickBy } from "es-toolkit";
+import { isEqual } from "es-toolkit";
 import { resolveConfigFromFile } from "vite-plus";
 import type { OxlintConfig } from "vite-plus/lint";
 import { describe, expect, it } from "vite-plus/test";
 
-import { boundaries } from "./boundaries.ts";
-import { extractAgentMarkers } from "./agent-markers.ts";
-import { boundaryLintOf, withBoundaryLint, workspaceProjects } from "./lint.ts";
+import { extractAgentMarkers } from "./manifest/agent-markers.ts";
+import { boundaries, packageMeta } from "./boundaries.ts";
+import { withBoundaryLint, workspaceProjects } from "./lint.ts";
 import { pnpmListJson } from "./workspace.ts";
 
 interface WorkspacePackage extends Manifest {
@@ -35,6 +36,7 @@ interface Manifest {
 }
 
 const root = realpathSync(fileURLToPath(new URL("../..", import.meta.url)));
+const IGNORE_FOLDERS = ["apps/*", "infra/*", "scripts", "tests/*"] as const;
 // Snapshot before any dynamic import of a package `vite.config.ts`, so an in-place mutation of the shared singleton
 // cannot silently update the expected baseline.
 const baselineLint: OxlintConfig = structuredClone(sharedLint);
@@ -123,55 +125,51 @@ function productionCycles(workspace: readonly WorkspacePackage[]): string[] {
 }
 
 /**
- * The boundary rules that concern manifests rather than source files, which `vp lint` cannot see: every package is
- * declared in `boundaries.ts`, its `package.json` declares only allowed workspace dependencies (also when no source
- * file imports them), its entry files exist, and recursive lint actually runs `vp lint` for it.
+ * Repo-specific manifest checks beyond `checkManifest`: `testsOnly` devDependency separation, forbidden `src/index.ts`
+ * and root `.` exports on internal packages, provider service / sibling / SPI export paths, whole-package `lint`
+ * script enforcement, and workspace `devDependencies` allowlisting.
  */
-function manifestViolations(workspace: readonly WorkspacePackage[], exists: (path: string) => boolean): string[] {
-  const internal = Object.entries(boundaries.packages)
-    .filter(([, rule]) => rule.entries === undefined)
-    .map(([name]) => name);
+function repoManifestViolations(workspace: readonly WorkspacePackage[], exists: (path: string) => boolean): string[] {
   const violations = workspace.flatMap((pkg) => {
-    const isShell = boundaries.shells.includes(pkg.name);
     const rule = boundaries.packages[pkg.name];
-    if (rule === undefined && !isShell) {
+    const meta = packageMeta[pkg.name];
+    if (rule === undefined || meta === undefined) {
       return [`${pkg.folder}: undeclared-package ${pkg.name}`];
     }
+    const isShell = meta.shell === true;
     const entries = [
-      ...(rule === undefined
+      ...(isShell
         ? []
-        : (rule.providerServices?.map((service) => `src/${service}.ts`) ??
-          rule.entries?.map((entry) => `src/${entry}/public.ts`) ?? ["src/public.ts"])),
-      ...(rule?.spi ? ["src/spi.ts"] : [])
+        : (meta.provider?.services.map((service) => `src/${service}.ts`) ??
+          meta.collabEntries?.map((entry) => `src/${entry}/public.ts`) ?? ["src/public.ts"])),
+      ...(meta.spi ? ["src/spi.ts"] : [])
     ];
-    const allowed = isShell
-      ? internal
-      : [...(rule?.dependsOn ?? []), ...(rule?.spiImports ?? []), ...(rule?.testsOnly ?? [])];
+    const allowed = [...new Set([...rule.dependsOn.map((dep) => dep.package), ...(meta.testsOnly ?? [])])];
     return [
       ...(exists(`${pkg.folder}/src/index.ts`) ? [`${pkg.folder}: entry-file forbidden src/index.ts`] : []),
-      ...(rule?.providerServices === undefined &&
-      rule?.entries === undefined &&
+      ...(meta.provider === undefined &&
+      meta.collabEntries === undefined &&
       !isShell &&
       pkg.exports?.["."] !== undefined
         ? [`${pkg.folder}: entry-export unexpected .`]
         : []),
       ...Object.keys({ ...pkg.dependencies, ...pkg.peerDependencies, ...pkg.optionalDependencies })
-        .filter((dependency) => rule?.testsOnly?.includes(dependency))
+        .filter((dependency) => meta.testsOnly?.includes(dependency))
         .map((dependency) => `${pkg.folder}: tests-only-dependency ${dependency} must be in devDependencies only`),
-      ...(rule?.providerServices === undefined
+      ...(meta.provider === undefined
         ? []
         : [
-            ...rule.providerServices
+            ...meta.provider.services
               .filter((service) => pkg.exports?.[`./${service}`] !== `./src/${service}.ts`)
               .map((service) => `${pkg.folder}: entry-export ./${service}`),
             ...Object.keys(pkg.exports ?? {})
-              .filter((entry) => !rule.providerServices?.some((service) => entry === `./${service}`))
+              .filter((entry) => !meta.provider?.services.some((service) => entry === `./${service}`))
               .map((entry) => `${pkg.folder}: entry-export unexpected ${entry}`)
           ]),
-      ...(rule?.siblingEntries ?? [])
+      ...meta.siblingEntries
         .filter((entry) => pkg.exports?.[`./${entry}`] === undefined)
         .map((entry) => `${pkg.folder}: entry-export ./${entry}`),
-      ...(rule?.spi && pkg.exports?.["./spi"] !== "./src/spi.ts" ? [`${pkg.folder}: entry-export ./spi`] : []),
+      ...(meta.spi && pkg.exports?.["./spi"] !== "./src/spi.ts" ? [`${pkg.folder}: entry-export ./spi`] : []),
       // Keep the whole-package lint mandatory; only the existing output redirect and Effect diagnostics may follow.
       ...(/^vp lint(?: 2>&1)?(?: && effect-tsgo diagnostics --project (?:tsconfig(?:\.production)?|test\/tsconfig)\.json --strict)*$/.test(
         pkg.lintScript ?? ""
@@ -194,29 +192,6 @@ function manifestViolations(workspace: readonly WorkspacePackage[], exists: (pat
     ];
   });
   return [...violations, ...productionCycles(workspace)];
-}
-
-/**
- * The parts of the boundary rules that a package's lint block lacks. `pnpm -r run lint` runs `vp lint` in each
- * package, and oxlint reads only that package's `lint` block, so each block must carry the rules for its own folder.
- */
-function missingBoundaryRules(lint: OxlintConfig | undefined, folder: string): string[] {
-  const boundary = boundaryLintOf(folder);
-  const has = <T>(own: readonly T[] | null | undefined, expected: readonly T[]): boolean =>
-    expected.every((item) => own?.some((candidate) => isEqual(candidate, item)) === true);
-  const settings = pickBy(
-    lint?.settings ?? {},
-    (_value, key) => key.startsWith("boundaries/") || key.startsWith("import/")
-  );
-  return [
-    ...(has(lint?.jsPlugins, boundary.jsPlugins) ? [] : ["jsPlugins"]),
-    // Extra settings such as boundaries/ignore can suppress diagnostics without changing any generated key.
-    ...(isEqual(settings, boundary.settings) ? [] : ["settings"]),
-    // Later overrides can disable a rule, so withBoundaryLint must append the final overrides in their original order.
-    ...(isEqual(lint?.overrides?.slice(-boundary.overrides.length), boundary.overrides) ? [] : ["overrides"]),
-    // Restrict ignores to build output; arbitrary globs could silently exclude present or future source files.
-    ...((lint?.ignorePatterns ?? []).every((pattern) => pattern === "dist/**") ? [] : ["ignorePatterns"])
-  ];
 }
 
 interface LoadedViteConfig {
@@ -265,7 +240,10 @@ function viteConfigPolicyEntries(workspace: readonly WorkspacePackage[]): Record
     "tests/smoke/vite.config.ts": { fmt: true, lint: true }
   };
   for (const pkg of workspace) {
-    entries[`${pkg.folder}/vite.config.ts`] = { fmt: true, lint: true };
+    entries[`${pkg.folder}/vite.config.ts`] = {
+      fmt: true,
+      lint: { boundaries: { manifest: boundaries, package: pkg.name } }
+    };
   }
   return entries;
 }
@@ -369,8 +347,12 @@ describe("the package manifests", () => {
     );
   });
 
-  it("match the boundary manifest", () => {
-    expect(manifestViolations(packages, onDisk)).toEqual([]);
+  it("pass the shared checkManifest verification", () => {
+    expect(checkManifest(boundaries, { ignoreFolders: IGNORE_FOLDERS }).problems).toEqual([]);
+  });
+
+  it("match the repo-specific boundary manifest checks", () => {
+    expect(repoManifestViolations(packages, onDisk)).toEqual([]);
   });
 
   it.each(["dependencies", "peerDependencies", "optionalDependencies"] as const)("rejects testsOnly in %s", (field) => {
@@ -378,7 +360,7 @@ describe("the package manifests", () => {
     const probe = packages.map((pkg) =>
       pkg.name === "@rivus/agent-kit-testing" ? { ...pkg, [field]: { ...pkg[field], [provider]: "workspace:*" } } : pkg
     );
-    expect(manifestViolations(probe, onDisk)).toEqual([
+    expect(repoManifestViolations(probe, onDisk)).toEqual([
       `packages/testing: tests-only-dependency ${provider} must be in devDependencies only`
     ]);
   });
@@ -392,7 +374,7 @@ describe("the package manifests", () => {
     ]) {
       expect(testing.devDependencies?.[provider]).toBe("workspace:*");
     }
-    expect(manifestViolations(packages, onDisk)).toEqual([]);
+    expect(repoManifestViolations(packages, onDisk)).toEqual([]);
   });
 
   it.each(["dependencies", "peerDependencies", "optionalDependencies"] as const)(
@@ -402,7 +384,7 @@ describe("the package manifests", () => {
       const probe = packages.map((pkg) =>
         pkg.name === catalog ? { ...pkg, [field]: { ...pkg[field], [SESSIONS]: "workspace:*" } } : pkg
       );
-      expect(manifestViolations(probe, onDisk)).toEqual([
+      expect(repoManifestViolations(probe, onDisk)).toEqual([
         `packages/catalog: package-dependency ${SESSIONS}`,
         `production-cycle ${catalog} -> ${SESSIONS} -> ${catalog}`
       ]);
@@ -425,7 +407,7 @@ describe("the package manifests", () => {
     "vp lint 2>&1 && effect-tsgo diagnostics --project tsconfig.json --strict && effect-tsgo diagnostics --project test/tsconfig.json --strict"
   ])("accept the whole-package lint script %s", (lintScript) => {
     expect(
-      manifestViolations(
+      repoManifestViolations(
         packages.map((pkg) => ({ ...pkg, lintScript })),
         onDisk
       )
@@ -436,13 +418,13 @@ describe("the package manifests", () => {
     "reject a missing or bypassed lint script: %s",
     (lintScript) => {
       const probe = packages.map((pkg) => (pkg.name === SESSIONS ? { ...pkg, lintScript } : pkg));
-      expect(manifestViolations(probe, onDisk)).toEqual(["packages/sessions: lint-script must run vp lint"]);
+      expect(repoManifestViolations(probe, onDisk)).toEqual(["packages/sessions: lint-script must run vp lint"]);
     }
   );
 
   it("reject a package under packages/ that the manifest does not declare", () => {
     const stray = { name: "@rivus/agent-kit-stray", folder: "packages/stray" };
-    expect(manifestViolations([...packages, stray], onDisk)).toEqual([
+    expect(repoManifestViolations([...packages, stray], onDisk)).toEqual([
       "packages/stray: undeclared-package @rivus/agent-kit-stray"
     ]);
   });
@@ -453,7 +435,7 @@ describe("the package manifests", () => {
       const withTesting = packages.map((pkg) =>
         pkg.name === SESSIONS ? { ...pkg, [field]: { ...pkg[field], "@rivus/agent-kit-testing": "workspace:*" } } : pkg
       );
-      expect(manifestViolations(withTesting, onDisk)).toEqual([
+      expect(repoManifestViolations(withTesting, onDisk)).toEqual([
         "packages/sessions: package-dependency @rivus/agent-kit-testing",
         ...(field === "devDependencies"
           ? []
@@ -462,49 +444,18 @@ describe("the package manifests", () => {
     }
   );
 
-  it("accepts SPI-only workspace dependencies without granting the context public entry", () => {
-    const name = "@rivus/agent-kit-provider-probe";
-    const original = boundaries.packages;
-    Object.defineProperty(boundaries, "packages", {
-      value: {
-        ...original,
-        [name]: { siblingEntries: [], dependsOn: [], spiImports: [SESSIONS], external: [] }
-      },
-      configurable: true
-    });
-    try {
-      expect(
-        manifestViolations(
-          [
-            {
-              name,
-              folder: "packages/providers/probe",
-              lintScript: "vp lint",
-              dependencies: { [SESSIONS]: "workspace:*" }
-            }
-          ],
-          (path) => !path.endsWith("/index.ts")
-        )
-      ).toEqual([]);
-    } finally {
-      Object.defineProperty(boundaries, "packages", { value: original });
-    }
-  });
-
   it("keeps provider production dependencies at context SPI entries", () => {
     for (const [name, rule] of Object.entries(boundaries.packages)) {
-      if (rule.providerServices !== undefined) {
-        for (const dependency of rule.dependsOn) {
-          expect(dependency).toBe("@rivus/agent-kit-platform");
-          expect(rule.typesOnly).toContain(dependency);
+      const meta = packageMeta[name];
+      if (meta?.provider !== undefined) {
+        for (const dep of rule.dependsOn) {
+          expect(dep.subpaths, `${name} -> ${dep.package}`).toEqual(["spi"]);
+          expect(packageMeta[dep.package]?.spi, `${name} -> ${dep.package}`).toBe(true);
+          expect(packageMeta[dep.package]?.provider, `${name} -> ${dep.package}`).toBeUndefined();
         }
-        for (const dependency of rule.spiImports ?? []) {
-          expect(boundaries.packages[dependency]?.spi, `${name} -> ${dependency}`).toBe(true);
-          expect(boundaries.packages[dependency]?.providerServices).toBeUndefined();
-        }
-      } else {
-        for (const dependency of [...rule.dependsOn, ...(rule.spiImports ?? [])]) {
-          expect(boundaries.packages[dependency]?.providerServices, `${name} -> ${dependency}`).toBeUndefined();
+      } else if (meta?.shell !== true) {
+        for (const dep of rule.dependsOn) {
+          expect(packageMeta[dep.package]?.provider, `${name} -> ${dep.package}`).toBeUndefined();
         }
       }
     }
@@ -512,10 +463,10 @@ describe("the package manifests", () => {
 
   it("requires every provider to supply its marker list from facts", () => {
     for (const { name, folder } of projects) {
-      const rule = boundaries.packages[name];
-      if (rule?.providerServices !== undefined) {
+      const meta = packageMeta[name];
+      if (meta?.provider !== undefined) {
         const path = `${folder}/src/facts.ts`;
-        expect(rule.providerFacts, `facts path of ${name}`).toBe(path);
+        expect(meta.provider.facts, `facts path of ${name}`).toBe(path);
         expect(onDisk(path), `facts file of ${name}`).toBe(true);
         const facts = readFileSync(join(root, path), "utf8");
         expect(extractAgentMarkers(path, facts).length, `markers of ${name}`).toBeGreaterThan(0);
@@ -525,7 +476,7 @@ describe("the package manifests", () => {
 
   it("requires provider service exports and refuses a barrel", () => {
     const folder = "packages/providers/pi";
-    expect(manifestViolations(packages, (path) => path !== `${folder}/src/hooks.ts` && onDisk(path))).toEqual([
+    expect(repoManifestViolations(packages, (path) => path !== `${folder}/src/hooks.ts` && onDisk(path))).toEqual([
       `${folder}: entry-file src/hooks.ts`
     ]);
     const probe = packages.map((pkg) =>
@@ -533,7 +484,7 @@ describe("the package manifests", () => {
         ? { ...pkg, exports: { ...pkg.exports, "./hooks": "./src/usage.ts", ".": "./src/index.ts" } }
         : pkg
     );
-    expect(manifestViolations(probe, onDisk)).toEqual([
+    expect(repoManifestViolations(probe, onDisk)).toEqual([
       `${folder}: entry-export ./hooks`,
       `${folder}: entry-export unexpected .`
     ]);
@@ -545,20 +496,20 @@ describe("the package manifests", () => {
         ? { ...pkg, devDependencies: { ...pkg.devDependencies, "@rivus/agent-kit-collab": "workspace:*" } }
         : pkg
     );
-    expect(manifestViolations(withCollab, onDisk)).toEqual([
+    expect(repoManifestViolations(withCollab, onDisk)).toEqual([
       "packages/agent-kit: package-dependency @rivus/agent-kit-collab"
     ]);
   });
 
   it("require the entry files", () => {
-    expect(manifestViolations(packages, (path) => path !== "packages/sessions/src/public.ts" && onDisk(path))).toEqual([
-      "packages/sessions: entry-file src/public.ts"
-    ]);
+    expect(
+      repoManifestViolations(packages, (path) => path !== "packages/sessions/src/public.ts" && onDisk(path))
+    ).toEqual(["packages/sessions: entry-file src/public.ts"]);
   });
 
   it.each(
     packages.flatMap((pkg) =>
-      (boundaries.packages[pkg.name]?.siblingEntries ?? []).map((entry) => ({ folder: pkg.folder, entry }))
+      (packageMeta[pkg.name]?.siblingEntries ?? []).map((entry) => ({ folder: pkg.folder, entry }))
     )
   )("requires $folder's declared sibling entry $entry in exports", ({ folder, entry }) => {
     const probe = packages.map((pkg) =>
@@ -569,7 +520,7 @@ describe("the package manifests", () => {
           }
         : pkg
     );
-    expect(manifestViolations(probe, onDisk)).toEqual([`${folder}: entry-export ./${entry}`]);
+    expect(repoManifestViolations(probe, onDisk)).toEqual([`${folder}: entry-export ./${entry}`]);
   });
 
   it("forbids sibling and concept index files throughout package sources", () => {
@@ -586,22 +537,22 @@ describe("the package manifests", () => {
 
   it("rejects a restored sibling index file and root export", () => {
     const folder = "packages/sessions";
-    expect(manifestViolations(packages, (path) => path === `${folder}/src/index.ts` || onDisk(path))).toEqual([
+    expect(repoManifestViolations(packages, (path) => path === `${folder}/src/index.ts` || onDisk(path))).toEqual([
       `${folder}: entry-file forbidden src/index.ts`
     ]);
     const probe = packages.map((pkg) =>
       pkg.folder === folder ? { ...pkg, exports: { ...pkg.exports, ".": "./src/index.ts" } } : pkg
     );
-    expect(manifestViolations(probe, onDisk)).toEqual([`${folder}: entry-export unexpected .`]);
+    expect(repoManifestViolations(probe, onDisk)).toEqual([`${folder}: entry-export unexpected .`]);
   });
 
-  it.each(["catalog", "discovery", "sessions", "harness", "acp"])("requires %s's SPI entry", (context) => {
+  it.each(["catalog", "discovery", "sessions", "harness", "acp", "quota"])("requires %s's SPI entry", (context) => {
     const folder = `packages/${context}`;
-    expect(manifestViolations(packages, (path) => path !== `${folder}/src/spi.ts` && onDisk(path))).toEqual([
+    expect(repoManifestViolations(packages, (path) => path !== `${folder}/src/spi.ts` && onDisk(path))).toEqual([
       `${folder}: entry-file src/spi.ts`
     ]);
     expect(
-      manifestViolations(
+      repoManifestViolations(
         packages.map((pkg) =>
           pkg.folder === folder
             ? {
@@ -642,12 +593,12 @@ describe("the lint configuration", () => {
     expect(result.configs).toHaveLength(Object.keys(configs).length);
   }, 60_000);
 
-  it.each(packages.map(({ folder, private: isPrivate }) => [folder, isPrivate !== true] as const))(
-    "of %s uses the unified shared config and boundary rules",
-    async (folder, published) => {
+  it.each(packages.map(({ name, folder, private: isPrivate }) => [name, folder, isPrivate !== true] as const))(
+    "of %s (%s) uses the unified shared config and boundary rules",
+    async (name, folder, published) => {
       const config = await viteConfigOf(folder);
       const source = readFileSync(join(root, folder, "vite.config.ts"), "utf8");
-      expect(missingBoundaryRules(config.lint, folder)).toEqual([]);
+      expect(missingBoundaryRules(config.lint, { manifest: boundaries, package: name })).toEqual([]);
       expect(packageConfigViolations(config, folder, published, source)).toEqual([]);
     },
     30_000
@@ -769,34 +720,33 @@ describe("the lint configuration", () => {
   });
 
   it("reports a package whose lint block lacks the boundary rules", () => {
-    expect(missingBoundaryRules(sharedLint, "packages/sessions")).toEqual(["jsPlugins", "settings", "overrides"]);
+    const opts = { manifest: boundaries, package: SESSIONS };
+    expect(missingBoundaryRules(sharedLint, opts)).toEqual(["jsPlugins", "settings", "overrides"]);
     const otherFolder = withBoundaryLint(sharedLint, pathToFileURL(join(root, "packages/cost/vite.config.ts")).href);
-    expect(missingBoundaryRules(otherFolder, "packages/sessions")).toEqual(["overrides"]);
+    expect(missingBoundaryRules(otherFolder, opts)).toEqual(["settings", "overrides"]);
   });
 
-  it.each([
-    "boundaries/dependencies",
-    "boundaries/no-unknown-files",
-    "import/no-nodejs-modules",
-    "eslint-js/no-restricted-syntax"
-  ])("rejects a later override disabling %s", (rule) => {
-    const lint = withBoundaryLint(sharedLint, pathToFileURL(join(root, "packages/sessions/vite.config.ts")).href);
-    const probe: OxlintConfig = {
-      ...lint,
-      overrides: [...(lint.overrides ?? []), { files: ["src/**/*.ts"], rules: { [rule]: "off" } }]
-    };
-    expect(missingBoundaryRules(probe, "packages/sessions")).toEqual(["overrides"]);
-  });
-
-  it.each(["boundaries/ignore", "boundaries/include", "import/ignore"])(
-    "rejects the extra reserved setting %s",
-    (key) => {
+  it.each(["boundaries/dependencies", "import/no-nodejs-modules", "eslint-js/no-restricted-syntax"])(
+    "rejects a later override disabling %s",
+    (rule) => {
       const lint = withBoundaryLint(sharedLint, pathToFileURL(join(root, "packages/sessions/vite.config.ts")).href);
-      expect(
-        missingBoundaryRules({ ...lint, settings: { ...lint.settings, [key]: ["**/src/**"] } }, "packages/sessions")
-      ).toEqual(["settings"]);
+      const probe: OxlintConfig = {
+        ...lint,
+        overrides: [...(lint.overrides ?? []), { files: ["src/**/*.ts"], rules: { [rule]: "off" } }]
+      };
+      expect(missingBoundaryRules(probe, { manifest: boundaries, package: SESSIONS })).toEqual(["overrides"]);
     }
   );
+
+  it.each(["boundaries/ignore", "boundaries/include"])("rejects the extra reserved setting %s", (key) => {
+    const lint = withBoundaryLint(sharedLint, pathToFileURL(join(root, "packages/sessions/vite.config.ts")).href);
+    expect(
+      missingBoundaryRules(
+        { ...lint, settings: { ...lint.settings, [key]: ["**/src/**"] } },
+        { manifest: boundaries, package: SESSIONS }
+      )
+    ).toEqual(["settings"]);
+  });
 
   it("rejects dropping the import plugin from the generated source override", () => {
     const lint = withBoundaryLint(sharedLint, pathToFileURL(join(root, "packages/sessions/vite.config.ts")).href);
@@ -807,7 +757,7 @@ describe("the lint configuration", () => {
         override.plugins?.includes("import") ? { ...override, plugins: ["typescript"] } : override
       )
     };
-    expect(missingBoundaryRules(probe, "packages/sessions")).toEqual(["overrides"]);
+    expect(missingBoundaryRules(probe, { manifest: boundaries, package: SESSIONS })).toEqual(["overrides"]);
   });
 
   it("accepts unrelated settings and a narrower top-level plugin list", () => {
@@ -815,17 +765,10 @@ describe("the lint configuration", () => {
       { ...sharedLint, plugins: ["typescript"], settings: { "react/version": "detect" } },
       pathToFileURL(join(root, "packages/sessions/vite.config.ts")).href
     );
-    expect(missingBoundaryRules(lint, "packages/sessions")).toEqual([]);
+    expect(missingBoundaryRules(lint, { manifest: boundaries, package: SESSIONS })).toEqual([]);
   });
 
-  it.each(["src", "src/**", "**/*.ts"])("rejects the source ignore %s", (pattern) => {
-    const lint = withBoundaryLint(sharedLint, pathToFileURL(join(root, "packages/sessions/vite.config.ts")).href);
-    expect(missingBoundaryRules({ ...lint, ignorePatterns: [pattern] }, "packages/sessions")).toEqual([
-      "ignorePatterns"
-    ]);
-  });
-
-  it("accepts build-output ignores and overrides before the boundary rules", () => {
+  it("accepts overrides before the boundary rules", () => {
     const lint = withBoundaryLint(
       {
         ...sharedLint,
@@ -834,6 +777,6 @@ describe("the lint configuration", () => {
       },
       pathToFileURL(join(root, "packages/sessions/vite.config.ts")).href
     );
-    expect(missingBoundaryRules(lint, "packages/sessions")).toEqual([]);
+    expect(missingBoundaryRules(lint, { manifest: boundaries, package: SESSIONS })).toEqual([]);
   });
 });

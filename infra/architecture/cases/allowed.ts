@@ -1,4 +1,4 @@
-import { allowed, fresh, type Case } from "./case.ts";
+import { allowed, fresh, type Case } from "./builders.ts";
 
 const PLATFORM = "@rivus/agent-kit-platform";
 const CATALOG = "@rivus/agent-kit-catalog";
@@ -62,8 +62,8 @@ export const allowedCases: Case[] = [
     `export * as z from "zod/mini";`
   ),
   allowed(
-    "sessions application: es-toolkit",
-    "sessions",
+    "harness application: es-toolkit",
+    "harness",
     fresh("src/application/x"),
     `export { isPlainObject } from "es-toolkit";`
   ),

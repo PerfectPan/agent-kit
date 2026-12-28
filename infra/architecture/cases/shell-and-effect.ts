@@ -1,4 +1,4 @@
-import { allowed, fresh, rejects, type Case } from "./case.ts";
+import { allowed, fresh, rejects, type Case } from "./builders.ts";
 
 const PLATFORM = "@rivus/agent-kit-platform";
 const CATALOG = "@rivus/agent-kit-catalog";
@@ -12,63 +12,65 @@ export const shellAndEffectCases: Case[] = [
     "platform",
     fresh("src/x"),
     `export type { Effect } from "effect/Effect";`,
-    "effect"
+    "pinned"
   ),
   rejects(
     "Effect in the plain Node platform",
     "platform-node",
     fresh("src/x"),
     `export * as Layer from "effect/Layer";`,
-    "effect"
+    "pinned"
   ),
   rejects(
     "a sibling's Effect entry in a plain package",
     "sessions",
     fresh("src/application/x"),
     `export { PlatformService } from "${PLATFORM}/effect";`,
-    "effect"
+    "package-dependency",
+    "pinned"
   ),
   rejects(
     "a sibling's Effect entry in an Effect context's domain/",
     "harness",
     fresh("src/domain/lifecycle/x"),
     `export type { PlatformService } from "${PLATFORM}/effect";`,
-    "effect"
+    "layer",
+    "pinned"
   ),
   rejects(
     "the shell's Effect entry of a sibling",
     "harness",
     fresh("src/application/x"),
     `export { PlatformService } from "${PLATFORM}/public/effect";`,
-    "deep-import"
+    "package-dependency"
   ),
   rejects(
     "a plain public entry re-exporting the package's Effect entry",
     "platform",
     "src/public.ts",
     `export { PlatformService as CaseService } from "./effect.js";`,
-    "effect"
+    "layer"
   ),
   rejects(
     "a plain sibling helper re-exporting it",
     "platform",
     fresh("src/x"),
     `export * as CaseEffect from "./effect";`,
-    "effect"
+    "layer"
   ),
   rejects(
     "a plain module importing its types",
     "platform",
     fresh("src/x"),
     `import type { PlatformService } from "./effect.ts";\nexport type S = PlatformService;`,
-    "effect"
+    "layer"
   ),
   rejects(
     "the Node platform importing its Layer",
     "platform-node",
     fresh("src/x"),
     `export { NodePlatformLive } from "./effect.js";`,
-    "effect"
+    "layer"
   ),
 
   // collab
@@ -84,21 +86,21 @@ export const shellAndEffectCases: Case[] = [
     "agent-kit-collab",
     fresh("src/process-lock/application/x"),
     `export { PlatformService } from "${SHELL}/platform/effect";`,
-    "effect"
+    "pinned"
   ),
   rejects(
     "collab: Effect in the plain process lock",
     "agent-kit-collab",
     fresh("src/process-lock/application/x"),
     `export * as Effect from "effect";`,
-    "effect"
+    "pinned"
   ),
   rejects(
     "collab: an agent-kit entry outside publicImports",
     "agent-kit-collab",
     fresh("src/lease/infra/adapters/x"),
     `export { createNodePlatform } from "${SHELL}/node";`,
-    "public-entry"
+    "package-dependency"
   ),
   rejects(
     "collab: agent-kit's internal packages",
@@ -126,14 +128,14 @@ export const shellAndEffectCases: Case[] = [
     "agent-kit",
     fresh("src/x"),
     `export { acquireProcessLock } from "${COLLAB}/public";`,
-    "shell-entry"
+    "package-dependency"
   ),
   rejects(
     "other packages: a shell entry",
     "sessions",
     fresh("src/application/x"),
     `export { ok } from "${SHELL}/catalog";`,
-    "public-entry"
+    "package-dependency"
   ),
 
   // source files, external-only-in, tests-only, shell entries
@@ -163,14 +165,14 @@ export const shellAndEffectCases: Case[] = [
     "acp",
     fresh("src/application/x"),
     `export * as acp from "@agentclientprotocol/sdk/unstable";`,
-    "external-dependency"
+    "pinned"
   ),
   rejects(
     "acp: the SDK in infra",
     "acp",
     fresh("src/infra/repository/x"),
     `export * as acp from "@agentclientprotocol/sdk/unstable";`,
-    "external-dependency"
+    "pinned"
   ),
   rejects(
     "acp: a tests-only dependency",
@@ -191,22 +193,22 @@ export const shellAndEffectCases: Case[] = [
     "agent-kit",
     fresh("src/x"),
     `export { readHookEvent } from "@rivus/agent-kit-harness/events";`,
-    "shell-entry"
+    "deep-import"
   ),
-  rejects("shell entry: export *", "agent-kit", fresh("src/x"), `export * from "${PLATFORM}/public";`, "shell-entry"),
+  rejects("shell entry: export *", "agent-kit", fresh("src/x"), `export * from "${PLATFORM}/public";`, "entry-export"),
   rejects(
     "shell entry: a re-export from a bare package",
     "agent-kit",
     fresh("src/x"),
     `export { splitLines } from "${PLATFORM}";`,
-    "shell-entry"
+    "deep-import"
   ),
   rejects(
     "shell entry: a re-export from a non-workspace package",
     "agent-kit",
     fresh("src/x"),
     `export { z } from "zod/mini";`,
-    "shell-entry"
+    "external-dependency"
   ),
   allowed(
     "shell entry: binding code",
@@ -226,14 +228,14 @@ export const shellAndEffectCases: Case[] = [
     "agent-kit",
     "src/harness/events.ts",
     'export { builtinProviders as allProvidersProbe } from "../providers/builtin.js";',
-    "shell-entry"
+    "layer"
   ),
   rejects(
     "shell: undeclared local import",
     "agent-kit",
     fresh("src/x"),
     'export { hooksTable } from "./providers/hooks.js";',
-    "shell-entry"
+    "layer"
   ),
 
   allowed(

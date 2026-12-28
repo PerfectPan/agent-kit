@@ -1,4 +1,4 @@
-import { allowed, rejects, fresh, type Case } from "./case.ts";
+import { allowed, rejects, fresh, type Case } from "./builders.ts";
 
 export const siblingEntryCases: Case[] = [
   allowed(
@@ -18,14 +18,14 @@ export const siblingEntryCases: Case[] = [
     "testing",
     fresh("src/x"),
     'export type { InstallAdapter } from "@rivus/agent-kit-harness/public/install";',
-    "deep-import"
+    "package-dependency"
   ),
   rejects(
     "testing: the aggregate harness public entry",
     "testing",
     fresh("src/x"),
     'export { planInstall } from "@rivus/agent-kit-harness/public";',
-    "deep-import"
+    "package-dependency"
   ),
   ...(
     [
@@ -47,7 +47,7 @@ export const siblingEntryCases: Case[] = [
     "providers/spi-probe",
     fresh("src/x"),
     'export { aggregateRepositoryConformance } from "@rivus/agent-kit-testing/public/effect";',
-    "deep-import"
+    "package-dependency"
   ),
   rejects(
     "a public subentry absent from the target exports",

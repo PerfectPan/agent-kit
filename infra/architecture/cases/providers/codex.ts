@@ -1,4 +1,4 @@
-import { allowed, rejects, fresh, type Case } from "./case.ts";
+import { allowed, rejects, fresh, type Case } from "../builders.ts";
 
 const PI = "@rivus/agent-kit-provider-pi";
 
@@ -69,14 +69,14 @@ export const codexCases: Case[] = [
     "providers/codex",
     "src/hooks.ts",
     'export { codexInstallAdapter } from "./install.js";',
-    "provider-entry"
+    "layer"
   ),
   rejects(
     "codex hooks: no discovery SPI",
     "providers/codex",
     "src/hooks.ts",
     'export { VERSION_FLAG } from "@rivus/agent-kit-discovery/spi";',
-    "provider-entry"
+    "layer"
   ),
   allowed(
     "shell hooks: codex hooks",
@@ -89,14 +89,14 @@ export const codexCases: Case[] = [
     "agent-kit",
     "src/providers/hooks.ts",
     'export { codexInstallAdapter } from "@rivus/agent-kit-provider-codex/install";',
-    "shell-entry"
+    "package-dependency"
   ),
   rejects(
     "shell usage: no codex hooks",
     "agent-kit",
     "src/providers/usage.ts",
     'export { codexHookDialect } from "@rivus/agent-kit-provider-codex/hooks";',
-    "shell-entry"
+    "package-dependency"
   ),
   allowed("codex usage: layout", "providers/codex", "src/usage.ts", 'export { codexRoots } from "./layout.js";'),
   allowed(
@@ -116,14 +116,14 @@ export const codexCases: Case[] = [
     "providers/codex",
     "src/usage.ts",
     'export { codexHookDialect } from "./hooks.js";',
-    "provider-entry"
+    "layer"
   ),
   rejects(
     "codex usage: no ACP SPI",
     "providers/codex",
     "src/usage.ts",
     'export { BASE_ENV } from "@rivus/agent-kit-acp/spi";',
-    "provider-entry"
+    "layer"
   ),
   allowed(
     "codex ACP: base environment SPI",
@@ -148,7 +148,7 @@ export const codexCases: Case[] = [
     "agent-kit",
     "src/providers/acp.ts",
     'export { codexUsageDecoder } from "@rivus/agent-kit-provider-codex/usage";',
-    "shell-entry"
+    "package-dependency"
   ),
   allowed(
     "codex usage: records",
@@ -161,21 +161,21 @@ export const codexCases: Case[] = [
     "providers/codex",
     "src/records/usage.ts",
     'export { translateCodexRecords } from "../sessions/events.js";',
-    "provider-entry"
+    "layer"
   ),
   rejects(
     "codex layout: no sessions through usage helper",
     "providers/codex",
     "src/layout.ts",
     'export { translateCodexRecords } from "./sessions/events.js";',
-    "provider-entry"
+    "layer"
   ),
   rejects(
     "codex nested records: no sessions",
     "providers/codex",
     fresh("src/records/deep/x"),
     'export { translateCodexRecords } from "../../sessions/events.js";',
-    "provider-entry"
+    "layer"
   ),
   allowed(
     "codex nested records: shared layout and records",
@@ -188,21 +188,28 @@ export const codexCases: Case[] = [
     "providers/codex",
     "src/facts.ts",
     'export { codexRoots } from "./layout.js";',
-    "provider-entry"
+    "layer"
   ),
   rejects(
     "codex facts: no sessions SPI through hooks helper",
     "providers/codex",
     "src/facts.ts",
     'export { readText } from "@rivus/agent-kit-sessions/spi";',
-    "provider-entry"
+    "layer"
+  ),
+  rejects(
+    "codex facts: no harness SPI through usage helper",
+    "providers/codex",
+    "src/facts.ts",
+    'export { finishSelectorsOf } from "@rivus/agent-kit-harness/spi";',
+    "layer"
   ),
   rejects(
     "codex usage: no sessions",
     "providers/codex",
     "src/usage.ts",
     'export { translateCodexRecords } from "./sessions/events.js";',
-    "provider-entry"
+    "layer"
   ),
   allowed(
     "codex sessions: context SPI",
@@ -235,7 +242,7 @@ export const codexCases: Case[] = [
     "agent-kit",
     "src/providers/hooks.ts",
     'export { codexSessionAdapter } from "@rivus/agent-kit-provider-codex/sessions";',
-    "shell-entry"
+    "package-dependency"
   ),
   rejects(
     "discovery: codex is tests-only",
@@ -255,6 +262,6 @@ export const codexCases: Case[] = [
     "providers/codex",
     "src/records/fork-replay.ts",
     'export { translateCodexRecords } from "../sessions/events.js";',
-    "provider-entry"
+    "layer"
   )
 ];

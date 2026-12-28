@@ -1,4 +1,4 @@
-import { fresh, rejects, type Case } from "./case.ts";
+import { fresh, rejects, type Case } from "./builders.ts";
 
 const PLATFORM = "@rivus/agent-kit-platform";
 const CATALOG = "@rivus/agent-kit-catalog";
@@ -33,21 +33,24 @@ export const sessionsViolationCases: Case[] = [
     "sessions",
     fresh("src/domain/session/adapters/probe/x"),
     `export { Effect } from "effect";`,
-    "effect"
+    "external-dependency",
+    "pinned"
   ),
   rejects(
     "Effect in a pure package",
     "sessions",
     fresh("src/application/x"),
     `export { Effect } from "effect";`,
-    "effect"
+    "external-dependency",
+    "pinned"
   ),
   rejects(
     "Effect types in a pure package",
     "sessions",
     fresh("src/domain/x"),
     `export type { Effect } from "effect/Effect";`,
-    "effect"
+    "external-dependency",
+    "pinned"
   ),
   rejects(
     "a deep import into another package's domain/",
@@ -194,7 +197,7 @@ export const sessionsViolationCases: Case[] = [
     "cost",
     fresh("src/domain/pricing/x"),
     `export { decodeUsage } from "${SESSIONS}/public";`,
-    "layer"
+    "types-only"
   ),
   rejects(
     "cost root: value re-export from sessions",
@@ -222,13 +225,14 @@ export const sessionsViolationCases: Case[] = [
     "harness",
     fresh("src/domain/ledger/x"),
     `export { Effect } from "effect";`,
-    "effect"
+    "external-dependency",
+    "pinned"
   ),
   rejects(
     "harness events.ts: Effect",
     "harness",
     "src/events.ts",
     `export { Effect as CaseEffect } from "effect";`,
-    "effect"
+    "pinned"
   )
 ];

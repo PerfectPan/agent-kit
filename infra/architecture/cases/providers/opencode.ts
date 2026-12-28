@@ -1,4 +1,4 @@
-import { allowed, fresh, rejects, type Case } from "./case.ts";
+import { allowed, fresh, rejects, type Case } from "../builders.ts";
 
 const PI = "@rivus/agent-kit-provider-pi";
 
@@ -76,14 +76,14 @@ export const opencodeCases: Case[] = [
     "providers/opencode",
     "src/hooks.ts",
     'export { opencodeInstallAdapter } from "./install.js";',
-    "provider-entry"
+    "layer"
   ),
   rejects(
     "opencode hooks: no discovery SPI",
     "providers/opencode",
     "src/hooks.ts",
     'export { VERSION_FLAG } from "@rivus/agent-kit-discovery/spi";',
-    "provider-entry"
+    "layer"
   ),
   allowed(
     "shell hooks: opencode hooks",
@@ -96,14 +96,14 @@ export const opencodeCases: Case[] = [
     "agent-kit",
     "src/providers/hooks.ts",
     'export { opencodeInstallAdapter } from "@rivus/agent-kit-provider-opencode/install";',
-    "shell-entry"
+    "package-dependency"
   ),
   rejects(
     "shell usage: no opencode hooks",
     "agent-kit",
     "src/providers/usage.ts",
     'export { opencodeHookDialect } from "@rivus/agent-kit-provider-opencode/hooks";',
-    "shell-entry"
+    "package-dependency"
   ),
   allowed(
     "opencode usage: layout",
@@ -128,14 +128,14 @@ export const opencodeCases: Case[] = [
     "providers/opencode",
     "src/usage.ts",
     'export { opencodeHookDialect } from "./hooks.js";',
-    "provider-entry"
+    "layer"
   ),
   rejects(
     "opencode usage: no ACP SPI",
     "providers/opencode",
     "src/usage.ts",
     'export { BASE_ENV } from "@rivus/agent-kit-acp/spi";',
-    "provider-entry"
+    "layer"
   ),
   allowed(
     "opencode ACP: base environment SPI",
@@ -160,6 +160,6 @@ export const opencodeCases: Case[] = [
     "agent-kit",
     "src/providers/acp.ts",
     'export { opencodeUsageDecoder } from "@rivus/agent-kit-provider-opencode/usage";',
-    "shell-entry"
+    "package-dependency"
   )
 ];
