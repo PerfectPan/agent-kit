@@ -1,4 +1,4 @@
-import { allowed, fresh, rejects, type Case } from "./case.ts";
+import { allowed, fresh, rejects, type Case } from "./builders.ts";
 
 const PLATFORM = "@rivus/agent-kit-platform";
 const CATALOG = "@rivus/agent-kit-catalog";
@@ -247,7 +247,7 @@ export const markerAndSyntaxCases: Case[] = [
     "sessions",
     fresh("src/application/x"),
     `export { ok } from "${CATALOG}";`,
-    "package-dependency"
+    "deep-import"
   ),
   rejects(
     "an import of a concept directory",
@@ -278,6 +278,13 @@ export const markerAndSyntaxCases: Case[] = [
     fresh("src/application/x"),
     `export * from "@rivus/agent-kit-catalgo";`,
     "external-dependency"
+  ),
+  rejects(
+    "a .tsx file under src/",
+    "sessions",
+    fresh("src/application/x", "tsx"),
+    "export const x = 1;",
+    "source-file"
   ),
   rejects("a syntax error", "sessions", fresh("src/application/x"), "export const = ;", "parse")
 ];

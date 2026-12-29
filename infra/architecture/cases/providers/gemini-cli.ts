@@ -1,4 +1,4 @@
-import { allowed, fresh, rejects, type Case } from "./case.ts";
+import { allowed, fresh, rejects, type Case } from "../builders.ts";
 
 const PI = "@rivus/agent-kit-provider-pi";
 
@@ -81,14 +81,14 @@ export const geminiCliCases: Case[] = [
     "providers/gemini-cli",
     "src/hooks.ts",
     'export { geminiCliInstallAdapter } from "./install.js";',
-    "provider-entry"
+    "layer"
   ),
   rejects(
     "gemini-cli hooks: no discovery SPI",
     "providers/gemini-cli",
     "src/hooks.ts",
     'export { VERSION_FLAG } from "@rivus/agent-kit-discovery/spi";',
-    "provider-entry"
+    "layer"
   ),
   allowed(
     "shell hooks: gemini-cli hooks",
@@ -101,14 +101,14 @@ export const geminiCliCases: Case[] = [
     "agent-kit",
     "src/providers/hooks.ts",
     'export { geminiCliInstallAdapter } from "@rivus/agent-kit-provider-gemini-cli/install";',
-    "shell-entry"
+    "package-dependency"
   ),
   rejects(
     "shell usage: no gemini-cli hooks",
     "agent-kit",
     "src/providers/usage.ts",
     'export { geminiCliHookDialect } from "@rivus/agent-kit-provider-gemini-cli/hooks";',
-    "shell-entry"
+    "package-dependency"
   ),
   allowed(
     "gemini-cli usage: layout",
@@ -133,14 +133,14 @@ export const geminiCliCases: Case[] = [
     "providers/gemini-cli",
     "src/usage.ts",
     'export { geminiCliHookDialect } from "./hooks.js";',
-    "provider-entry"
+    "layer"
   ),
   rejects(
     "gemini-cli usage: no ACP SPI",
     "providers/gemini-cli",
     "src/usage.ts",
     'export { BASE_ENV } from "@rivus/agent-kit-acp/spi";',
-    "provider-entry"
+    "layer"
   ),
   allowed(
     "gemini-cli ACP: base environment SPI",
@@ -165,6 +165,6 @@ export const geminiCliCases: Case[] = [
     "agent-kit",
     "src/providers/acp.ts",
     'export { geminiCliUsageDecoder } from "@rivus/agent-kit-provider-gemini-cli/usage";',
-    "shell-entry"
+    "package-dependency"
   )
 ];

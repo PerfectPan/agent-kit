@@ -1,4 +1,4 @@
-import { useReducer, type CSSProperties } from "react";
+import { useReducer } from "react";
 import { landingFacts } from "virtual:landing-facts";
 
 import { text, type Lang } from "../landing/index.ts";
@@ -65,7 +65,7 @@ export function DemoSection({ lang }: { readonly lang: Lang }) {
             lines in 1lh; box-content keeps the padding out of it. */}
         <pre
           className="box-content min-h-[calc(var(--code-rows)*1lh)] overflow-x-auto px-5.5 pt-3 pb-4.5 font-mono text-code text-code-dim [font-variant-ligatures:none]"
-          style={{ "--code-rows": MAX_CODE_LINES } as CSSProperties}
+          style={{ "--code-rows": MAX_CODE_LINES }}
         >
           <CodeView lines={view.code} shown={view.code.length} flash={state.flashCode} nonce={state.flashNonce} />
         </pre>

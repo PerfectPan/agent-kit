@@ -1,7 +1,9 @@
 import { definedFields } from "@rivus/agent-kit-catalog/spi";
+import * as z from "zod/mini";
 import {
   baseEvent,
   finalizeTranscriptEvents,
+  lenient,
   OUTPUT_KINDS,
   placeRequest,
   skipRecord,
@@ -259,6 +261,13 @@ function translateKimiLoopEvent(
   }
 }
 
+const KimiWireRecord = z.looseObject({
+  type: z.string(),
+  protocol_version: lenient(z.string()),
+  event: z.optional(z.unknown()),
+  tools: lenient(z.array(z.unknown()))
+});
+
 function createKimiTranslationInner({ retain }: { readonly retain: boolean }) {
   const events: TranscriptEvent[] = [];
   const skipped: ParsedTranscript["skipped"] = [];
@@ -271,23 +280,22 @@ function createKimiTranslationInner({ retain }: { readonly retain: boolean }) {
 
   const translate = (record: SourcedRecord, ts: number): StepResult => {
     const value = record.value;
-    if (typeof value !== "object" || value === null || typeof (value as Record<string, unknown>)["type"] !== "string") {
+    const envelope = z.safeParse(KimiWireRecord, value).data;
+    if (envelope === undefined) {
       if (retain) {
         skipRecord(skipped, record, "invalid-shape");
       }
       return { parts: [] };
     }
-    const type = (value as Record<string, unknown>)["type"] as string;
     const emitOne = (body: TranscriptEventBody): { readonly parts: TranscriptEventBody[] } => {
       if (retain) {
         events.push(baseEvent(record, body.kind, body.payload, { ts }));
       }
       return { parts: [body] };
     };
-    switch (type) {
+    switch (envelope.type) {
       case "metadata": {
-        const version = (value as Record<string, unknown>)["protocol_version"];
-        if (typeof version !== "string" || !version.startsWith("1.")) {
+        if (envelope.protocol_version === undefined || !envelope.protocol_version.startsWith("1.")) {
           generation = record;
           return { generation: true };
         }
@@ -307,16 +315,7 @@ function createKimiTranslationInner({ retain }: { readonly retain: boolean }) {
       case "context.append_message":
         return translateKimiAppendMessage(value, { record, retain, skipped, emitOne });
       case "context.append_loop_event":
-        return translateKimiLoopEvent(
-          (value as Record<string, unknown>)["event"],
-          record,
-          ts,
-          retain,
-          events,
-          skipped,
-          turnPrompts,
-          emitOne
-        );
+        return translateKimiLoopEvent(envelope.event, record, ts, retain, events, skipped, turnPrompts, emitOne);
       case "context.apply_compaction":
         return translateKimiCompaction(value, { record, retain, skipped, emitOne });
       case "subagent.spawned":
@@ -329,9 +328,8 @@ function createKimiTranslationInner({ retain }: { readonly retain: boolean }) {
         return emitOne({ kind: "system", payload: { type: "turn_duration", durationMs: ended.durationMs } });
       }
       case "llm.tools_snapshot": {
-        const snapshot = value as Record<string, unknown>;
-        if (Array.isArray(snapshot["tools"])) {
-          tools = snapshot["tools"];
+        if (envelope.tools !== undefined) {
+          tools = envelope.tools;
         }
         return { parts: [] };
       }

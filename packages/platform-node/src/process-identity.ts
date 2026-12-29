@@ -81,8 +81,17 @@ const darwin: IdentityProbe = {
     if (match[1]?.startsWith("Z") === true) {
       return undefined;
     }
-    const [day, hours, minutes, seconds, year] = match.slice(3).map(Number) as [number, number, number, number, number];
-    return Date.UTC(year, month, day, hours, minutes, seconds);
+    const [, , , day, hours, minutes, seconds, year] = match;
+    if (
+      day === undefined ||
+      hours === undefined ||
+      minutes === undefined ||
+      seconds === undefined ||
+      year === undefined
+    ) {
+      throw new Error(`Unexpected ps output for pid ${pid}: ${output}`);
+    }
+    return Date.UTC(Number(year), month, Number(day), Number(hours), Number(minutes), Number(seconds));
   }
 };
 

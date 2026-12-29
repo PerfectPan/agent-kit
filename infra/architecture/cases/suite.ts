@@ -3,16 +3,16 @@
  * id each must report and allowed cases that must report nothing. Paths are package-relative; `fresh` names a new file
  * in the given folder, so a case keeps the folder's layer without editing a real file.
  */
-import { allowed, rejects, fresh, type Case } from "./case.ts";
-import { providerCases } from "./provider-cases.ts";
-import { spiCases } from "./spi-cases.ts";
-import { libCases } from "./lib-cases.ts";
-import { siblingEntryCases } from "./sibling-entry-cases.ts";
+import { allowed, rejects, fresh, type Case } from "./builders.ts";
+import { providerCases } from "./providers/suite.ts";
+import { spiCases } from "./spi.ts";
+import { libCases } from "./lib.ts";
+import { siblingEntryCases } from "./sibling-entries.ts";
 
-import { allowedCases } from "./allowed-cases.ts";
-import { markerAndSyntaxCases } from "./marker-and-syntax-cases.ts";
-import { sessionsViolationCases } from "./sessions-violation-cases.ts";
-import { shellAndEffectCases } from "./shell-and-effect-cases.ts";
+import { allowedCases } from "./allowed.ts";
+import { markerAndSyntaxCases } from "./markers-and-syntax.ts";
+import { sessionsViolationCases } from "./sessions-violations.ts";
+import { shellAndEffectCases } from "./shell-and-effect.ts";
 
 const SHELL = "@rivus/agent-kit";
 
@@ -58,7 +58,7 @@ export const cases: Case[] = [
     "agent-kit",
     fresh("src/x"),
     'export { probe } from "@rivus/agent-kit-harness/public/Foo_Bar.js";',
-    "shell-entry"
+    "deep-import"
   ),
   ...allowedCases,
   ...sessionsViolationCases,

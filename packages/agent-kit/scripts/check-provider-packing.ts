@@ -4,6 +4,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { parseSync } from "oxc-parser";
+import * as z from "zod/mini";
 
 import type { Provider } from "../src/providers.js";
 import { reachableDistFiles } from "./check-dist-lib.ts";
@@ -20,9 +21,20 @@ const services = new Map<string, OrdinaryService>([
 
 const packageRoot = fileURLToPath(new URL("..", import.meta.url));
 const dist = resolve(packageRoot, "dist");
-const { builtinProviders } = (await import(pathToFileURL(resolve(dist, "providers.js")).href)) as {
-  builtinProviders: readonly Provider[];
-};
+const BuiltinProviderSchema = z.looseObject({ id: z.string() });
+const ProvidersModuleSchema = z.looseObject({ builtinProviders: z.array(BuiltinProviderSchema) });
+const RecordSchema = z.record(z.string(), z.unknown());
+const FactorySchema = z.custom<() => unknown>((value) => value instanceof Function);
+
+const providersModule = z.safeParse(
+  ProvidersModuleSchema,
+  await import(pathToFileURL(resolve(dist, "providers.js")).href)
+);
+assert.ok(providersModule.success);
+const builtinProviders = providersModule.data.builtinProviders.map((entry) => ({
+  id: entry.id,
+  services: entry
+}));
 const covered = new Set<OrdinaryService>();
 const reachable = new Set<string>();
 for (const entry of ["discovery", "harness", "sessions", "transcript", "acp", "testing"]) {
@@ -45,14 +57,15 @@ for (const file of reachable) {
         continue;
       }
       const name = specifier.imported.type === "Identifier" ? specifier.imported.name : specifier.imported.value;
-      const chunk = (await import(pathToFileURL(target).href)) as Record<
-        string,
-        () => Readonly<Partial<Record<string, unknown>>>
-      >;
-      const table = chunk[name]!();
+      const chunk = z.safeParse(RecordSchema, await import(pathToFileURL(target).href));
+      assert.ok(chunk.success);
+      const factory = z.safeParse(FactorySchema, chunk.data[name]);
+      assert.ok(factory.success);
+      const table = z.safeParse(RecordSchema, factory.data());
+      assert.ok(table.success);
       covered.add(service);
       for (const provider of builtinProviders) {
-        assert.equal(table[provider.id], provider[service], `${service}/${provider.id}`);
+        assert.equal(table.data[provider.id], provider.services[service], `${service}/${provider.id}`);
       }
     }
   }

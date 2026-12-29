@@ -17,6 +17,8 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
+import * as z from "zod/mini";
+
 // Packs the shell and the other packages of its release set with pnpm, as `pnpm publish` does, installs the tarballs
 // into a throwaway consumer project the way a user would, and checks them from there: each tarball holds only what it
 // should, every entry type-checks under node16 and bundler resolution, every entry loads in Node and reads sessions
@@ -45,10 +47,26 @@ import {
 } from "./smoke-consumer-fixtures.ts";
 import { coldStartSource, consumerSource, effectConsumerSource, shellOnly } from "./smoke-consumer-sources.ts";
 
-interface PackResult {
-  filename: string;
-  files: { path: string }[];
-}
+const SourceMapSchema = z.looseObject({ sources: z.optional(z.array(z.string())) });
+const NameSchema = z.looseObject({ name: z.optional(z.string()) });
+const VersionSchema = z.looseObject({ version: z.string() });
+const ChangesetConfigSchema = z.looseObject({ fixed: z.optional(z.array(z.array(z.string()))) });
+const ProjectListSchema = z.array(z.looseObject({ name: z.string(), path: z.string() }));
+const ManifestSchema = z.looseObject({
+  name: z.string(),
+  version: z.string(),
+  exports: z.record(z.string(), z.unknown()),
+  peerDependencies: z.looseObject({ effect: z.string() })
+});
+const PackResultSchema = z.looseObject({
+  filename: z.string(),
+  files: z.array(z.looseObject({ path: z.string() }))
+});
+type PackResult = z.infer<typeof PackResultSchema>;
+const CommandErrorOutputSchema = z.looseObject({
+  stdout: z.catch(z.string(), ""),
+  stderr: z.catch(z.string(), "")
+});
 
 // npm reads npm_config_* variables before its config files; the ones pnpm exports must not steer it.
 const npmEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^npm_/i.test(key)));
@@ -57,8 +75,10 @@ function run(command: string, args: string[], cwd: string, env: NodeJS.ProcessEn
   try {
     return execFileSync(command, args, { cwd, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   } catch (error) {
-    const { stdout = "", stderr = "" } = error as { stdout?: string; stderr?: string };
-    throw new Error(`${command} ${args.join(" ")} failed in ${cwd}\n${stdout}${stderr}`, { cause: error });
+    const output = z.safeParse(CommandErrorOutputSchema, error).data;
+    throw new Error(`${command} ${args.join(" ")} failed in ${cwd}\n${output?.stdout ?? ""}${output?.stderr ?? ""}`, {
+      cause: error
+    });
   }
 }
 
@@ -76,7 +96,7 @@ function tarballProblems(files: readonly string[], installed: string): string[] 
       problems.push(`${file} contains the absolute repository path`);
     }
     if (file.endsWith(".map")) {
-      const { sources = [] } = JSON.parse(content) as { sources?: string[] };
+      const { sources = [] } = z.parse(SourceMapSchema, JSON.parse(content));
       for (const source of sources) {
         if (isAbsolute(source) || /^(file:|[A-Za-z]:[\\/])/.test(source) || source.includes("/Users/")) {
           problems.push(`${file} points at the absolute source path ${source}`);
@@ -127,10 +147,7 @@ function effectCopies(nodeModules: string): string[] {
         : [join(real, name)];
       for (const folder of folders) {
         const manifest = join(folder, "package.json");
-        if (
-          existsSync(manifest) &&
-          (JSON.parse(readFileSync(manifest, "utf8")) as { name?: string }).name === "effect"
-        ) {
+        if (existsSync(manifest) && z.parse(NameSchema, JSON.parse(readFileSync(manifest, "utf8"))).name === "effect") {
           copies.add(realpathSync(folder));
         }
         visit(join(folder, "node_modules"));
@@ -194,14 +211,12 @@ function typecheck(cwd: string, lib: readonly string[]): void {
  * it. Changesets reads the group from that config and the smoke test lists the workspace folders.
  */
 function releaseSet(shell: Manifest): ReleasePackage[] {
-  const config = JSON.parse(readFileSync(join(repoRoot, ".changeset", "config.json"), "utf8")) as {
-    fixed?: string[][];
-  };
+  const config = z.parse(
+    ChangesetConfigSchema,
+    JSON.parse(readFileSync(join(repoRoot, ".changeset", "config.json"), "utf8"))
+  );
   const group = config.fixed?.find((names) => names.includes(shell.name)) ?? [];
-  const projects = JSON.parse(run(pnpm, ["ls", "-r", "--depth", "-1", "--json"], repoRoot)) as {
-    name: string;
-    path: string;
-  }[];
+  const projects = z.parse(ProjectListSchema, JSON.parse(run(pnpm, ["ls", "-r", "--depth", "-1", "--json"], repoRoot)));
   return [
     { folder: packageRoot, manifest: shell, effectEntries: EFFECT_ENTRIES, companion: undefined },
     ...group
@@ -215,23 +230,26 @@ function releaseSet(shell: Manifest): ReleasePackage[] {
         if (folder === undefined) {
           throw new Error(`${name} is in the fixed group of ${shell.name} but not in the workspace`);
         }
-        const manifest = JSON.parse(readFileSync(join(folder, "package.json"), "utf8")) as Manifest;
+        const manifest = z.parse(ManifestSchema, JSON.parse(readFileSync(join(folder, "package.json"), "utf8")));
         return { folder, manifest, effectEntries: companion.effectEntries, companion };
       })
   ];
 }
 
 function pack(folder: string, destination: string): PackResult {
-  const packed = JSON.parse(
-    run(pnpm, ["pack", "--json", "--pack-destination", destination], folder, npmEnv)
-  ) as PackResult;
+  const packed = z.parse(
+    PackResultSchema,
+    JSON.parse(run(pnpm, ["pack", "--json", "--pack-destination", destination], folder, npmEnv))
+  );
   return { ...packed, filename: resolve(destination, packed.filename) };
 }
 
 const started = performance.now();
 const work = mkdtempSync(join(tmpdir(), "agent-kit-smoke-"));
 try {
-  const sources = releaseSet(JSON.parse(readFileSync(join(packageRoot, "package.json"), "utf8")) as Manifest);
+  const sources = releaseSet(
+    z.parse(ManifestSchema, JSON.parse(readFileSync(join(packageRoot, "package.json"), "utf8")))
+  );
   const packs = sources.map(({ folder }) => pack(folder, work));
   const tarballs = packs.map((packed) => packed.filename);
   const consumer = join(work, "consumer");
@@ -241,9 +259,10 @@ try {
   // source manifests with the versions a consumer sees.
   const packages = sources.map((release) => ({
     ...release,
-    manifest: JSON.parse(
-      readFileSync(join(consumer, "node_modules", release.manifest.name, "package.json"), "utf8")
-    ) as Manifest
+    manifest: z.parse(
+      ManifestSchema,
+      JSON.parse(readFileSync(join(consumer, "node_modules", release.manifest.name, "package.json"), "utf8"))
+    )
   }));
   const [{ manifest } = shellOnly()] = packages;
   for (const release of packages) {
@@ -294,8 +313,9 @@ try {
     throw new Error(`/harness/events took ${coldStart} ms to import and read one payload`);
   }
 
-  const devEffectVersion = (
-    JSON.parse(readFileSync(join(packageRoot, "node_modules/effect/package.json"), "utf8")) as { version: string }
+  const devEffectVersion = z.parse(
+    VersionSchema,
+    JSON.parse(readFileSync(join(packageRoot, "node_modules/effect/package.json"), "utf8"))
   ).version;
   const effectConsumer = join(work, "effect-consumer");
   mkdirSync(effectConsumer);

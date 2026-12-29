@@ -197,11 +197,7 @@ export function transcriptConformanceChecks(
       await test(await load(session), session);
     }
   };
-  const summarizeOne = async (
-    session: ConformanceSession,
-    prompts?: SessionPromptsOptions,
-    requestUsage?: boolean
-  ): Promise<unknown> =>
+  const summarizeOne = async (session: ConformanceSession, prompts?: SessionPromptsOptions, requestUsage?: boolean) =>
     okValue(
       await summarizeSession(
         platform,
@@ -356,7 +352,7 @@ export function transcriptConformanceChecks(
             );
           }
           const plain = await summarizeOne(session);
-          check(!("prompts" in (plain as object)), `${session.path}: prompts are present without the option`);
+          check(!Object.hasOwn(plain, "prompts"), `${session.path}: prompts are present without the option`);
         });
       }
     },
@@ -372,7 +368,7 @@ export function transcriptConformanceChecks(
             `${session.path}: requestUsage differs from the requests of the loaded transcript`
           );
           const plain = await summarizeOne(session);
-          check(!("requestUsage" in (plain as object)), `${session.path}: requestUsage is present without the option`);
+          check(!Object.hasOwn(plain, "requestUsage"), `${session.path}: requestUsage is present without the option`);
         })
     },
     {

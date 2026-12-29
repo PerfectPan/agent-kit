@@ -1,4 +1,4 @@
-import { allowed, rejects, fresh, type Case } from "./case.ts";
+import { allowed, rejects, fresh, type Case } from "./builders.ts";
 
 const PLATFORM = "@rivus/agent-kit-platform";
 
@@ -111,6 +111,6 @@ export const libCases: Case[] = [
     "quota",
     fresh("src/x"),
     "export const x = 1;",
-    "context-kind"
+    "undeclared-source"
   )
 ];

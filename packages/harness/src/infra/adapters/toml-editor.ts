@@ -32,11 +32,14 @@ function applyEdit(data: Document | undefined, path: EntryPath, edit: EntryEdit)
     return edit.value;
   }
   if (typeof key === "number") {
-    // The `undefined` slots of the working containers never survive: removed elements are spliced out, and every
-    // value written is a document value, so the returns are read back as whole documents.
-    const list: (Document | undefined)[] = Array.isArray(data) ? [...data] : [];
+    const list: Document[] = Array.isArray(data) ? [...data] : [];
     if (rest.length > 0) {
-      list[key] = applyEdit(list[key], rest, edit);
+      const next = applyEdit(list[key], rest, edit);
+      if (next === undefined) {
+        list.splice(key, 1);
+      } else {
+        list[key] = next;
+      }
     } else if (edit.value === undefined) {
       list.splice(key, 1);
     } else if (edit.insert === true) {
@@ -44,17 +47,22 @@ function applyEdit(data: Document | undefined, path: EntryPath, edit: EntryEdit)
     } else {
       list[key] = edit.value;
     }
-    return list as Document[];
+    return list;
   }
-  const object: Record<string, Document | undefined> = isDocumentRecord(data) ? { ...data } : {};
+  const object: Record<string, Document> = isDocumentRecord(data) ? { ...data } : {};
   if (rest.length > 0) {
-    object[key] = applyEdit(object[key], rest, edit);
+    const next = applyEdit(object[key], rest, edit);
+    if (next === undefined) {
+      delete object[key];
+    } else {
+      object[key] = next;
+    }
   } else if (edit.value === undefined) {
     delete object[key];
   } else {
     object[key] = edit.value;
   }
-  return object as { readonly [key: string]: Document };
+  return object;
 }
 
 /** The parts of toml-patch's syntax tree that removals read: 1-based lines, 0-based columns. */
@@ -264,8 +272,7 @@ export function editToml(
       }
       continue;
     }
-    // Chevrotain types its cst as the parser's own node union, but the document was built without a parser class, so
-    // only the concrete node shape is known here; removalRanges reads exactly that shape.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- @decimalturn/toml-patch exposes Chevrotain's untyped CST node union; removalRanges reads only the concrete node shape
     const cst = new TomlDocument(current).cst as unknown as readonly TomlNode[];
     const ranges = removalRanges(current, cst, edit.path);
     if (ranges === undefined) {

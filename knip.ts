@@ -14,16 +14,9 @@ const developmentOnly = ['**/*.ts'];
 const config: KnipConfig = {
   ...knip,
 
-  // eslint-plugin-boundaries and oxlint-plugin-eslint are declared in infra/architecture and load
-  // through withBoundaryLint in every package's vite.config.ts; eslint-import-resolver-typescript
-  // is referenced by name inside the boundaries resolver options; @effect/language-service is a
-  // tsconfig language-service plugin. None of these resolve from the file that mentions them.
-  ignoreDependencies: [
-    '@effect/language-service',
-    'eslint-import-resolver-typescript',
-    'eslint-plugin-boundaries',
-    'oxlint-plugin-eslint'
-  ],
+  // @effect/language-service is a tsconfig language-service plugin; it does not resolve from
+  // TypeScript imports.
+  ignoreDependencies: ['@effect/language-service'],
   workspaces: {
     '.': {},
     scripts: { project: developmentOnly },

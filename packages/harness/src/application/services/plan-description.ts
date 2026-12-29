@@ -1,7 +1,6 @@
 import { definedFields, type CodingAgentId } from "@rivus/agent-kit-catalog/public";
 import { PlatformService } from "@rivus/agent-kit-platform/effect";
 import * as Effect from "effect/Effect";
-import { isPlainObject } from "es-toolkit";
 
 import type { DroppedHook } from "../../domain/bundle/services/hook-placement.js";
 import type { InstallAdapters, InstallContext } from "../../domain/bundle/spi/install-adapter.js";
@@ -131,9 +130,14 @@ function contentAfter(
   });
 }
 
+function isArtifactRecord(content: ArtifactContent | undefined): content is Readonly<Record<string, ArtifactContent>> {
+  // Narrows the known ArtifactContent union to its directory record variant.
+  return content !== null && content !== undefined && typeof content === "object" && !Array.isArray(content);
+}
+
 /** A directory's content as files by relative path; nothing for anything else. */
 function filesOf(content: ArtifactContent | undefined): Readonly<Record<string, ArtifactContent>> {
-  return isPlainObject(content) ? (content as Readonly<Record<string, ArtifactContent>>) : {};
+  return isArtifactRecord(content) ? content : {};
 }
 
 function textOf(content: ArtifactContent | undefined): string | undefined {

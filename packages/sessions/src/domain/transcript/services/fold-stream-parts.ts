@@ -43,8 +43,7 @@ export function createStreamFolder(): StreamFolder {
     ts: number,
     original?: unknown
   ): LiveTranscriptEventOf<K> =>
-    // The assertion is the boundary where `definedFields`' mapped type meets the generic kind: the helper drops
-    // `original` when it is undefined, and `kind` and `payload` are never undefined, so the shape stays the literal's.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- definedFields' mapped type cannot be narrowed to LiveTranscriptEventOf<K> for a generic K; kind and payload are always defined
     definedFields({
       id,
       seq: seq++,

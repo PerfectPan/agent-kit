@@ -22,6 +22,7 @@
     "oxc-parser": "catalog:",
     "oxlint-plugin-eslint": "1.94.0",
     "typescript": "catalog:",
-    "vite-plus": "catalog:"
+    "vite-plus": "catalog:",
+    "zod": "catalog:"
   }
 }

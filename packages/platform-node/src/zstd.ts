@@ -1,8 +1,22 @@
 import zlib from "node:zlib";
 
 import type { Compression, Decompress } from "@rivus/agent-kit-platform/public";
+import * as z from "zod/mini";
 
 type DecodedChunk = { buffer: Uint8Array; bytesWritten: number };
+
+const ZstdInfoResult = z.object({
+  buffer: z.instanceof(Uint8Array),
+  engine: z.object({ bytesWritten: z.number() })
+});
+
+function readZstdInfoResult(value: unknown): DecodedChunk {
+  const parsed = z.safeParse(ZstdInfoResult, value);
+  if (!parsed.success) {
+    throw new Error("Unexpected zstdDecompressSync info result");
+  }
+  return { buffer: parsed.data.buffer, bytesWritten: parsed.data.engine.bytesWritten };
+}
 
 function startsFrame(bytes: Uint8Array): boolean {
   if (bytes.length < 4) {
@@ -48,11 +62,12 @@ export function createNodeDecompress(
     decompressFrames(bytes, (remaining) => {
       // Flush preserves available output from a torn final frame, so earlier record pointers remain readable.
       // Some Node versions stop after one frame; info reports the consumed input. Node's types omit this overload.
-      const { buffer, engine } = decode(remaining, {
-        info: true,
-        finishFlush: module.constants?.ZSTD_e_flush
-      }) as unknown as { buffer: Uint8Array; engine: { bytesWritten: number } };
-      return { buffer, bytesWritten: engine.bytesWritten };
+      return readZstdInfoResult(
+        decode(remaining, {
+          info: true,
+          finishFlush: module.constants?.ZSTD_e_flush
+        })
+      );
     });
   // Exhaustive over `Compression`: a codec added to the union leaves its key missing here and fails the typecheck,
   // so this capability cannot keep answering every format with zstd. The declared `undefined` keeps the lookup

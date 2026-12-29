@@ -21,6 +21,7 @@
   "devDependencies": {
     "@perfectpan/lint-config": "catalog:",
     "@types/node": "catalog:",
-    "vite-plus": "catalog:"
+    "vite-plus": "catalog:",
+    "zod": "catalog:"
   }
 }

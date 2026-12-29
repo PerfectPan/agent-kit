@@ -204,6 +204,35 @@ function buildCall(file: UsageFile, entry: PendingCall, timestamp: number): Usag
 }
 
 /** The state a cursor carries back, read field by field: a field of an unexpected type counts as absent. */
+const ForkPhaseSchema = z.enum(["start", "own", "open", "turns", "second", "second-replay"]);
+const UsageSchema = z.looseObject({
+  inputTokens: z.optional(z.number()),
+  outputTokens: z.optional(z.number()),
+  totalTokens: z.optional(z.number()),
+  cacheReadTokens: z.optional(z.number()),
+  cacheWriteTokens: z.optional(z.number()),
+  cacheWrite1hTokens: z.optional(z.number()),
+  reasoningTokens: z.optional(z.number())
+});
+const SourceSchema = z.looseObject({
+  file: z.string(),
+  offset: z.number(),
+  length: z.number(),
+  line: z.number(),
+  codec: z.optional(z.literal("zstd")),
+  sqlite: z.optional(z.looseObject({ table: z.string(), column: z.string(), rowid: z.number() }))
+});
+const PendingCallSchema = z.looseObject({
+  sessionId: z.optional(z.string()),
+  model: z.optional(z.string()),
+  pricingMultiplier: z.optional(z.number()),
+  usage: UsageSchema,
+  source: SourceSchema,
+  responseId: z.optional(z.string()),
+  ts: z.optional(z.number()),
+  replayed: z.optional(z.boolean())
+});
+
 const CodexSavedState = z.looseObject({
   sessionId: lenient(z.string()),
   model: lenient(z.string()),
@@ -211,27 +240,45 @@ const CodexSavedState = z.looseObject({
   lastTime: lenient(z.number()),
   fork: lenient(
     z.looseObject({
-      phase: lenient(z.string()),
+      phase: lenient(ForkPhaseSchema),
       forkTime: lenient(z.number()),
       second: lenient(z.number())
     })
   ),
   tracker: lenient(z.looseObject({ usageRecords: lenient(z.boolean()), totals: z.optional(z.unknown()) })),
   responses: lenient(z.array(lenient(z.string()))),
-  pending: z.optional(z.unknown())
+  pending: lenient(z.array(lenient(PendingCallSchema)))
 });
+
+function restorePendingCall(entry: z.infer<typeof PendingCallSchema>): PendingCall {
+  return definedFields({
+    sessionId: entry.sessionId,
+    model: entry.model,
+    pricingMultiplier: entry.pricingMultiplier,
+    usage: definedFields(entry.usage),
+    source: sourceOf(entry.source),
+    responseId: entry.responseId,
+    ts: entry.ts,
+    replayed: entry.replayed
+  });
+}
 
 /** A saved state is the decoder's own output, passed back through a cursor; a missing field starts empty. The state
  * is cloned first, so an emitted record and the caller's cursor never share an object. */
 function restore(saved: unknown): CodexUsageState {
   const state = z.safeParse(CodexSavedState, structuredClone(saved)).data;
+  const forkPhase = state?.fork?.phase;
+  const fork: ForkReplayState =
+    forkPhase === undefined
+      ? FORK_REPLAY_START
+      : definedFields({ phase: forkPhase, forkTime: state?.fork?.forkTime, second: state?.fork?.second });
   return definedFields({
     sessionId: state?.sessionId,
     model: state?.model,
     serviceTier: state?.serviceTier,
     lastTime: state?.lastTime,
-    pending: state?.pending === undefined ? undefined : (state.pending as PendingCall[]),
-    fork: state?.fork?.phase === undefined ? FORK_REPLAY_START : (state.fork as ForkReplayState),
+    pending: state?.pending?.filter((entry) => entry !== undefined).map(restorePendingCall),
+    fork,
     tracker: { ...state?.tracker, usageRecords: state?.tracker?.usageRecords === true },
     responses: state?.responses?.filter((id): id is string => id !== undefined) ?? []
   });

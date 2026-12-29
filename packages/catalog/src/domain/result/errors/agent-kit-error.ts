@@ -7,7 +7,8 @@ export interface AgentKitErrorOptions {
 }
 
 export function isAgentKitError(value: unknown): value is AgentKitError {
-  return typeof value === "object" && value !== null && (value as Record<symbol, unknown>)[BRAND] === true;
+  // unknown-data-allow: brand-guard -- checks registered symbol brand across duplicate kit copies
+  return typeof value === "object" && value !== null && Object.getOwnPropertyDescriptor(value, BRAND)?.value === true;
 }
 
 /**

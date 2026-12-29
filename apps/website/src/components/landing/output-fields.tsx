@@ -1,5 +1,3 @@
-import type { CSSProperties } from "react";
-
 import { cn } from "../../lib/utils.ts";
 import { ToggleGroup, ToggleGroupItem } from "../ui/toggle-group.tsx";
 import { CodeView, SWAP_HIGHLIGHT, type Token } from "./code-view.tsx";
@@ -52,7 +50,7 @@ export function OutputFields({
           as the most fields any task shows: 1lh rows with a gap-1 between them. */}
       <div className="grid px-5.5 pt-2 pb-4">
         <dl
-          style={{ "--output-rows": fieldCount } as CSSProperties}
+          style={{ "--output-rows": fieldCount }}
           className={cn(
             "col-start-1 row-start-1 grid min-h-[calc(var(--output-rows)*(1lh+var(--spacing))-var(--spacing))] content-start gap-1 font-mono text-ui-sm leading-[22px] text-code-ink",
             raw && "pointer-events-none invisible"

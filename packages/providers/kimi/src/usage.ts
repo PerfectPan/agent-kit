@@ -44,27 +44,45 @@ function restore(saved: unknown): KimiSaved {
   });
 }
 
+const KimiUsageWireLine = z.looseObject({
+  type: z.string(),
+  event: z.optional(z.unknown()),
+  time: lenient(z.number()),
+  model: lenient(z.string())
+});
+
+const KimiUsageTurnPrompt = z.looseObject({
+  promptId: z.string(),
+  turnId: lenient(z.union([z.string(), z.number()]))
+});
+
+const KimiLoopStepEnd = z.looseObject({
+  type: z.literal("step.end"),
+  usage: z.optional(z.unknown()),
+  turnId: lenient(z.union([z.string(), z.number()])),
+  messageId: lenient(z.string())
+});
+
 function decodeKimiStepEnd(
-  value: Record<string, unknown>,
+  value: { readonly event?: unknown; readonly time?: number | undefined },
   record: SourcedRecord,
   file: UsageFile,
   state: KimiSaved
 ): UsageRecord | undefined {
-  const event = (value["event"] ?? {}) as Record<string, unknown>;
-  if (event["type"] !== "step.end") {
+  const event = z.safeParse(KimiLoopStepEnd, value.event).data;
+  if (event === undefined) {
     return undefined;
   }
-  const parsedUsage = kimiUsageOfRecord(event["usage"]);
+  const parsedUsage = kimiUsageOfRecord(event.usage);
   const mapped = parsedUsage === undefined ? undefined : kimiUsageOf(parsedUsage);
   const counts = mapped === undefined ? undefined : compactUsage(mapped);
   if (counts === undefined) {
     return undefined;
   }
-  const rawTurnId = event["turnId"];
-  const turnId = typeof rawTurnId === "string" || typeof rawTurnId === "number" ? String(rawTurnId) : undefined;
+  const turnId = event.turnId === undefined ? undefined : String(event.turnId);
   const promptId = turnId === undefined ? undefined : state.turnPrompts[turnId];
-  const responseId = typeof event["messageId"] === "string" ? (event["messageId"] as string) : undefined;
-  const time = typeof value["time"] === "number" ? (value["time"] as number) : file.mtimeMs;
+  const responseId = event.messageId;
+  const time = value.time ?? file.mtimeMs;
   return definedFields({
     agent: KIMI_ID,
     sessionId: file.sessionId,
@@ -83,13 +101,12 @@ export function kimiUsageLines(file: UsageFile, saved?: unknown): UsageLineDecod
   const state = restore(saved);
   return {
     push(record: SourcedRecord): Result<UsageRecord[], UnknownFormatGeneration> {
-      const value = record.value as Record<string, unknown> | undefined;
-      const type = typeof value?.["type"] === "string" ? (value["type"] as string) : undefined;
-      if (type === "turn.prompt") {
-        const prompt = z.safeParse(
-          z.looseObject({ promptId: z.string(), turnId: lenient(z.union([z.string(), z.number()])) }),
-          value
-        ).data;
+      const line = z.safeParse(KimiUsageWireLine, record.value).data;
+      if (line === undefined) {
+        return ok([]);
+      }
+      if (line.type === "turn.prompt") {
+        const prompt = z.safeParse(KimiUsageTurnPrompt, record.value).data;
         if (prompt === undefined) {
           return err({
             _tag: "UnknownFormatGeneration" as const,
@@ -101,17 +118,16 @@ export function kimiUsageLines(file: UsageFile, saved?: unknown): UsageLineDecod
         state.turnPrompts[String(prompt.turnId)] = prompt.promptId;
         return ok([]);
       }
-      if (type === "usage.record") {
-        const model = typeof value?.["model"] === "string" ? (value["model"] as string) : undefined;
-        if (model !== undefined) {
-          state.model = model;
+      if (line.type === "usage.record") {
+        if (line.model !== undefined) {
+          state.model = line.model;
         }
         return ok([]);
       }
-      if (type !== "context.append_loop_event" || value === undefined) {
+      if (line.type !== "context.append_loop_event") {
         return ok([]);
       }
-      const decoded = decodeKimiStepEnd(value, record, file, state);
+      const decoded = decodeKimiStepEnd(line, record, file, state);
       return ok(decoded === undefined ? [] : [decoded]);
     },
     end() {

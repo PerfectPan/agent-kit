@@ -184,7 +184,16 @@ export function aggregateRepositoryConformance<Id, S extends { readonly revision
   ): void => {
     cases.push({
       name,
-      run: Effect.suspend(() => asCase(Effect.flatMap(open([program]), ([result]) => verify(result as A))))
+      run: Effect.suspend(() =>
+        asCase(
+          Effect.flatMap(open([program]), (results) => {
+            for (const result of results) {
+              return verify(result);
+            }
+            return Effect.fail(new Error("open did not return the step's result"));
+          })
+        )
+      )
     });
   };
 
