@@ -89,15 +89,12 @@ export const zcodeUsageDecoder: UsageDecoder = {
   specificationVersion: "usage-v1",
   agent: AGENT,
   usageKey: usageWindowKey,
-  sources(platform, home, options = {}) {
-    return yieldUsageSources(
+  sources: (platform, home, options = {}) =>
+    yieldUsageSources(
       AGENT,
       home.path,
       () => sqliteHomeSources(platform, AGENT, home.path, zcodeDatabasePath(home), ZCODE_WAL_SUFFIX),
       options
-    );
-  },
-  decode(platform, target, options = {}) {
-    return decodeDatabase(platform, target.path, options);
-  }
+    ),
+  decode: (platform, target, options = {}) => decodeDatabase(platform, target.path, options)
 };

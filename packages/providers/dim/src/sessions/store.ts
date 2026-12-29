@@ -207,28 +207,29 @@ export function dimForkFilter(
   return { cutoffMs: childMs > 0 ? childMs : relationCreatedAt, parentRunIds };
 }
 
+function isBeforeForkCutoff(createdAt: number, filter: DimForkFilter): boolean {
+  return filter.cutoffMs > 0 && createdAt > 0 && createdAt < filter.cutoffMs;
+}
+
+function isForkedById(id: string, createdAt: number, filter: DimForkFilter): boolean {
+  return id.startsWith("msg_fork_") || isBeforeForkCutoff(createdAt, filter);
+}
+
 /** Whether a message row was cloned from the parent when forking a subagent session. */
 export function isForkedMessage(message: DimMessageValue, filter: DimForkFilter): boolean {
-  return (
-    message.messageId.startsWith("msg_fork_") ||
-    (filter.cutoffMs > 0 && message.createdAt > 0 && message.createdAt < filter.cutoffMs)
-  );
+  return isForkedById(message.messageId, message.createdAt, filter);
 }
 
 /** Whether a compaction checkpoint was cloned from the parent when forking a subagent session. */
 export function isForkedCheckpoint(checkpoint: DimCheckpointValue, filter: DimForkFilter): boolean {
-  return (
-    checkpoint.cursorMessageId.startsWith("msg_fork_") ||
-    (filter.cutoffMs > 0 && checkpoint.createdAt > 0 && checkpoint.createdAt < filter.cutoffMs)
-  );
+  return isForkedById(checkpoint.cursorMessageId, checkpoint.createdAt, filter);
 }
 
 /** Whether a ledger row was cloned from the parent when forking a subagent session. */
 export function isForkedLedgerRow(row: DimLedgerRow, filter: DimForkFilter): boolean {
-  const createdAt = dimTime(row.createdAt);
   return (
     (row.runId !== undefined && filter.parentRunIds.has(row.runId)) ||
-    (filter.cutoffMs > 0 && createdAt > 0 && createdAt < filter.cutoffMs)
+    isBeforeForkCutoff(dimTime(row.createdAt), filter)
   );
 }
 

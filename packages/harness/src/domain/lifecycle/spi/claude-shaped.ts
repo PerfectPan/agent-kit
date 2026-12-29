@@ -102,3 +102,9 @@ export function claudeShapedCoreEvents(output: HookOutput): Record<string, HookE
     PostToolUseFailure: { lifecycle: { phase: "activity" } }
   };
 }
+
+/** The subagent start and stop events shared by Claude Code and its direct followers. */
+export const claudeShapedSubagentEvents: Record<string, HookEventSpec> = {
+  SubagentStart: { lifecycle: { phase: "start" }, subagent: true },
+  SubagentStop: { lifecycle: { phase: "finish" }, subagent: true }
+};

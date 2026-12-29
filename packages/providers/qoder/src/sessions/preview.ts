@@ -1,47 +1,32 @@
-import { definedFields } from "@rivus/agent-kit-catalog/spi";
-import type { SessionPreview } from "@rivus/agent-kit-sessions/spi";
+import { noteTimeRange, type SessionPreview } from "@rivus/agent-kit-sessions/spi";
 import { qoderRecordOf, qoderRecordTime, qoderUserText } from "../records.js";
 
 /** The head a Qoder JSONL session's two ends preview: cwd, branch, first user prompt, and start/last timestamps. */
 export function previewQoderRecords(records: readonly Record<string, unknown>[]): SessionPreview {
-  let firstPrompt: string | undefined;
-  let cwd: string | undefined;
-  let gitBranch: string | undefined;
-  let startedAt: number | undefined;
-  let lastAt: number | undefined;
+  const preview: SessionPreview & { gitBranch?: string } = {};
   for (const raw of records) {
     const record = qoderRecordOf(raw);
     if (record === undefined) {
       continue;
     }
-    const time = qoderRecordTime(record);
-    if (time !== undefined) {
-      startedAt = startedAt === undefined ? time : Math.min(startedAt, time);
-      lastAt = lastAt === undefined ? time : Math.max(lastAt, time);
+    noteTimeRange(preview, qoderRecordTime(record));
+    if (preview.cwd === undefined && record.cwd !== undefined) {
+      preview.cwd = record.cwd;
     }
-    if (cwd === undefined && record.cwd !== undefined) {
-      cwd = record.cwd;
-    }
-    if (gitBranch === undefined && record.gitBranch !== undefined) {
-      gitBranch = record.gitBranch;
+    if (preview.gitBranch === undefined && record.gitBranch !== undefined) {
+      preview.gitBranch = record.gitBranch;
     }
     if (
-      firstPrompt === undefined &&
+      preview.firstPrompt === undefined &&
       record.type === "user" &&
       record.isMeta !== true &&
       record.isCompactSummary !== true
     ) {
       const text = qoderUserText(record.message);
       if (text !== undefined) {
-        firstPrompt = text.slice(0, 500);
+        preview.firstPrompt = text.slice(0, 500);
       }
     }
   }
-  return definedFields({
-    firstPrompt,
-    cwd,
-    gitBranch,
-    startedAt,
-    lastAt
-  });
+  return preview;
 }

@@ -11,3 +11,12 @@ export function timeOf(value: number | string | undefined): number | undefined {
   }
   return undefined;
 }
+
+/** Expands a mutable `{ startedAt, lastAt }` span to include `time` when defined. */
+export function noteTimeRange(range: { startedAt?: number; lastAt?: number }, time: number | undefined): void {
+  if (time === undefined) {
+    return;
+  }
+  range.startedAt = Math.min(range.startedAt ?? time, time);
+  range.lastAt = Math.max(range.lastAt ?? time, time);
+}

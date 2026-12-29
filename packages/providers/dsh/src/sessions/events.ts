@@ -25,6 +25,7 @@ import {
   dshHeaderOf,
   dshMessageDataOf,
   dshRememberStepStart,
+  dshRequestHeaderModel,
   dshRequestHeaderOf,
   dshStepBoundaryOf,
   dshStepStarts,
@@ -41,6 +42,7 @@ import {
   dshPromptSnapshotPayload,
   dshToolResultPayload,
   dshUserPayload,
+  type DshEventFieldsFn,
   emitDshAssistant,
   mergeDshSubagentCatalog,
   shadowBySeqs
@@ -113,12 +115,7 @@ interface DshState {
   readonly stepStarts: ReturnType<typeof dshStepStarts>;
   readonly catalog: Map<string, DshSubagentCatalogValue>;
   readonly eventId: (record: SourcedRecord, part?: number) => string;
-  readonly eventFields: (
-    record: SourcedRecord,
-    ts: number,
-    part?: number,
-    requestId?: string
-  ) => { id: string; ts: number; agentId?: string; requestId?: string };
+  readonly eventFields: DshEventFieldsFn;
   title: string | undefined;
   systemPrompt: string | undefined;
   tools: readonly unknown[] | undefined;
@@ -368,9 +365,9 @@ export function createDshTranslation(options: DshTranslationOptions): DshTransla
     const inInheritedSeed = seedEndIndex >= 1 && currentIndex >= 1 && currentIndex <= seedEndIndex;
     if (options.stripInheritedSeed === true && inInheritedSeed) {
       if (event.type === "request/header") {
-        const parsed = dshRequestHeaderOf(event.data);
-        if (parsed?.config?.model !== undefined) {
-          state.model = parsed.config.model;
+        const model = dshRequestHeaderModel(event.data);
+        if (model !== undefined) {
+          state.model = model;
         }
       }
       buffer.skip(record, "inherited-seed");

@@ -128,35 +128,35 @@ export class Lease {
     return Lease.transitionAcquire(key, claim, token.value, this.snapshot.revision + 1, holderId);
   }
 
-  /** A heartbeat: only the holding acquisition renews, and the generation stays. */
-  renew(holding: LeaseHolding, now: number): Result<LeaseTransition, LeaseLost> {
+  private advance(
+    holding: LeaseHolding,
+    fields: Pick<LeaseSnapshot, "renewedAt"> & Partial<Pick<LeaseSnapshot, "holder" | "holderId">>
+  ): Result<Lease, LeaseLost> {
     const lost = this.lossOf(holding);
     if (lost !== undefined) {
       return err(lost);
     }
-    const state = new Lease({ ...this.snapshot, revision: this.snapshot.revision + 1, renewedAt: now }, this.token);
-    const { key, generation, revision } = state.snapshot;
-    return ok({ state, events: [{ _tag: "LeaseRenewed", key, generation, revision }] });
+    return ok(new Lease({ ...this.snapshot, ...fields, revision: this.snapshot.revision + 1 }, this.token));
+  }
+
+  /** A heartbeat: only the holding acquisition renews, and the generation stays. */
+  renew(holding: LeaseHolding, now: number): Result<LeaseTransition, LeaseLost> {
+    const next = this.advance(holding, { renewedAt: now });
+    if (!next.ok) {
+      return next;
+    }
+    const { key, generation, revision } = next.value.snapshot;
+    return ok({ state: next.value, events: [{ _tag: "LeaseRenewed", key, generation, revision }] });
   }
 
   /** Leaves a tombstone: no holder, the same generation, so the next acquisition still moves forward. */
   release(holding: LeaseHolding, now: number): Result<LeaseTransition, LeaseLost> {
-    const lost = this.lossOf(holding);
-    if (lost !== undefined) {
-      return err(lost);
+    const next = this.advance(holding, { holder: null, holderId: null, renewedAt: now });
+    if (!next.ok) {
+      return next;
     }
-    const state = new Lease(
-      {
-        ...this.snapshot,
-        revision: this.snapshot.revision + 1,
-        holder: null,
-        holderId: null,
-        renewedAt: now
-      },
-      this.token
-    );
-    const { key, generation } = state.snapshot;
-    return ok({ state, events: [{ _tag: "LeaseReleased", key, generation, holderId: holding.holderId }] });
+    const { key, generation } = next.value.snapshot;
+    return ok({ state: next.value, events: [{ _tag: "LeaseReleased", key, generation, holderId: holding.holderId }] });
   }
 
   toSnapshot(): LeaseSnapshot {

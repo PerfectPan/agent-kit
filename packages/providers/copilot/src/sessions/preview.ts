@@ -1,5 +1,4 @@
-import { definedFields } from "@rivus/agent-kit-catalog/spi";
-import type { SessionPreview } from "@rivus/agent-kit-sessions/spi";
+import { noteTimeRange, type SessionPreview } from "@rivus/agent-kit-sessions/spi";
 import {
   copilotContentOf,
   copilotRecordOf,
@@ -14,36 +13,29 @@ import {
  * `lastAt`.
  */
 export function previewCopilotRecords(records: readonly Record<string, unknown>[]): SessionPreview {
-  let cwd: string | undefined;
-  let firstPrompt: string | undefined;
-  let startedAt: number | undefined;
-  let lastAt: number | undefined;
+  const preview: SessionPreview = {};
   for (const raw of records) {
     const record = copilotRecordOf(raw);
     if (record === undefined) {
       continue;
     }
-    const time = copilotRecordTime(record);
-    if (time !== undefined) {
-      startedAt = startedAt === undefined ? time : Math.min(startedAt, time);
-      lastAt = lastAt === undefined ? time : Math.max(lastAt, time);
-    }
+    noteTimeRange(preview, copilotRecordTime(record));
     if (record.type === "session.start") {
       const start = copilotSessionStartOf(record);
       if (start?.cwd !== undefined && start.cwd !== "") {
-        cwd = start.cwd;
+        preview.cwd = start.cwd;
       }
     } else if (record.type === "session.resume") {
       const resumed = copilotResumeCwdOf(record);
       if (resumed !== undefined && resumed !== "") {
-        cwd = resumed;
+        preview.cwd = resumed;
       }
-    } else if (firstPrompt === undefined && record.type === "user.message" && record.agentId === undefined) {
+    } else if (preview.firstPrompt === undefined && record.type === "user.message" && record.agentId === undefined) {
       const content = copilotContentOf(record);
       if (content !== undefined && content !== "") {
-        firstPrompt = content.slice(0, 500);
+        preview.firstPrompt = content.slice(0, 500);
       }
     }
   }
-  return definedFields({ cwd, firstPrompt, startedAt, lastAt });
+  return preview;
 }

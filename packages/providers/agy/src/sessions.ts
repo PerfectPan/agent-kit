@@ -163,11 +163,15 @@ export const agySessionAdapter: SessionAdapter = {
     // pass folds; each lane's own event order, inherited times and orphan flags are final from its finish.
     const events = laneEvents.flat();
     assignSeq(events);
-    parsed.events = events;
-    parsed.agents = lanes;
-    parsed.skipped = [...skipped, ...parsed.skipped];
     options.signal?.throwIfAborted();
-    return ok(createTranscript(AGY_ID, AGY_CAPABILITIES, parsed));
+    return ok(
+      createTranscript(AGY_ID, AGY_CAPABILITIES, {
+        ...parsed,
+        events,
+        agents: lanes,
+        skipped: [...skipped, ...parsed.skipped]
+      })
+    );
   },
   summarize: (platform, ref, options = {}) =>
     catchIoFailure(platform, ref.path, options.signal, (guarded) =>

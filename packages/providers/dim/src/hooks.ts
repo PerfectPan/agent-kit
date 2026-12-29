@@ -4,6 +4,7 @@ import {
   claudeShapedHookOutput,
   claudeShapedPermissionFields,
   claudeShapedSessionStartLifecycle,
+  claudeShapedSubagentEvents,
   type HookDialect,
   type HookOutput
 } from "@rivus/agent-kit-harness/spi";
@@ -18,6 +19,8 @@ const OUTPUT: HookOutput = {
   otherExitCodes: "proceed",
   unverified: "what stdout JSON the CLI accepts, and what other exit codes do, is not documented"
 };
+
+const GATE_OUTPUT: HookOutput = { ...OUTPUT, fields: claudeShapedPermissionFields };
 
 export const dimHookDialect: HookDialect = {
   specificationVersion: "harness-v1",
@@ -42,14 +45,13 @@ export const dimHookDialect: HookDialect = {
     PreToolUse: {
       lifecycle: { phase: "activity" },
       gate: true,
-      output: { ...OUTPUT, fields: claudeShapedPermissionFields }
+      output: GATE_OUTPUT
     },
     PermissionRequest: { lifecycle: { phase: "blocked", blocker: "permission" } },
     PostToolUse: { lifecycle: { phase: "activity" } },
     PreCompact: { lifecycle: { phase: "activity" } },
     PostCompact: { lifecycle: { phase: "activity" } },
-    SubagentStart: { lifecycle: { phase: "start" }, subagent: true },
-    SubagentStop: { lifecycle: { phase: "finish" }, subagent: true },
+    ...claudeShapedSubagentEvents,
     Stop: { lifecycle: { phase: "finish", scope: "turn", outcome: "completed" } }
   }
 };

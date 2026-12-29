@@ -1,4 +1,4 @@
-import { AgentKitError } from "@rivus/agent-kit/catalog";
+import { AgentKitError, type Result } from "@rivus/agent-kit/catalog";
 import type { Platform } from "@rivus/agent-kit/platform";
 import { PlatformService } from "@rivus/agent-kit/platform/effect";
 import * as Cause from "effect/Cause";
@@ -18,9 +18,15 @@ import { type LeaseHeld } from "../../domain/lease/errors/lease-held.js";
 import { type LeaseHolding, type LeaseSnapshot } from "../../domain/lease/value-objects/lease-snapshot.js";
 import { type LeaseLost } from "../../domain/lease/errors/lease-lost.js";
 import { LeaseTiming } from "../../domain/lease/value-objects/lease-timing.js";
-import { fromResult } from "../services/from-result.js";
 import { LeaseRepository, type LeaseRepositoryFailure, type LeaseRepositoryShape } from "../ports.js";
 import { repositoryFailure } from "../services/repository-failure.js";
+
+function fromResult<A, E>(result: Result<A, E>): Effect.Effect<A, E> {
+  if (result.ok) {
+    return Effect.succeed(result.value);
+  }
+  return Effect.fail(result.error);
+}
 
 interface LeaseConfig {
   /** How long a lease stays valid without a renewal, as each observer's monotonic clock measures it. */

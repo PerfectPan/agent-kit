@@ -1,4 +1,5 @@
 import {
+  claudeShapedField,
   claudeShapedSessionStartLifecycle,
   type HookDialect,
   type HookOutput,
@@ -29,11 +30,11 @@ export const droidHookDialect: HookDialect = {
   timeout: { unit: "seconds", default: 60 },
   output: OUTPUT,
   fields: {
-    event: { paths: [["hook_event_name"]] },
-    sessionId: { paths: [["session_id"]] },
-    cwd: { paths: [["cwd"]] },
-    transcriptPath: { paths: [["transcript_path"]] },
-    toolName: { paths: [["tool_name"]] }
+    event: claudeShapedField("hook_event_name"),
+    sessionId: claudeShapedField("session_id"),
+    cwd: claudeShapedField("cwd"),
+    transcriptPath: claudeShapedField("transcript_path"),
+    toolName: claudeShapedField("tool_name")
   },
   events: {
     SessionStart: {

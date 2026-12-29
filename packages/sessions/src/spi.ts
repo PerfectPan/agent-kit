@@ -170,7 +170,7 @@ export {
   mergeByTime,
   mergeByTimeStream
 } from "./domain/transcript/services/event-ordering.js";
-export { timeOf } from "./lib/time.js";
+export { noteTimeRange, timeOf } from "./lib/time.js";
 export {
   latestSnapshot,
   promptSnapshot,

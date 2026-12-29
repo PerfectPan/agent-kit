@@ -1,6 +1,8 @@
 import * as z from "zod/mini";
 import { compactUsage, lenient, logTimestamp, type Usage } from "@rivus/agent-kit-sessions/spi";
 
+const optStr = lenient(z.string());
+const optBool = lenient(z.boolean());
 const count = lenient(z.number().check(z.nonnegative()));
 const Tokens = z.looseObject({
   input: count,
@@ -12,30 +14,30 @@ const Tokens = z.looseObject({
 });
 const Part = z.looseObject({
   type: z.string(),
-  text: lenient(z.string()),
-  thinking: lenient(z.string()),
-  id: lenient(z.string()),
-  name: lenient(z.string()),
+  text: optStr,
+  thinking: optStr,
+  id: optStr,
+  name: optStr,
   arguments: z.optional(z.unknown()),
-  mimeType: lenient(z.string())
+  mimeType: optStr
 });
 const Content = z.union([z.string(), z.array(z.catch(Part, { type: "unknown" }))]);
 const Message = z.looseObject({
   role: z.string(),
   content: lenient(Content),
   timestamp: logTimestamp,
-  model: lenient(z.string()),
-  provider: lenient(z.string()),
-  requestId: lenient(z.string()),
+  model: optStr,
+  provider: optStr,
+  requestId: optStr,
   usage: lenient(Tokens),
-  stopReason: lenient(z.string()),
-  isError: lenient(z.boolean()),
-  toolCallId: lenient(z.string()),
-  toolName: lenient(z.string()),
-  command: lenient(z.string()),
-  output: lenient(z.string()),
+  stopReason: optStr,
+  isError: optBool,
+  toolCallId: optStr,
+  toolName: optStr,
+  command: optStr,
+  output: optStr,
   exitCode: lenient(z.number()),
-  cancelled: lenient(z.boolean())
+  cancelled: optBool
 });
 const Header = z.looseObject({
   type: z.literal("session"),
@@ -43,7 +45,7 @@ const Header = z.looseObject({
   id: z.string(),
   timestamp: logTimestamp,
   cwd: z.string(),
-  parentSession: lenient(z.string())
+  parentSession: optStr
 });
 const Entry = z.looseObject({
   type: z.string(),
@@ -51,15 +53,15 @@ const Entry = z.looseObject({
   parentId: lenient(z.nullable(z.string())),
   timestamp: logTimestamp,
   message: lenient(Message),
-  name: lenient(z.string()),
-  modelId: lenient(z.string()),
-  provider: lenient(z.string()),
-  thinkingLevel: lenient(z.string()),
-  summary: lenient(z.string()),
-  firstKeptEntryId: lenient(z.string()),
-  protectedHeadEntryId: lenient(z.string()),
+  name: optStr,
+  modelId: optStr,
+  provider: optStr,
+  thinkingLevel: optStr,
+  summary: optStr,
+  firstKeptEntryId: optStr,
+  protectedHeadEntryId: optStr,
   tokensBefore: count,
-  customType: lenient(z.string()),
+  customType: optStr,
   content: lenient(Content),
   data: lenient(z.looseObject({ input: count, output: count, total: count }))
 });
