@@ -24,7 +24,7 @@ catalog:
   "@effect/vitest": 4.2.1
   "@fontsource-variable/bricolage-grotesque": 5.3.1
   "@fontsource/jetbrains-mono": 5.3.1
-  "@perfectpan/lint-config": github:PerfectPan/lint-config#v0.13.0
+  "@perfectpan/lint-config": github:PerfectPan/lint-config#v0.14.0
   "@radix-ui/react-slot": 1.5.2
   "@radix-ui/react-tabs": 1.2.3
   "@radix-ui/react-toggle-group": 1.2.3
@@ -83,6 +83,11 @@ patchedDependencies:
 peerDependencyRules:
   allowAny:
     - vite
+  allowedVersions:
+    # apps/website-api is the only package on catalog:typescript6 (6.0.3 for TypeDoc); the rest of the workspace uses TypeScript 7.0.2.
+    # pnpm 12 does not scope peerDependencyRules.allowedVersions by workspace importer name or path, so this applies workspace-wide to @perfectpan/lint-config.
+    # Keep in sync with catalogs.typescript6; remove once TypeDoc supports TypeScript 7 and catalogs.typescript6 is deleted.
+    "@perfectpan/lint-config>typescript": "6.0.3"
 
 # Reject versions published less than a day ago, in minutes.
 minimumReleaseAge: 1440
