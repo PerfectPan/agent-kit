@@ -1,4 +1,5 @@
 import {
+  AgentKitError,
   type CodingAgentId,
   type HomeRule,
   type CodingAgent,
@@ -11,7 +12,7 @@ import type { FileStat } from "@rivus/agent-kit-platform/public";
 import { authProbeLists, type ProbePath, type ProbeRecipe } from "../../domain/installation/spi/probe-recipe.js";
 import { type StatFailed } from "../../domain/installation/value-objects/probe-problem.js";
 import { abortable, errnoCode } from "./abortable.js";
-import { capabilityUnsupported } from "../errors.js";
+import type { DiscoveryErrorCode } from "../errors.js";
 import type { DiscoveryPlatform } from "../platform.js";
 
 /** `undefined` when nothing is at the path; a `StatFailed` when it could not be checked. */
@@ -81,11 +82,18 @@ function recipePaths(recipe: ProbeRecipe): ProbePath[] {
   ];
 }
 
+function missingHomeRule(agent: CodingAgentId): AgentKitError<DiscoveryErrorCode> {
+  return new AgentKitError(
+    "capability-unsupported",
+    `Agent "${agent}" has no home rule, but a probe recipe checks a path under its home`
+  );
+}
+
 /** Throws `capability-unsupported` when a recipe checks a path under the home of an agent without a home rule. */
 export function assertRecipePaths(recipe: ProbeRecipe, identities: ServiceTable<CodingAgent>): void {
   for (const path of recipePaths(recipe)) {
     if (typeof path !== "string" && recipeHomeRule(path.agentHome, recipe, identities) === undefined) {
-      throw capabilityUnsupported(path.agentHome, "has no home rule, but a probe recipe checks a path under its home");
+      throw missingHomeRule(path.agentHome);
     }
   }
 }
@@ -105,7 +113,7 @@ export function expandProbePath(
   }
   const rule = recipeHomeRule(path.agentHome, recipe, identities);
   if (rule === undefined) {
-    throw capabilityUnsupported(path.agentHome, "has no home rule, but a probe recipe checks a path under its home");
+    throw missingHomeRule(path.agentHome);
   }
   const home = homeFromRule(path.agentHome, rule, platform).path;
   return path.path === undefined ? home : `${home.replace(/[/\\]+$/, "")}/${path.path}`;

@@ -151,17 +151,19 @@ const SessionStartData = z.looseObject({
   context: lenient(z.optional(CopilotContext))
 });
 
+function mapRecordData<T, R>(record: CopilotRecord, schema: z.ZodMiniType<T>, map: (data: T) => R): R | undefined {
+  const data = z.safeParse(schema, record.data).data;
+  return data === undefined ? undefined : map(data);
+}
+
 export function copilotSessionStartOf(record: CopilotRecord): CopilotSessionStart | undefined {
-  const data = z.safeParse(SessionStartData, record.data).data;
-  return data === undefined
-    ? undefined
-    : {
-        sessionId: data.sessionId,
-        version: data.version,
-        copilotVersion: data.copilotVersion,
-        startTime: data.startTime,
-        cwd: data.context?.cwd
-      };
+  return mapRecordData(record, SessionStartData, (data) => ({
+    sessionId: data.sessionId,
+    version: data.version,
+    copilotVersion: data.copilotVersion,
+    startTime: data.startTime,
+    cwd: data.context?.cwd
+  }));
 }
 
 const SessionResumeData = z.looseObject({ context: lenient(z.optional(CopilotContext)) });
@@ -361,8 +363,10 @@ const HookStartData = z.looseObject({
 });
 
 export function copilotHookStartOf(record: CopilotRecord): CopilotHookStart | undefined {
-  const data = z.safeParse(HookStartData, record.data).data;
-  return data === undefined ? undefined : { invocationId: data.hookInvocationId, toolName: data.input?.tool_name };
+  return mapRecordData(record, HookStartData, (data) => ({
+    invocationId: data.hookInvocationId,
+    toolName: data.input?.tool_name
+  }));
 }
 
 const HookEndData = z.looseObject({
@@ -372,10 +376,11 @@ const HookEndData = z.looseObject({
 });
 
 export function copilotHookEndOf(record: CopilotRecord): CopilotHookEnd | undefined {
-  const data = z.safeParse(HookEndData, record.data).data;
-  return data === undefined
-    ? undefined
-    : { invocationId: data.hookInvocationId, type: data.hookType, error: data.error?.message };
+  return mapRecordData(record, HookEndData, (data) => ({
+    invocationId: data.hookInvocationId,
+    type: data.hookType,
+    error: data.error?.message
+  }));
 }
 
 const SubagentStartedData = z.looseObject({
@@ -386,10 +391,11 @@ const SubagentStartedData = z.looseObject({
 });
 
 export function copilotSubagentStartOf(record: CopilotRecord): CopilotSubagentStart | undefined {
-  const data = z.safeParse(SubagentStartedData, record.data).data;
-  return data === undefined
-    ? undefined
-    : { callId: data.toolCallId, parentId: data.parentId, title: data.agentDisplayName ?? data.agentName };
+  return mapRecordData(record, SubagentStartedData, (data) => ({
+    callId: data.toolCallId,
+    parentId: data.parentId,
+    title: data.agentDisplayName ?? data.agentName
+  }));
 }
 
 const SubagentFailedData = z.looseObject({ error: text, durationMs: count });

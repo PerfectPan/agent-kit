@@ -18,13 +18,12 @@ import { markAcknowledged, type VerifiedArtifact, verifyOwner } from "../../doma
 import { type PendingOperations } from "../../domain/ledger/errors/pending-operations.js";
 import type { StrategyUnavailable } from "../errors.js";
 import { fromResult } from "../services/from-result.js";
-import { ledgerScope, type ScopeOptions } from "../services/ledger-scope.js";
-import { memberKeysLookup, observe, registrationLookup } from "../services/observe.js";
+import { type ScopeOptions } from "../services/ledger-scope.js";
+import { observe, registrationLookup } from "../services/observe.js";
 import {
   DEFAULT_LOCK_WAIT_MS,
   type LedgerLockError,
   type LedgerReadError,
-  loadLedger,
   lockLedger,
   nowIso,
   saveLedger
@@ -32,7 +31,7 @@ import {
 import {
   desiredArtifacts,
   type HarnessServices,
-  planSetup,
+  loadPlanSetup,
   type PlanInstallError,
   type PlanInstallOptions,
   probeCommands,
@@ -89,11 +88,13 @@ export function verify(
 ): Effect.Effect<VerifyReport, VerifyError, HarnessServices> {
   return Effect.gen(function* () {
     requireUserScope(options);
-    const scope = yield* ledgerScope(options);
-    const setup = yield* planSetup(options);
+    const {
+      setup,
+      scope,
+      loaded: { ledger },
+      memberKeys
+    } = yield* loadPlanSetup({ ...options, agents: [] });
     const registrations = registrationLookup(setup.adapters, setup.context);
-    const memberKeys = yield* memberKeysLookup(setup.adapters, setup.context);
-    const { ledger } = yield* loadLedger(scope, undefined, memberKeys);
     let desired: readonly DesiredArtifact[] = [];
     if (options.bundle !== undefined) {
       const bundle = yield* fromResult(Bundle.restore(options.bundle));

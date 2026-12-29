@@ -7,7 +7,7 @@ import {
   ownerSlug,
   agentsOf,
   jsonText,
-  sharedSkillsDir,
+  renderSharedSkill,
   sharedAgentsDir
 } from "@rivus/agent-kit-harness/spi";
 import {
@@ -73,7 +73,5 @@ export const cursorInstallAdapter: InstallAdapter = {
     { path: `${cursorHome(context)}/${CURSOR_HOOKS_FILE}`, format: "json", layout: "flat" },
     { path: `${cursorHome(context)}/${CURSOR_LOCAL_PLUGINS}/*/${CURSOR_PLUGIN_HOOKS}`, format: "json", layout: "flat" }
   ],
-  renderSkill: (strategy, skill, context) => [
-    { locator: { kind: "dir", path: `${sharedSkillsDir(context)}/${skill.name}` }, content: skill.files, strategy }
-  ]
+  renderSkill: renderSharedSkill
 };

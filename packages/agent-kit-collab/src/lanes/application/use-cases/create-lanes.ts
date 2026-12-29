@@ -9,7 +9,6 @@ import { LaneLimits, type LaneLoad } from "../../domain/lane/value-objects/lane-
 import { type LaneQueueFull } from "../../domain/lane/errors/lane-queue-full.js";
 import { type LanesConfigInvalid } from "../../domain/lane/errors/lanes-config-invalid.js";
 import { type LaneSnapshot } from "../../domain/lane/value-objects/lane-snapshot.js";
-import { fromResult } from "../services/from-result.js";
 
 interface LanesConfig<E, R> {
   /** Activations that may run at once across all keys; a positive integer. */
@@ -105,7 +104,11 @@ export function createLanes<E = never, R = never>(
   config: LanesConfig<E, R>
 ): Effect.Effect<Lanes, LanesConfigInvalid, R | Scope.Scope> {
   return Effect.gen(function* () {
-    const limits = yield* fromResult(LaneLimits.create(config));
+    const created = LaneLimits.create(config);
+    if (!created.ok) {
+      return yield* Effect.fail(created.error);
+    }
+    const limits = created.value;
     const context = yield* Effect.context<Exclude<R, Scope.Scope>>();
     const { activate, onExit } = config;
     // Lanes that are not idle, the activations that run, and the keys that wait for a slot. Every change happens in

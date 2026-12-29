@@ -41,7 +41,7 @@ import {
   dshHeaderOf,
   dshRememberStepStart,
   dshRequestDurationMs,
-  dshRequestHeaderOf,
+  dshRequestHeaderModel,
   dshStepBoundaryOf,
   type DshStepStarts,
   dshTakeStepStart,
@@ -250,9 +250,9 @@ function createDshUsageLines(file: UsageFile, state: DshUsageState): UsageLineDe
       const ts = event.time ?? state.lastTime ?? file.mtimeMs;
       state.lastTime = ts;
       if (event.type === "request/header") {
-        const parsed = dshRequestHeaderOf(event.data);
-        if (parsed?.config?.model !== undefined) {
-          state.model = parsed.config.model;
+        const model = dshRequestHeaderModel(event.data);
+        if (model !== undefined) {
+          state.model = model;
         }
         return ok([]);
       }

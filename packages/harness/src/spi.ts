@@ -62,6 +62,7 @@ export {
   claudeShapedSecondsTimeout,
   claudeShapedSessionId,
   claudeShapedSessionStartLifecycle,
+  claudeShapedSubagentEvents,
   claudeShapedTurnId,
   withPlainStdoutContext
 } from "./domain/lifecycle/spi/claude-shaped.js";

@@ -22,7 +22,7 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository &&
       startsWith(github.head_ref, 'renovate/')
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     outputs:
       generated: ${{ steps.generate.outputs.generated }}
       artifact-id: ${{ steps.upload.outputs.artifact-id }}
@@ -48,7 +48,8 @@ jobs:
       - uses: pnpm/setup@v3
         with:
           runtime: node
-          install: false
+          require-lockfile: true
+          cache: true
       - name: Install changesets-renovate
         run: >-
           npm install --prefix "$RUNNER_TEMP/changesets-renovate"

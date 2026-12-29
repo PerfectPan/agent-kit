@@ -213,13 +213,17 @@ async function loadKimi(
     }
   }
   assignSeq(events);
-  parsed.events = events;
-  parsed.agents = lanes;
   // Lines that were never JSON never became records, so only this merge accounts for them; the translations' own
   // skips cover the records that produced no event. Both lists carry their records' source pointers.
-  parsed.skipped = [...skipped, ...parsed.skipped];
   options.signal?.throwIfAborted();
-  return ok(createTranscript(KIMI_ID, kimiCapabilities(parsed.session, events), parsed));
+  return ok(
+    createTranscript(KIMI_ID, kimiCapabilities(parsed.session, events), {
+      ...parsed,
+      events,
+      agents: lanes,
+      skipped: [...skipped, ...parsed.skipped]
+    })
+  );
 }
 
 /**

@@ -136,6 +136,17 @@ function supplied(value: unknown): boolean {
 /** Mergeable args include custom prototypes and built-in objects, but not arrays, null or primitives. */
 const ToolArgsRecord = z.custom<Record<string, unknown>, unknown>(z.util.isObject);
 
+function ensureToolState(
+  tools: Map<string, AcpToolState>,
+  update: AcpUpdateValue
+): { readonly state: AcpToolState; readonly first: boolean } {
+  const callId = update.toolCallId ?? "";
+  const existing = tools.get(callId);
+  const state: AcpToolState = existing ?? { callId, name: "" };
+  tools.set(callId, state);
+  return { state, first: existing === undefined };
+}
+
 /**
  * Merges one `tool_call` or `tool_call_update` into the state of its call, creating the state on first sight. An
  * update may carry only the fields that changed: only an omitted or `null` `rawInput`, `content` or `rawOutput` leaves
@@ -149,10 +160,7 @@ export function mergeAcpToolUpdate(
   tools: Map<string, AcpToolState>,
   update: AcpUpdateValue
 ): { readonly state: AcpToolState; readonly first: boolean } {
-  const callId = update.toolCallId ?? "";
-  const existing = tools.get(callId);
-  const state: AcpToolState = existing ?? { callId, name: "" };
-  tools.set(callId, state);
+  const { state, first } = ensureToolState(tools, update);
   const name = update.title || update.toolName;
   if (name) {
     if (!state.name) {
@@ -179,7 +187,7 @@ export function mergeAcpToolUpdate(
   if (status) {
     state.status = status;
   }
-  return { state, first: existing === undefined };
+  return { state, first };
 }
 
 /**
@@ -187,10 +195,7 @@ export function mergeAcpToolUpdate(
  * latest non-empty `status` wins, exactly as the full merge sets it, so the done predicates read the same state.
  */
 export function mergeAcpToolStatus(tools: Map<string, AcpToolState>, update: AcpUpdateValue): AcpToolState {
-  const callId = update.toolCallId ?? "";
-  const existing = tools.get(callId);
-  const state: AcpToolState = existing ?? { callId, name: "" };
-  tools.set(callId, state);
+  const { state } = ensureToolState(tools, update);
   if (update.status) {
     state.status = update.status;
   }

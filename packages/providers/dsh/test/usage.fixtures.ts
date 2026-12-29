@@ -79,13 +79,17 @@ export const seededBatches: readonly (readonly string[])[] = [
   [event("session/title-llm-request", 5, T + 4, { route: { model: "title-model" } })]
 ];
 
+function firstRequestBatch(): string[] {
+  return [
+    event("request/header", 1, T + 1, { header: { config: { provider: "p", model: "m" } } }),
+    message(2, T + 2, { inputTokens: 4, outputTokens: 1, totalTokens: 5 })
+  ];
+}
+
 /** Two requests in separate frames, for cursor resume checks. 2 records. */
 export const multiBatches: readonly (readonly string[])[] = [
   [header("dsh-multi-3")],
-  [
-    event("request/header", 1, T + 1, { header: { config: { provider: "p", model: "m" } } }),
-    message(2, T + 2, { inputTokens: 4, outputTokens: 1, totalTokens: 5 })
-  ],
+  firstRequestBatch(),
   [message(3, T + 3, { inputTokens: 5, outputTokens: 2, totalTokens: 7 })],
   [event("session/title", 4, T + 4, { title: "x" })]
 ];
@@ -96,10 +100,7 @@ export const unknownGenerationLine: string = header("dsh-v3-5", { version: 3 });
 /** A log whose second header must not reopen the seeded skip. 2 records. */
 export const doubleHeaderBatches: readonly (readonly string[])[] = [
   [header("dsh-double-6")],
-  [
-    event("request/header", 1, T + 1, { header: { config: { provider: "p", model: "m" } } }),
-    message(2, T + 2, { inputTokens: 4, outputTokens: 1, totalTokens: 5 })
-  ],
+  firstRequestBatch(),
   [header("dsh-double-6", { isSeeded: true })],
   [message(3, T + 3, { inputTokens: 5, outputTokens: 2, totalTokens: 7 })]
 ];

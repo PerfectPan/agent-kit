@@ -6,6 +6,7 @@ import {
   claudeShapedSecondsTimeout,
   claudeShapedSessionId,
   claudeShapedSessionStartLifecycle,
+  claudeShapedSubagentEvents,
   claudeShapedTurnId,
   withPlainStdoutContext,
   type HookDialect,
@@ -65,8 +66,7 @@ export const claudeCodeHookDialect: HookDialect = {
         otherwise: { phase: "unknown" }
       }
     },
-    SubagentStart: { lifecycle: { phase: "start" }, subagent: true },
-    SubagentStop: { lifecycle: { phase: "finish" }, subagent: true },
+    ...claudeShapedSubagentEvents,
     // Stop does not fire when the user interrupts; a turn that ends on an API error fires StopFailure instead.
     Stop: { lifecycle: { phase: "finish", scope: "turn", outcome: "completed" } },
     StopFailure: { lifecycle: { phase: "finish", scope: "turn", outcome: "failed" } },

@@ -107,35 +107,28 @@ const ToolCallBlock = z.looseObject({
 const ImageBlock = z.looseObject({ type: z.literal("image") });
 const BlockType = z.looseObject({ type: z.string() });
 
+function parseDshContentPart(raw: unknown): DshContentPart {
+  const text = z.safeParse(TextBlock, raw).data;
+  if (text) {
+    return { kind: "text", text: text.text };
+  }
+  const reasoning = z.safeParse(ReasoningBlock, raw).data;
+  if (reasoning) {
+    return { kind: "reasoning", text: reasoning.text };
+  }
+  const tool = z.safeParse(ToolCallBlock, raw).data;
+  if (tool) {
+    return { kind: "tool_call", id: tool.id, name: tool.name, args: tool.arguments };
+  }
+  if (z.safeParse(ImageBlock, raw).data) {
+    return { kind: "image" };
+  }
+  return { kind: "unknown", type: z.safeParse(BlockType, raw).data?.type ?? "unknown" };
+}
+
 /** The content blocks of a message, in order. */
 export function dshContentParts(content: unknown): DshContentPart[] {
-  if (!Array.isArray(content)) {
-    return [];
-  }
-  const out: DshContentPart[] = [];
-  for (const raw of content) {
-    const text = z.safeParse(TextBlock, raw).data;
-    if (text) {
-      out.push({ kind: "text", text: text.text });
-      continue;
-    }
-    const reasoning = z.safeParse(ReasoningBlock, raw).data;
-    if (reasoning) {
-      out.push({ kind: "reasoning", text: reasoning.text });
-      continue;
-    }
-    const tool = z.safeParse(ToolCallBlock, raw).data;
-    if (tool) {
-      out.push({ kind: "tool_call", id: tool.id, name: tool.name, args: tool.arguments });
-      continue;
-    }
-    if (z.safeParse(ImageBlock, raw).data) {
-      out.push({ kind: "image" });
-      continue;
-    }
-    out.push({ kind: "unknown", type: z.safeParse(BlockType, raw).data?.type ?? "unknown" });
-  }
-  return out;
+  return Array.isArray(content) ? content.map(parseDshContentPart) : [];
 }
 
 const DshMessage = z.looseObject({
@@ -361,6 +354,10 @@ export interface DshRequestHeaderValue {
 
 export function dshRequestHeaderOf(value: unknown): DshRequestHeaderValue | undefined {
   return z.safeParse(DshRequestHeader, value).data?.header;
+}
+
+export function dshRequestHeaderModel(value: unknown): string | undefined {
+  return dshRequestHeaderOf(value)?.config?.model;
 }
 
 const DshCompaction = z.looseObject({

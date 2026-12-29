@@ -8,7 +8,7 @@ import {
   agentsOf,
   groupedHooksFile,
   jsonText,
-  sharedSkillsDir,
+  renderSharedSkill,
   sharedAgentsDir
 } from "@rivus/agent-kit-harness/spi";
 
@@ -52,8 +52,6 @@ export const grokInstallAdapter: InstallAdapter = {
   hookSources: (context) => [
     { path: `${grokHome(context)}/${GROK_HOOKS_DIR}/*${GROK_HOOK_SUFFIX}`, format: "json", layout: "grouped" }
   ],
-  renderSkill: (strategy, skill, context) => [
-    { locator: { kind: "dir", path: `${sharedSkillsDir(context)}/${skill.name}` }, content: skill.files, strategy }
-  ],
+  renderSkill: renderSharedSkill,
   legacySources: (context, owner) => [{ kind: "file", path: grokHooksFile(context, { owner }) }]
 };

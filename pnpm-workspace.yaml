@@ -17,37 +17,37 @@ ignoreWorkspaceCycles: true
 
 catalogMode: strict
 catalog:
-  "@agentclientprotocol/sdk": 2.12.1
-  "@arethetypeswrong/cli": 0.18.5
-  "@decimalturn/toml-patch": ^3.3.5
-  "@effect/tsgo": 0.76.0
+  "@agentclientprotocol/sdk": 2.15.0
+  "@arethetypeswrong/cli": 0.18.6
+  "@decimalturn/toml-patch": ^3.3.6
+  "@effect/tsgo": 0.79.0
   "@effect/vitest": 4.2.1
-  "@fontsource-variable/bricolage-grotesque": 5.3.1
+  "@fontsource-variable/bricolage-grotesque": 5.3.2
   "@fontsource/jetbrains-mono": 5.3.1
   "@perfectpan/lint-config": github:PerfectPan/lint-config#v0.14.0
-  "@radix-ui/react-slot": 1.5.2
-  "@radix-ui/react-tabs": 1.2.3
-  "@radix-ui/react-toggle-group": 1.2.3
+  "@radix-ui/react-slot": 1.5.4
+  "@radix-ui/react-tabs": 1.2.6
+  "@radix-ui/react-toggle-group": 1.2.6
   "@size-limit/preset-small-lib": 14.3.0
   "@tailwindcss/vite": 4.3.5
   "@tanstack/react-router": 1.171.0
   "@tanstack/react-start": 1.170.1
   "@tanstack/router-cli": 1.168.2
   "@types/mdx": 2.0.14
-  "@types/node": 24.19.4
-  "@types/react": 19.3.3
+  "@types/node": 24.19.5
+  "@types/react": 19.3.4
   "@types/react-dom": 19.3.0
   "@vitejs/plugin-react": 6.3.1
   class-variance-authority: 0.7.1
   clsx: 2.1.1
   effect: 4.2.1
-  es-toolkit: ^1.53.2
-  eslint-plugin-better-tailwindcss: 4.11.0
-  fumadocs-core: 16.19.11
+  es-toolkit: ^1.54.0
+  eslint-plugin-better-tailwindcss: 4.12.0
+  fumadocs-core: 16.20.6
   fumadocs-mdx: 15.6.6
-  fumadocs-ui: 16.19.11
+  fumadocs-ui: 16.20.6
   jsonc-parser: ^3.3.1
-  oxc-parser: 0.160.0
+  oxc-parser: 0.163.0
   publint: 0.3.25
   react: 19.3.1
   react-dom: 19.3.1
@@ -57,7 +57,7 @@ catalog:
   tailwindcss: 4.3.5
   typedoc: 0.28.20
   typedoc-plugin-markdown: 4.14.1
-  typescript: 7.0.2
+  typescript: 7.1.2
   # Toolchain upgrade procedure: docs/development/release.md#bot-pull-requests.
   vite: npm:@voidzero-dev/vite-plus-core@8.3.8000
   vite-plus: 1.7.0
@@ -73,8 +73,8 @@ catalogs:
 # Redirect whatever declares a `vite` range to the vite-plus core alias, and patch vulnerable minimatch dev ranges.
 overrides:
   vite@*: "catalog:"
-  minimatch@>=7.0.0 <11.0.1: ">=11.0.13"
-  oxlint-tsgolint@>=7.0.2005 <7.0.2007: ">=7.0.2009"
+  minimatch@>=7.0.0 <11.0.1: ">=11.0.21"
+  oxlint-tsgolint@>=7.0.2005 <7.0.2007: ">=7.1.2000"
 
 # typedoc@0.28.20 calls Minimatch.matchOne(), removed in minimatch 11; remove once TypeDoc supports minimatch 11.
 patchedDependencies:
