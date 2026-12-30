@@ -1,5 +1,17 @@
 # Change Log - @rivus/agent-kit
 
+## 0.33.1
+
+### Patch Changes
+
+- [#423](https://github.com/PerfectPan/agent-kit/pull/423) [`39271a7`](https://github.com/PerfectPan/agent-kit/commit/39271a704b72c542fd18300efe93cd45a5ddcfe0) Thanks [@PerfectPan](https://github.com/PerfectPan)! - Fix Antigravity CLI and Qoder timestamp parsing and session time bounds, unquote Antigravity CLI subagent role titles, merge Antigravity CLI subagent lanes chronologically, preserve complete decoded head lines in compressed DeepSeek Harness previews, record `startedAt` on DeepSeek Harness requests, extract Codex compaction summaries, shadow OpenCode/ZCode SQLite compaction ranges with preserved segments and summaries, extract Kimi request models and session times, align Auggie preview timestamps, mark empty Grok subagent lanes unavailable, avoid taking disconnected tail messages as Codex/Antigravity CLI `firstPrompt`, and bump `SESSION_SUMMARY_VERSION` to 6.
+
+- [#414](https://github.com/PerfectPan/agent-kit/pull/414) [`f210ac4`](https://github.com/PerfectPan/agent-kit/commit/f210ac44a6817c60cd620d6ffa1193296ddfed9b) Thanks [@renovate](https://github.com/apps/renovate)! - Updated runtime dependencies:
+  
+  - Updated dependency `@agentclientprotocol/sdk` to `2.15.0`.
+  - Updated dependency `@decimalturn/toml-patch` to `^3.3.6`.
+  - Updated dependency `es-toolkit` to `^1.54.0`.
+
 ## 0.33.0
 
 ### Minor Changes
