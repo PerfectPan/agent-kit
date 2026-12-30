@@ -16,7 +16,7 @@ import { afterAll, describe, expect, it } from "vite-plus/test";
 import { nodeReadFs, readTree } from "../../../testing/test/support.js";
 import { qoder } from "../src/identity.js";
 import { qoderUsageTarget } from "../src/layout.js";
-import { qoderUsageOf } from "../src/records.js";
+import { qoderRecordTime, qoderUsageOf } from "../src/records.js";
 import { qoderSessionAdapter } from "../src/sessions.js";
 import { qoderUsageDecoder } from "../src/usage.js";
 
@@ -267,6 +267,48 @@ describe("qoder layout and usage edge cases", () => {
     expect(qoderUsageTarget("/u/me/.qoder/projects/-u-me-work/s-1/subagents/journal.jsonl")).toBeUndefined();
     expect(qoderUsageTarget("/tmp/foo/subagents/agent-1.jsonl")).toBeUndefined();
     expect(qoderUsageTarget("/u/me/.qoder/projects/s-1/subagents/agent-1.jsonl")).toBeUndefined();
+  });
+
+  it("parses ISO and numeric timestamps in qoderRecordTime and populates session time range on load", async () => {
+    expect(qoderRecordTime({ type: "user", timestamp: "2026-11-18T10:00:01.000Z" })).toBe(
+      Date.parse("2026-11-18T10:00:01.000Z")
+    );
+    expect(qoderRecordTime({ type: "user", timestamp: 1700000000 })).toBe(1700000000 * 1000);
+    expect(qoderRecordTime({ type: "user" })).toBeUndefined();
+
+    const timedPath = "/qoder/projects/-u-me-work/s-timed.jsonl";
+    const noTimePath = "/qoder/projects/-u-me-work/s-notime.jsonl";
+    const platform = createMemoryPlatform({
+      files: {
+        [timedPath]: [
+          JSON.stringify({
+            type: "user",
+            timestamp: "2026-11-18T10:00:01.000Z",
+            message: { role: "user", content: "hi" }
+          }),
+          JSON.stringify({
+            type: "assistant",
+            timestamp: "2026-11-18T10:00:09.000Z",
+            message: { role: "assistant", content: "hello" }
+          })
+        ].join("\n"),
+        [noTimePath]: JSON.stringify({ type: "user", message: { role: "user", content: "no time" } })
+      }
+    });
+
+    const timed = await qoderSessionAdapter.load(platform, { agent: "qoder", path: timedPath });
+    expect(timed.ok).toBe(true);
+    if (timed.ok) {
+      expect(timed.value.session.startedAt).toBe(Date.parse("2026-11-18T10:00:01.000Z"));
+      expect(timed.value.session.endedAt).toBe(Date.parse("2026-11-18T10:00:09.000Z"));
+    }
+
+    const untimed = await qoderSessionAdapter.load(platform, { agent: "qoder", path: noTimePath });
+    expect(untimed.ok).toBe(true);
+    if (untimed.ok) {
+      expect("startedAt" in untimed.value.session).toBe(false);
+      expect("endedAt" in untimed.value.session).toBe(false);
+    }
   });
 
   it("preserves absent token counts as undefined and sums cache counts into inputTokens", () => {

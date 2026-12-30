@@ -105,8 +105,20 @@ export function translateGrokRecords(
       shadowBefore(events, compaction);
     }
   }
-  const agents = [...translation.agents];
+  const agents = translation.agents.map((lane) => ({ ...lane }));
   applyGrokSubagents(agents, options.subagents);
+  const activeAgentIds = new Set<string>();
+  for (const event of events) {
+    if (event.agentId !== undefined) {
+      activeAgentIds.add(event.agentId);
+    }
+  }
+  // Subagent transcripts are not loaded separately; lanes without events in `updates.jsonl` are unavailable.
+  for (const lane of agents) {
+    if (lane.parentId !== undefined && !activeAgentIds.has(lane.id)) {
+      lane.unavailable = true;
+    }
+  }
   markOrphanToolResults(events);
   assignSeq(events);
   const skipped = translation.skipped.map(({ reason, record }) => ({ reason, source: sourceOf(record) }));

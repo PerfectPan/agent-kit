@@ -690,4 +690,61 @@ describe("SQLite session capabilities", () => {
       expect.arrayContaining(["message-role:idle", "compaction:unknown", "compaction:running", "compaction:error"])
     );
   });
+
+  it("excludes ZCode summaryMessageIds and summaryMessageId user messages from summarize turns and prompts", async () => {
+    const f = setup();
+    f.session("root");
+    const m0 = f.message("root", { role: "user", time: { created: 1000 } }, 1000);
+    f.part("root", m0, { type: "text", text: "real first prompt" }, 1000);
+    // Referenced by an interrupted compaction only: must stay counted as a prompt.
+    const m1 = f.message("root", { role: "user", time: { created: 1500 } }, 1500);
+    f.part("root", m1, { type: "text", text: "interrupted ref" }, 1500);
+    const mInterrupted = f.message("root", { role: "assistant", time: { created: 1600 } }, 1600);
+    f.part(
+      "root",
+      mInterrupted,
+      {
+        type: "compaction",
+        operationId: "op-interrupted",
+        timelineStatus: "interrupted",
+        compactBoundary: { trigger: "auto", summaryMessageIds: [m1] }
+      },
+      1600
+    );
+    // Referenced by a surviving compactBoundary.summaryMessageIds: excluded from turns and prompts.
+    const m2 = f.message("root", { role: "user", time: { created: 2000 } }, 2000);
+    f.part("root", m2, { type: "text", text: "boundary summary" }, 2000);
+    const m3 = f.message("root", { role: "user", time: { created: 2500 } }, 2500);
+    f.part(
+      "root",
+      m3,
+      {
+        type: "compaction",
+        operationId: "op-1",
+        compactBoundary: {
+          trigger: "auto",
+          preCompactTokenCount: 1200,
+          postCompactTokenCount: 300,
+          summaryMessageIds: [m2]
+        }
+      },
+      2500
+    );
+    // Referenced by top-level summaryMessageId: excluded from turns and prompts.
+    const m4 = f.message("root", { role: "user", time: { created: 3000 } }, 3000);
+    f.part("root", m4, { type: "text", text: "top-level summary" }, 3000);
+    const m5 = f.message("root", { role: "user", time: { created: 3500 } }, 3500);
+    f.part("root", m5, { type: "compaction", trigger: "manual", summaryMessageId: m4 }, 3500);
+    // Real follow-up after summaries.
+    const m6 = f.message("root", { role: "user", time: { created: 4000 } }, 4000);
+    f.part("root", m6, { type: "text", text: "follow up" }, 4000);
+
+    const transcript = await f.parity({ limit: 3, maxChars: 40 });
+    expect(foldTranscript(transcript)).toMatchObject({ turns: 3, compactions: 2 });
+    expect(sessionPrompts(transcript, { limit: 3, maxChars: 40 })).toEqual([
+      { text: "real first prompt" },
+      { text: "interrupted ref" },
+      { text: "follow up" }
+    ]);
+  });
 });

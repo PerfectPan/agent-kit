@@ -5,6 +5,7 @@ import {
   baseEvent,
   createTranscript
 } from "../../../domain/transcript/factories/transcript-event.js";
+import { shadowBefore } from "../../../domain/transcript/services/compaction-shadowing.js";
 import { assignSeq } from "../../../domain/transcript/services/event-ordering.js";
 import { detectEventCapabilities } from "../../../domain/transcript/services/fold-transcript.js";
 import { promptSnapshot, snapshotHasSystemPrompt } from "../../../domain/transcript/services/prompt-snapshot.js";
@@ -27,7 +28,13 @@ import {
   sqliteSource,
   type TranslateState
 } from "./sqlite-emit.js";
-import { type Compaction, compactionSourceKey, partOf, recordMessageCompaction } from "./sqlite-parts.js";
+import {
+  type Compaction,
+  type CompactionMeta,
+  compactionSourceKey,
+  partOf,
+  recordMessageCompaction
+} from "./sqlite-parts.js";
 import { parseJson, type PartRow, type SessionRows, type TableNames } from "./sqlite-queries.js";
 import type { SqliteSessionLayout } from "./sqlite.js";
 
@@ -207,6 +214,98 @@ function translateMessageRow(
   }
 }
 
+interface EventMessageInfo {
+  readonly msgId: string;
+  readonly msgIdx: number;
+}
+
+function linkSummaryMessages(
+  events: readonly TranscriptEvent[],
+  compactionEvent: TranscriptEvent,
+  summarySet: ReadonlySet<string>,
+  eventMessage: ReadonlyMap<TranscriptEvent, EventMessageInfo>
+): void {
+  let firstSummary: TranscriptEvent | undefined;
+  let firstAny: TranscriptEvent | undefined;
+  for (const candidate of events) {
+    const msgId = eventMessage.get(candidate)?.msgId;
+    if (msgId === undefined || !summarySet.has(msgId)) {
+      continue;
+    }
+    firstAny ??= candidate;
+    if (candidate.kind !== "request") {
+      firstSummary ??= candidate;
+    }
+    if (candidate.kind === "user") {
+      candidate.payload.compactSummary = true;
+    }
+  }
+  const chosen = firstSummary ?? firstAny;
+  if (chosen !== undefined && compactionEvent.kind === "compaction") {
+    compactionEvent.payload.summaryEventId ??= chosen.id;
+  }
+}
+
+function keptRangeFor(
+  meta: CompactionMeta | undefined,
+  compactionMsgIdx: number | undefined,
+  messageIndex: ReadonlyMap<string, number>
+): { readonly start: number; readonly end: number } | undefined {
+  if (meta === undefined || compactionMsgIdx === undefined) {
+    return undefined;
+  }
+  const headIdx = meta.preservedHeadId !== undefined ? messageIndex.get(meta.preservedHeadId) : undefined;
+  if (headIdx !== undefined && headIdx < compactionMsgIdx) {
+    const tailIdx = meta.preservedTailId !== undefined ? messageIndex.get(meta.preservedTailId) : undefined;
+    return { start: headIdx, end: tailIdx !== undefined && tailIdx >= headIdx ? tailIdx : compactionMsgIdx };
+  }
+  const keepIdx =
+    (meta.keepId !== undefined ? messageIndex.get(meta.keepId) : undefined) ??
+    (meta.tailStartId !== undefined ? messageIndex.get(meta.tailStartId) : undefined);
+  if (keepIdx !== undefined && keepIdx < compactionMsgIdx) {
+    return { start: keepIdx, end: Number.POSITIVE_INFINITY };
+  }
+  return undefined;
+}
+
+function applyCompactionShadowing(
+  events: readonly TranscriptEvent[],
+  metaBySource: ReadonlyMap<string, CompactionMeta>,
+  eventMessage: ReadonlyMap<TranscriptEvent, EventMessageInfo>,
+  messageIndex: ReadonlyMap<string, number>
+): void {
+  for (const event of events) {
+    if (event.kind !== "compaction") {
+      continue;
+    }
+    const meta = metaBySource.get(compactionSourceKey(event.source.sqlite!.table, event.source.sqlite!.rowid));
+    const summarySet =
+      meta?.summaryMessageIds !== undefined && meta.summaryMessageIds.length > 0
+        ? new Set(meta.summaryMessageIds)
+        : undefined;
+    if (summarySet !== undefined) {
+      linkSummaryMessages(events, event, summarySet, eventMessage);
+    }
+    const range = keptRangeFor(meta, eventMessage.get(event)?.msgIdx, messageIndex);
+    shadowBefore(events, event, (earlier) => {
+      if (promptSnapshot(earlier)) {
+        return true;
+      }
+      if (event.requestId !== undefined && earlier.requestId === event.requestId) {
+        return true;
+      }
+      const info = eventMessage.get(earlier);
+      if (info === undefined) {
+        return false;
+      }
+      if (summarySet !== undefined && summarySet.has(info.msgId)) {
+        return true;
+      }
+      return range !== undefined && info.msgIdx >= range.start && info.msgIdx <= range.end;
+    });
+  }
+}
+
 export function translateSqliteSession(
   layout: SqliteSessionLayout,
   tables: TableNames,
@@ -225,6 +324,8 @@ export function translateSqliteSession(
     line: firstLine + 1
   };
   const partsByMessage = groupPartsByMessage(rows.parts);
+  const eventMessage = new Map<TranscriptEvent, EventMessageInfo>();
+  const messageIndex = new Map<string, number>();
 
   state.skipped.push({
     reason: "session-header",
@@ -236,8 +337,13 @@ export function translateSqliteSession(
   // later snapshot replaces an earlier one.
   const systemPrompt = emitPromptSnapshots(state, rows.entries);
 
-  for (const messageRow of rows.messages) {
+  for (const [msgIdx, messageRow] of rows.messages.entries()) {
+    messageIndex.set(messageRow.id, msgIdx);
+    const before = state.events.length;
     translateMessageRow(state, messageRow, partsByMessage, skipInherited);
+    for (let index = before; index < state.events.length; index++) {
+      eventMessage.set(state.events[index]!, { msgId: messageRow.id, msgIdx });
+    }
   }
 
   // A part no message consumed — its message row is missing, or the row was skipped before its parts (invalid
@@ -247,17 +353,20 @@ export function translateSqliteSession(
     skipParts(state, parts, "orphaned-part");
   }
 
-  const selectedCompactions = new Set(Array.from(state.compactions.values(), (compaction) => compaction.sourceKey));
+  const metaBySource = new Map<string, CompactionMeta>(
+    Array.from(state.compactions.values(), (compaction) => [compaction.sourceKey, compaction.meta])
+  );
   const events = state.events.filter((event) => {
     if (
       event.kind !== "compaction" ||
-      selectedCompactions.has(compactionSourceKey(event.source.sqlite!.table, event.source.sqlite!.rowid))
+      metaBySource.has(compactionSourceKey(event.source.sqlite!.table, event.source.sqlite!.rowid))
     ) {
       return true;
     }
     skipRow(state, event.source, "duplicate-compaction");
     return false;
   });
+  applyCompactionShadowing(events, metaBySource, eventMessage, messageIndex);
   assignSeq(events);
   const session: TranscriptSession = definedFields({
     id: rows.session.id,

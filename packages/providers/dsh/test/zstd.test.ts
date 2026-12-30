@@ -8,6 +8,8 @@ import { readOriginal, type SessionPlatform } from "@rivus/agent-kit-sessions/pu
 import { createMemoryPlatform } from "@rivus/agent-kit-testing/public";
 import { createNodePlatform } from "@rivus/agent-kit-platform-node/public";
 import { dshSessionAdapter } from "../src/sessions.js";
+import { readDshHead } from "../src/records/zstd.js";
+import { previewDshText } from "../src/sessions/preview.js";
 
 const plain = fileURLToPath(new URL("fixtures/sessions/conformance/plain/session.v4.jsonl", import.meta.url));
 
@@ -169,5 +171,124 @@ describe("dsh zstd logs on the Node platform", () => {
       ok: false,
       error: { _tag: "ReadFailed" }
     });
+  });
+});
+
+describe("readDshHead decoded-prefix cap", () => {
+  const header = JSON.stringify({
+    type: "session",
+    version: 4,
+    id: "child-large",
+    createdAt: 1767225600000,
+    cwd: "/work/project",
+    origin: "subagent"
+  });
+  const titleLine = JSON.stringify({
+    type: "session/title",
+    seq: 1,
+    time: 1767225600100,
+    data: { title: "Worker task" }
+  });
+  const largePayload = JSON.stringify({
+    type: "user/message",
+    seq: 2,
+    time: 1767225600200,
+    data: { role: "user", content: [{ type: "text", text: "x".repeat(80 * 1024) }], source: { kind: "user" } }
+  });
+
+  it.skipIf(typeof zlib.zstdCompressSync !== "function")(
+    "recovers header and title from a multi-frame compressed head whose decoded text exceeds 64 KiB",
+    async () => {
+      const bytes = Buffer.concat([
+        zlib.zstdCompressSync(`${header}\n`),
+        zlib.zstdCompressSync(`${titleLine}\n`),
+        zlib.zstdCompressSync(`${largePayload}\n`)
+      ]);
+      const path = "/logs/session.v4.jsonl.zstd";
+      const memory = createMemoryPlatform({ files: { [path]: bytes } });
+      const platform = { ...createNodePlatform(), fs: memory.fs };
+
+      const head = await readDshHead(platform, path, bytes.length);
+      expect(head !== undefined && "text" in head).toBe(true);
+      if (head === undefined || !("text" in head)) {
+        return;
+      }
+      expect(new TextEncoder().encode(head.text).byteLength).toBeLessThanOrEqual(64 * 1024);
+      expect(head.text.endsWith("\n")).toBe(true);
+      expect(previewDshText(head.text)).toMatchObject({
+        sessionId: "child-large",
+        startedAt: 1767225600000,
+        cwd: "/work/project",
+        origin: "subagent",
+        title: "Worker task"
+      });
+    }
+  );
+
+  it.skipIf(typeof zlib.zstdCompressSync !== "function")(
+    "recovers complete lines from a single frame decoding past 64 KiB and stops reading further frames",
+    async () => {
+      const firstFrame = zlib.zstdCompressSync(`${header}\n${titleLine}\n${largePayload}\n`);
+      const secondFrame = zlib.zstdCompressSync(`${titleLine}\n`);
+      const bytes = Buffer.concat([firstFrame, secondFrame]);
+      const path = "/logs/session.v4.jsonl.zstd";
+      const memory = createMemoryPlatform({ files: { [path]: bytes } });
+      const node = createNodePlatform();
+      const decompress = vi.fn<NonNullable<SessionPlatform["decompress"]>>((codec, input) =>
+        node.decompress!(codec, input)
+      );
+
+      const head = await readDshHead({ fs: memory.fs, decompress }, path, bytes.length);
+      expect(decompress).toHaveBeenCalledTimes(1);
+      expect(head !== undefined && "text" in head).toBe(true);
+      if (head === undefined || !("text" in head)) {
+        return;
+      }
+      expect(new TextEncoder().encode(head.text).byteLength).toBeLessThanOrEqual(64 * 1024);
+      expect(previewDshText(head.text)).toMatchObject({
+        sessionId: "child-large",
+        startedAt: 1767225600000,
+        cwd: "/work/project",
+        origin: "subagent",
+        title: "Worker task"
+      });
+    }
+  );
+
+  it("cuts at a newline on UTF-8 bytes without splitting multi-byte characters", async () => {
+    const line1 = `${header}\n`;
+    const multibyteTail = JSON.stringify({
+      type: "user/message",
+      seq: 1,
+      time: 1767225600200,
+      data: { role: "user", content: [{ type: "text", text: "界".repeat(25 * 1024) }], source: { kind: "user" } }
+    });
+    const decoded = new TextEncoder().encode(`${line1}${multibyteTail}\n`);
+    expect(decoded.byteLength).toBeGreaterThan(64 * 1024);
+
+    // Minimal valid zstd frame wrapping a raw 1-byte block so scanDshFrames accepts it.
+    const frame = Buffer.from([0x28, 0xb5, 0x2f, 0xfd, 0x20, 0x01, 0x09, 0x00, 0x00, 0x0a]);
+    const path = "/logs/session.v4.jsonl.zstd";
+    const memory = createMemoryPlatform({ files: { [path]: frame } });
+    const decompress = vi.fn<NonNullable<SessionPlatform["decompress"]>>(() => decoded);
+
+    const head = await readDshHead({ fs: memory.fs, decompress }, path, frame.length);
+    expect(head).toEqual({ text: line1 });
+    expect(previewDshText(head !== undefined && "text" in head ? head.text : "")).toMatchObject({
+      sessionId: "child-large",
+      startedAt: 1767225600000,
+      cwd: "/work/project",
+      origin: "subagent"
+    });
+  });
+
+  it("returns { zstd: true } when no complete non-empty line fits in 64 KiB", async () => {
+    const decoded = new TextEncoder().encode(`\n${"a".repeat(70 * 1024)}\n`);
+    const frame = Buffer.from([0x28, 0xb5, 0x2f, 0xfd, 0x20, 0x01, 0x09, 0x00, 0x00, 0x0a]);
+    const path = "/logs/session.v4.jsonl.zstd";
+    const memory = createMemoryPlatform({ files: { [path]: frame } });
+    const decompress = vi.fn<NonNullable<SessionPlatform["decompress"]>>(() => decoded);
+
+    expect(await readDshHead({ fs: memory.fs, decompress }, path, frame.length)).toEqual({ zstd: true });
   });
 });

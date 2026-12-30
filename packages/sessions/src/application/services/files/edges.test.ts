@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import type { SessionPlatform } from "../../spi.js";
-import { EDGE_BYTES, edgeRecords, readEdges, readEdgesResult } from "./edges.js";
+import { EDGE_BYTES, edgeRecords, headRecords, readEdges, readEdgesResult } from "./edges.js";
 
 function bytesPlatform(file: Uint8Array, reads: { start: number; end: number }[] = []): SessionPlatform {
   return {
@@ -80,6 +80,35 @@ describe("readEdges", () => {
     const text = ['{"n":0}', "[0]", "5", '"s"', "null", "{cut", ""].join("\n");
     const edges = await readEdges(bytesPlatform(new TextEncoder().encode(text)), "session.jsonl");
     expect(edgeRecords(edges!)).toEqual([{ n: 0 }]);
+  });
+});
+
+describe("headRecords", () => {
+  it("returns all JSON object records for a whole file", async () => {
+    const text = '{"n":0}\n{"n":1}';
+    const edges = await readEdges(bytesPlatform(new TextEncoder().encode(text)), "session.jsonl");
+    expect(edges?.whole).toBe(true);
+    expect(headRecords(edges!)).toEqual([{ n: 0 }, { n: 1 }]);
+  });
+
+  it("returns only complete head records for a truncated file and ignores tail records", async () => {
+    const { file } = jsonl(300 * 1024, 100 * 1024);
+    const edges = await readEdges(bytesPlatform(file), "session.jsonl");
+    expect(edges?.whole).toBe(false);
+    const head = headRecords(edges!);
+    const both = edgeRecords(edges!);
+    expect(head.length).toBeGreaterThan(0);
+    expect(head.length).toBeLessThan(both.length);
+    expect(head[0]?.n).toBe(0);
+    expect(head.at(-1)?.n).toBe(64);
+    expect(both.at(-1)?.n).not.toBe(head.at(-1)?.n);
+  });
+
+  it("returns an empty list when the first line spans past the head buffer", async () => {
+    const file = new TextEncoder().encode(`${paddedLine(0, EDGE_BYTES + 1000)}\n{"n":1}\n`);
+    const edges = await readEdges(bytesPlatform(file), "session.jsonl");
+    expect(edges?.whole).toBe(false);
+    expect(headRecords(edges!)).toEqual([]);
   });
 });
 

@@ -1,7 +1,14 @@
 /** Interfaces and shared helpers for provider implementations. */
 export { discoverSessions } from "./application/services/discover-sessions.js";
 export { mergeLanes } from "./application/services/session-adapters/lane-merge.js";
-export { EDGE_BYTES, edgeRecords, readEdges, readEdgesResult } from "./application/services/files/edges.js";
+export {
+  type FileEdges,
+  EDGE_BYTES,
+  edgeRecords,
+  headRecords,
+  readEdges,
+  readEdgesResult
+} from "./application/services/files/edges.js";
 export { sessionHead } from "./domain/session/factories/session-head.js";
 export {
   catchIoFailure,
@@ -170,7 +177,7 @@ export {
   mergeByTime,
   mergeByTimeStream
 } from "./domain/transcript/services/event-ordering.js";
-export { noteTimeRange, timeOf } from "./lib/time.js";
+export { noteEventsTimeRange, noteTimeRange, timeOf } from "./lib/time.js";
 export {
   latestSnapshot,
   promptSnapshot,

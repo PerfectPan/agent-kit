@@ -3,6 +3,7 @@ import {
   baseEvent,
   finalizeTranscriptEvents,
   lineId,
+  noteEventsTimeRange,
   shadowBefore,
   skipRecord,
   type ParsedTranscript,
@@ -21,9 +22,10 @@ import {
 } from "../records.js";
 import { AGY_CAPABILITIES } from "./capabilities.js";
 
-interface AgyStep {
+export interface AgyStep {
   readonly ok: true;
   readonly parts: readonly TranscriptEventBody[];
+  readonly ts: number | undefined;
 }
 
 /** A subagent conversation an `invoke_subagent` result on this lane created, and the call that created it. */
@@ -161,13 +163,16 @@ export function createAgyTranslation({
         if (retain) {
           skipRecord(skipped, record, "invalid-shape");
         }
-        return { ok: true, parts: [] };
+        return { ok: true, parts: [], ts: undefined };
       }
       const stepModel = step.model !== undefined && step.model.length > 0 ? step.model : undefined;
       if (stepModel !== undefined) {
         lastModel = stepModel;
       }
-      const ts = agyRecordTime(step) ?? 0;
+      const recordedTime = agyRecordTime(step);
+      const validTime =
+        recordedTime !== undefined && recordedTime > 0 && Number.isFinite(recordedTime) ? recordedTime : undefined;
+      const ts = validTime ?? 0;
       const parts: TranscriptEventBody[] = [];
       let partIndex = 0;
       const eventId = (): string => `${idPrefix}${lineId(record, partIndex)}`;
@@ -249,13 +254,19 @@ export function createAgyTranslation({
         }
       }
 
-      return { ok: true, parts };
+      return { ok: true, parts, ts: validTime };
     },
 
     finish(session, agents): ParsedTranscript {
+      const timeRange: { startedAt?: number; lastAt?: number } = {};
+      noteEventsTimeRange(timeRange, events);
       finalizeTranscriptEvents(events);
       return {
-        session,
+        session: definedFields({
+          ...session,
+          startedAt: session.startedAt ?? timeRange.startedAt,
+          endedAt: session.endedAt ?? timeRange.lastAt
+        }),
         agents,
         events,
         skipped

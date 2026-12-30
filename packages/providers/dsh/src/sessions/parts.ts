@@ -24,7 +24,7 @@ import {
   dshHeaderOf,
   dshHookInvokedOf,
   dshHookResultOf,
-  dshRequestDurationMs,
+  dshRequestSpan,
   dshSubagentCatalogOf,
   dshTakeStepStart,
   dshUsageOf
@@ -231,7 +231,7 @@ export function emitDshAssistant(
   const message = assistant?.message;
   const usage = dshUsageOf(assistant?.usage);
   const stepStart = dshTakeStepStart(stepStarts, assistant?.turn, assistant?.step);
-  const durationMs = dshRequestDurationMs(stepStart, assistant);
+  const span = dshRequestSpan(stepStart, assistant);
   const requestId = eventId(record, 0);
   const requestKey = `request:${requestId}`;
   const request: RequestPayload = definedFields({
@@ -239,7 +239,8 @@ export function emitDshAssistant(
     model: message?.source?.model ?? model,
     responseId: message?.id,
     usage,
-    durationMs
+    startedAt: span?.startedAt,
+    durationMs: span?.durationMs
   });
   emit(baseEvent(record, "request", request, eventFields(record, ts, 0, requestKey)));
   let index = 1;

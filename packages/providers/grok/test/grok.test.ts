@@ -193,9 +193,15 @@ describe("grok translation", () => {
       id: "child-1",
       parentId: "main",
       title: "Look around",
-      spawnEventId: spawned?.id
+      spawnEventId: spawned?.id,
+      unavailable: true
     });
-    expect(transcript.agents).toContainEqual({ id: "meta-only", parentId: "main", title: "From meta" });
+    expect(transcript.agents).toContainEqual({
+      id: "meta-only",
+      parentId: "main",
+      title: "From meta",
+      unavailable: true
+    });
     expect(transcript.agents.find((lane) => lane.id === "main")?.spawnEventId).toBeUndefined();
     expect(transcript.events.filter((event) => event.kind === "system").map((event) => event.payload.type)).toEqual([
       "subagent_spawned",

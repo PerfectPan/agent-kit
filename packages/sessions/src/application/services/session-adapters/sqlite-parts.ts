@@ -19,6 +19,20 @@ const ToolErrorObject = z.looseObject({
   message: z.string()
 });
 
+const CompactBoundary = z.looseObject({
+  trigger: lenient(z.string()),
+  preCompactTokenCount: lenient(TokenCount),
+  postCompactTokenCount: lenient(TokenCount),
+  truePostCompactTokenCount: lenient(TokenCount),
+  preservedSegment: lenient(
+    z.looseObject({
+      headMessageId: lenient(z.string()),
+      tailMessageId: lenient(z.string())
+    })
+  ),
+  summaryMessageIds: lenient(z.array(lenient(z.string())))
+});
+
 const PartData = z.looseObject({
   type: z.string(),
   id: lenient(z.string()),
@@ -30,13 +44,12 @@ const PartData = z.looseObject({
   trigger: lenient(z.string()),
   operationId: lenient(z.string()),
   timelineStatus: lenient(z.string()),
+  summaryMessageId: lenient(z.string()),
+  tail_start_id: lenient(z.string()),
   preCompactTokenCount: lenient(TokenCount),
-  compactBoundary: lenient(
-    z.object({
-      trigger: lenient(z.string()),
-      preCompactTokenCount: lenient(TokenCount)
-    })
-  ),
+  postCompactTokenCount: lenient(TokenCount),
+  truePostCompactTokenCount: lenient(TokenCount),
+  compactBoundary: lenient(CompactBoundary),
   state: lenient(
     z.looseObject({
       status: lenient(z.string()),
@@ -62,8 +75,22 @@ export interface SqliteSessionPart {
   trigger?: string;
   operationId?: string;
   timelineStatus?: string;
+  summaryMessageId?: string;
+  tail_start_id?: string;
   preCompactTokenCount?: number;
-  compactBoundary?: { trigger?: string; preCompactTokenCount?: number };
+  postCompactTokenCount?: number;
+  truePostCompactTokenCount?: number;
+  compactBoundary?: {
+    trigger?: string;
+    preCompactTokenCount?: number;
+    postCompactTokenCount?: number;
+    truePostCompactTokenCount?: number;
+    preservedSegment?: {
+      headMessageId?: string;
+      tailMessageId?: string;
+    };
+    summaryMessageIds?: (string | undefined)[];
+  };
   state?: {
     status?: string;
     input?: unknown;
@@ -118,11 +145,39 @@ export function compactionSourceKey(table: string, rowid: number): string {
   return `${table}:${rowid}`;
 }
 
+/** Shadowing boundary references resolved against `rows.messages` after duplicate compaction filtering. */
+export interface CompactionMeta {
+  readonly keepId?: string | undefined;
+  readonly tailStartId?: string | undefined;
+  readonly preservedHeadId?: string | undefined;
+  readonly preservedTailId?: string | undefined;
+  readonly summaryMessageIds?: readonly string[] | undefined;
+}
+
 /** One compaction a session names, kept until the walk selects one per operation. */
 export interface Compaction {
   sourceKey: string;
   priority: number;
   payload: CompactionPayload;
+  meta: CompactionMeta;
+}
+
+function compactionMetaOf(part: SqliteSessionPart): CompactionMeta {
+  const boundarySummaryIds = part.compactBoundary?.summaryMessageIds?.filter(
+    (id): id is string => id !== undefined && id !== ""
+  );
+  const summaryMessageIds =
+    boundarySummaryIds !== undefined && boundarySummaryIds.length > 0
+      ? boundarySummaryIds
+      : part.summaryMessageId
+        ? [part.summaryMessageId]
+        : undefined;
+  return definedFields({
+    tailStartId: part.tail_start_id || undefined,
+    preservedHeadId: part.compactBoundary?.preservedSegment?.headMessageId || undefined,
+    preservedTailId: part.compactBoundary?.preservedSegment?.tailMessageId || undefined,
+    summaryMessageIds
+  });
 }
 
 function compactionTrigger(part: SqliteSessionPart): CompactionPayload["trigger"] {
@@ -149,16 +204,22 @@ export function rememberCompaction(
   if (part.timelineStatus !== undefined && part.timelineStatus !== "completed") {
     return undefined;
   }
+  const postTokens =
+    part.compactBoundary?.truePostCompactTokenCount ??
+    part.compactBoundary?.postCompactTokenCount ??
+    part.truePostCompactTokenCount ??
+    part.postCompactTokenCount;
   const payload: CompactionPayload = definedFields({
     trigger: compactionTrigger(part),
-    preTokens: part.compactBoundary?.preCompactTokenCount ?? part.preCompactTokenCount
+    preTokens: part.compactBoundary?.preCompactTokenCount ?? part.preCompactTokenCount,
+    postTokens
   });
   const key = part.operationId ? `operation:${part.operationId}` : `row:${sourceKey}`;
   const priority =
     part.compactBoundary !== undefined ? 3 : role === "user" ? 2 : part.timelineStatus === undefined ? 1 : 0;
   const previous = compactions.get(key);
   if (previous === undefined || priority > previous.priority) {
-    compactions.set(key, { sourceKey, priority, payload });
+    compactions.set(key, { sourceKey, priority, payload, meta: compactionMetaOf(part) });
   }
   return payload;
 }
@@ -168,13 +229,20 @@ export function recordMessageCompaction(
   compactions: Map<string, Compaction>,
   table: string,
   rowid: number,
-  compaction: { readonly trigger?: CompactionPayload["trigger"] | undefined; readonly preTokens?: number | undefined }
+  compaction: {
+    readonly trigger?: CompactionPayload["trigger"] | undefined;
+    readonly preTokens?: number | undefined;
+    readonly summary?: string | undefined;
+    readonly keepId?: string | undefined;
+  }
 ): { readonly sourceKey: string; readonly payload: CompactionPayload } {
   const sourceKey = compactionSourceKey(table, rowid);
   const payload: CompactionPayload = definedFields({
     trigger: compaction.trigger,
-    preTokens: compaction.preTokens
+    preTokens: compaction.preTokens,
+    summary: compaction.summary
   });
-  compactions.set(`row:${sourceKey}`, { sourceKey, priority: 3, payload });
+  const meta: CompactionMeta = definedFields({ keepId: compaction.keepId || undefined });
+  compactions.set(`row:${sourceKey}`, { sourceKey, priority: 3, payload, meta });
   return { sourceKey, payload };
 }

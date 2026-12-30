@@ -10,6 +10,7 @@ import {
   type Lane,
   listSubdirectory,
   type LoadOptions,
+  noteEventsTimeRange,
   readEdgesResult,
   edgeRecords,
   readJsonlRecords,
@@ -129,6 +130,18 @@ async function subagentWirePaths(
     .map((id) => ({ id, path: `${sessionDir}/agents/${id}/wire.jsonl` }));
 }
 
+function withKimiSessionTimes(
+  session: Transcript["session"],
+  state: KimiStateValue | undefined,
+  eventTimeRange: { readonly startedAt?: number; readonly lastAt?: number }
+): Transcript["session"] {
+  return definedFields({
+    ...session,
+    startedAt: state?.createdAt ?? eventTimeRange.startedAt,
+    endedAt: state?.updatedAt ?? eventTimeRange.lastAt
+  });
+}
+
 async function loadKimi(
   platform: SessionPlatform,
   ref: SessionRef,
@@ -163,6 +176,9 @@ async function loadKimi(
   // the main wire decides the session's generation, and a partial transcript beats a failed one.
   const lanes: Lane[] = [{ id: KIMI_ID }];
   const laneEvents: TranscriptEvent[][] = [translation.events];
+  const eventTimeRange: { startedAt?: number; lastAt?: number } = {};
+  // Capture recorded event timestamps before `finish` runs `inheritTimes`, which seeds a sentinel `1` on empty clocks.
+  noteEventsTimeRange(eventTimeRange, translation.events);
   const skipped = [...records.skipped];
   const spawnEvents = new Map(translation.spawns);
   for (const wire of await subagentWirePaths(platform, sessionDir, options.signal)) {
@@ -177,6 +193,7 @@ async function loadKimi(
     if (!stepRecords(subTranslation, read.value)) {
       continue;
     }
+    noteEventsTimeRange(eventTimeRange, subTranslation.events);
     const subParsed = subTranslation.finish({ id: wire.id }, []);
     const events = subParsed.events;
     for (const event of events) {
@@ -213,12 +230,14 @@ async function loadKimi(
     }
   }
   assignSeq(events);
+  const session = withKimiSessionTimes(parsed.session, state, eventTimeRange);
   // Lines that were never JSON never became records, so only this merge accounts for them; the translations' own
   // skips cover the records that produced no event. Both lists carry their records' source pointers.
   options.signal?.throwIfAborted();
   return ok(
-    createTranscript(KIMI_ID, kimiCapabilities(parsed.session, events), {
+    createTranscript(KIMI_ID, kimiCapabilities(session, events), {
       ...parsed,
+      session,
       events,
       agents: lanes,
       skipped: [...skipped, ...parsed.skipped]

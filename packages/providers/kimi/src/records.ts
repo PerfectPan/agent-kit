@@ -101,6 +101,7 @@ export interface KimiLoopEventValue {
   finishReason?: string;
   usage?: KimiUsageValue;
   messageId?: string;
+  model?: string;
   [field: string]: unknown;
 }
 
@@ -121,7 +122,8 @@ const KimiLoopEvent = z.looseObject({
   ),
   finishReason: lenient(z.optional(z.string())),
   usage: lenient(z.optional(KimiUsage)),
-  messageId: lenient(z.optional(z.string()))
+  messageId: lenient(z.optional(z.string())),
+  model: lenient(z.optional(z.string()))
 });
 
 /** A `context.append_loop_event` record's inner event; `undefined` for anything else. */

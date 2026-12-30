@@ -44,8 +44,17 @@ function applyFirstPrompt(
   }
 }
 
+export interface PreviewCodexOptions {
+  /** Whether records may supply `firstPrompt`. False for records from a disconnected file tail. */
+  readonly allowFirstPrompt?: boolean;
+}
+
 /** The first prompt follows the turn rule: the first user message that is not text Codex injected. */
-export function previewCodexRecords(records: readonly Record<string, unknown>[]): SessionPreview {
+export function previewCodexRecords(
+  records: readonly Record<string, unknown>[],
+  options: PreviewCodexOptions = {}
+): SessionPreview {
+  const allowFirstPrompt = options.allowFirstPrompt ?? true;
   const preview: SessionPreview = {};
   for (const value of records) {
     const rec = z.safeParse(PreviewRecord, value).data;
@@ -58,7 +67,9 @@ export function previewCodexRecords(records: readonly Record<string, unknown>[])
     if (rec?.type === "session_meta") {
       applySessionMeta(preview, payload);
     }
-    applyFirstPrompt(preview, rec?.type === "response_item" ? payload : rec);
+    if (allowFirstPrompt) {
+      applyFirstPrompt(preview, rec?.type === "response_item" ? payload : rec);
+    }
   }
   return preview;
 }

@@ -93,3 +93,98 @@ describe("kimi discover below its work directories", () => {
     expect(heads).toEqual([wireOf("session_demo-1"), wireOf("session_demo-3"), copy]);
   });
 });
+
+describe("kimi load session timestamps", () => {
+  it("populates startedAt and endedAt from state.json when present", async () => {
+    const statePath = `${work}/session_demo-1/state.json`;
+    const platform = createMemoryPlatform({
+      files: {
+        ...files,
+        [statePath]: JSON.stringify({
+          id: "session_demo-1",
+          cwd: "/work/demo",
+          createdAt: 1794535200000,
+          updatedAt: 1794535299000,
+          title: "With state"
+        })
+      }
+    });
+    const loaded = await kimiSessionAdapter.load(platform, { agent: "kimi", path: wireOf("session_demo-1") });
+    expect(loaded.ok).toBe(true);
+    if (!loaded.ok) {
+      return;
+    }
+    expect(loaded.value.session.startedAt).toBe(1794535200000);
+    expect(loaded.value.session.endedAt).toBe(1794535299000);
+  });
+
+  it("falls back to min/max positive recorded event timestamps when state.json is absent", async () => {
+    const loaded = await kimiSessionAdapter.load(base, { agent: "kimi", path: wireOf("session_demo-1") });
+    expect(loaded.ok).toBe(true);
+    if (!loaded.ok) {
+      return;
+    }
+    const positiveTimes = loaded.value.events.map((event) => event.ts).filter((ts) => ts > 0);
+    expect(positiveTimes.length).toBeGreaterThan(0);
+    expect(loaded.value.session.startedAt).toBe(Math.min(...positiveTimes));
+    expect(loaded.value.session.endedAt).toBe(Math.max(...positiveTimes));
+  });
+
+  it("omits startedAt and endedAt when state.json is absent and no events carry timestamps", async () => {
+    const untimestampedWire = `${work}/session_no_time/agents/main/wire.jsonl`;
+    const platform = createMemoryPlatform({
+      files: {
+        [untimestampedWire]: [
+          JSON.stringify({ type: "metadata", protocol_version: "1.5" }),
+          JSON.stringify({
+            type: "context.append_message",
+            agentId: "main",
+            message: { role: "user", content: [{ type: "text", text: "hi" }], id: "m1", origin: { kind: "user" } }
+          })
+        ].join("\n")
+      }
+    });
+    const loaded = await kimiSessionAdapter.load(platform, { agent: "kimi", path: untimestampedWire });
+    expect(loaded.ok).toBe(true);
+    if (!loaded.ok) {
+      return;
+    }
+    expect(loaded.value.session.startedAt).toBeUndefined();
+    expect(loaded.value.session.endedAt).toBeUndefined();
+    expect("startedAt" in loaded.value.session).toBe(false);
+    expect("endedAt" in loaded.value.session).toBe(false);
+  });
+
+  it("uses main event timestamps instead of inheritTimes sentinel 1 when a subagent has no timestamps", async () => {
+    const mainWire = `${work}/session_mixed_time/agents/main/wire.jsonl`;
+    const subWire = `${work}/session_mixed_time/agents/sub1/wire.jsonl`;
+    const platform = createMemoryPlatform({
+      files: {
+        [mainWire]: [
+          JSON.stringify({ type: "metadata", protocol_version: "1.5" }),
+          JSON.stringify({
+            type: "context.append_message",
+            agentId: "main",
+            message: { role: "user", content: [{ type: "text", text: "hello" }], id: "m1", origin: { kind: "user" } },
+            time: 1794535208221
+          })
+        ].join("\n"),
+        [subWire]: [
+          JSON.stringify({ type: "metadata", protocol_version: "1.5" }),
+          JSON.stringify({
+            type: "context.append_message",
+            agentId: "sub1",
+            message: { role: "user", content: [{ type: "text", text: "child" }], id: "s1", origin: { kind: "user" } }
+          })
+        ].join("\n")
+      }
+    });
+    const loaded = await kimiSessionAdapter.load(platform, { agent: "kimi", path: mainWire });
+    expect(loaded.ok).toBe(true);
+    if (!loaded.ok) {
+      return;
+    }
+    expect(loaded.value.session.startedAt).toBe(1794535208221);
+    expect(loaded.value.session.endedAt).toBe(1794535208221);
+  });
+});

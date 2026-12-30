@@ -5,7 +5,9 @@ import { contentText, entryOf, headerOf } from "../records.js";
 export function previewAuggie(records: readonly Record<string, unknown>[]): SessionPreview {
   const header = records.map(headerOf).find((value) => value !== undefined);
   const entries = records.map(entryOf).filter((value) => value !== undefined);
-  const timestamps = entries.map((entry) => timeOf(entry.timestamp)).filter((value) => value !== undefined);
+  const timestamps = entries
+    .map((entry) => timeOf(entry.timestamp) ?? timeOf(entry.message?.timestamp))
+    .filter((value) => value !== undefined);
   return definedFields({
     sessionId: header?.id,
     cwd: header?.cwd,

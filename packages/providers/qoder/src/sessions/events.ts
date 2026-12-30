@@ -4,6 +4,7 @@ import {
   finalizeTranscriptEvents,
   type HookPayload,
   lineId,
+  noteEventsTimeRange,
   pushRetainedEvent,
   shadowBefore,
   skipRecord,
@@ -394,6 +395,8 @@ export function createQoderTranslation({ retain }: { readonly retain: boolean })
     },
 
     finish(session): ParsedTranscript {
+      const timeRange: { startedAt?: number; lastAt?: number } = {};
+      noteEventsTimeRange(timeRange, events);
       finalizeTranscriptEvents(events);
       const agents: ParsedTranscript["agents"] = [
         { id: QODER_ID },
@@ -402,7 +405,9 @@ export function createQoderTranslation({ retain }: { readonly retain: boolean })
       return definedFields({
         session: definedFields({
           ...session,
-          cwd: session.cwd ?? sessionCwd
+          cwd: session.cwd ?? sessionCwd,
+          startedAt: session.startedAt ?? timeRange.startedAt,
+          endedAt: session.endedAt ?? timeRange.lastAt
         }),
         agentVersion,
         agents,

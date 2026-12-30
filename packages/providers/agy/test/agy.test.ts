@@ -19,6 +19,7 @@ import { agy } from "../src/identity.js";
 import { agyInstallAdapter } from "../src/install.js";
 import { agyConversationLocation, agySessionIdFromPath } from "../src/layout.js";
 import {
+  agyRecordTime,
   agyRelayedMessageSender,
   agyStepOf,
   agySubagentRoleOf,
@@ -100,8 +101,24 @@ describe("agy records and layout edge cases", () => {
     expect(agySubagentSpawnedOf('Created the following subagent:\n{"conversationId": ""}')).toBeUndefined();
     expect(agySubagentSpawnedOf('Created the following subagent:\n{"logAbsoluteUri": "file:///x"}')).toBeUndefined();
     expect(agySubagentRoleOf({ Prompt: "p", Role: "Reviewer", TypeName: "research" })).toBe("Reviewer");
+    expect(agySubagentRoleOf({ Prompt: "p", Role: '"Release Prep Reviewer"', TypeName: "research" })).toBe(
+      "Release Prep Reviewer"
+    );
+    expect(agySubagentRoleOf({ Prompt: "p", Role: '"  Quoted  "', TypeName: "research" })).toBe("Quoted");
+    expect(agySubagentRoleOf({ Prompt: "p", Role: '""', TypeName: "research" })).toBe("");
+    expect(agySubagentRoleOf({ Prompt: "p", Role: '"unterminated', TypeName: "research" })).toBe('"unterminated');
+    expect(agySubagentRoleOf({ Prompt: "p", Role: '"', TypeName: "research" })).toBe('"');
+    expect(agySubagentRoleOf({ Prompt: "p", Role: '"bad\ncontrol"', TypeName: "research" })).toBe('"bad\ncontrol"');
     expect(agySubagentRoleOf({ Prompt: "p", TypeName: "research" })).toBeUndefined();
     expect(agySubagentRoleOf("not an object")).toBeUndefined();
+  });
+
+  it("parses ISO created_at timestamps and returns undefined when missing or invalid", () => {
+    expect(agyRecordTime({ type: "USER_INPUT", created_at: "2026-11-18T10:00:05Z" })).toBe(
+      Date.parse("2026-11-18T10:00:05Z")
+    );
+    expect(agyRecordTime({ type: "USER_INPUT" })).toBeUndefined();
+    expect(agyRecordTime({ type: "USER_INPUT", created_at: "not-a-date" })).toBeUndefined();
   });
 
   it("tells a spawned conversation by the relayed message that is its first record", () => {
@@ -148,12 +165,9 @@ describe("agy subagent conversations", () => {
     expect(spawn?.id).toBe("transcript_full.jsonl:5:1");
     expect(capabilities).toContain("subagents");
 
-    // The subagent lane's events follow the root lane's, carry their lane and ids prefixed with it, and keep the
-    // file and line they came from.
-    const rootCount = events.filter((event) => event.agentId === undefined).length;
-    expect(rootCount).toBeGreaterThan(0);
-    const laneEvents = events.slice(rootCount);
-    expect(laneEvents.every((event) => event.agentId === "sub-1")).toBe(true);
+    // The subagent lane's events carry their lane and ids prefixed with it, keep the file and line they came from,
+    // and interleave chronologically between the parent's spawn result and its final turn.
+    const laneEvents = events.filter((event) => event.agentId === "sub-1");
     expect(laneEvents.map((event) => event.id)).toEqual([
       "sub-1:transcript_full.jsonl:1",
       "sub-1:transcript_full.jsonl:2",
@@ -164,11 +178,19 @@ describe("agy subagent conversations", () => {
       "sub-1:transcript_full.jsonl:4:1",
       "sub-1:transcript_full.jsonl:5"
     ]);
+    const spawnResultIndex = events.findIndex((event) => event.id === "transcript_full.jsonl:6");
+    const firstChildIndex = events.findIndex((event) => event.agentId === "sub-1");
+    const finalRootIndex = events.findIndex((event) => event.id === "transcript_full.jsonl:8");
+    expect(spawnResultIndex).toBeGreaterThanOrEqual(0);
+    expect(firstChildIndex).toBeGreaterThan(spawnResultIndex);
+    expect(firstChildIndex).toBeLessThan(finalRootIndex);
     expect(laneEvents[1]).toMatchObject({
       kind: "request",
       requestId: "sub-1:1",
       source: { file: `/agy/antigravity-cli/brain/sub-1/${LOGS}/transcript_full.jsonl`, line: 2 }
     });
+    expect(loaded.value.session.startedAt).toBe(Date.parse("2026-11-18T10:00:00Z"));
+    expect(loaded.value.session.endedAt).toBe(Date.parse("2026-11-18T10:00:14Z"));
 
     // The parent's relayed replies and the child's relayed prompt stay system events; only the root's user
     // record is a turn, while the subagent's requests count with the session's.
@@ -253,6 +275,155 @@ describe("agy subagent conversations", () => {
       }
     };
     await expect(agySessionAdapter.load(aborting, ref, { signal: controller.signal })).rejects.toBe(reason);
+  });
+
+  it("omits session.startedAt and endedAt when no record carries a timestamp", async () => {
+    const brain = "/agy/antigravity-cli/brain";
+    const path = `${brain}/conv-notime/${LOGS}/transcript.jsonl`;
+    const lines = [
+      JSON.stringify({ step_index: 0, type: "USER_INPUT", content: "No timestamps here" }),
+      JSON.stringify({
+        step_index: 1,
+        type: "PLANNER_RESPONSE",
+        model: "gemini-test",
+        input_tokens: 10,
+        output_tokens: 5
+      })
+    ];
+    const platform = createMemoryPlatform({ files: { [path]: lines.join("\n") } });
+    const loaded = await agySessionAdapter.load(platform, { agent: "agy", path, sessionId: "conv-notime" });
+    expect(loaded.ok).toBe(true);
+    if (!loaded.ok) {
+      return;
+    }
+    expect("startedAt" in loaded.value.session).toBe(false);
+    expect("endedAt" in loaded.value.session).toBe(false);
+  });
+
+  it("matches foldTranscript and contextShape when child lane timestamps precede root final turn and include untimestamped/backwards steps", async () => {
+    const brain = "/agy/antigravity-cli/brain";
+    const rootPath = `${brain}/conv-merge/${LOGS}/transcript_full.jsonl`;
+    const childPath = `${brain}/sub-merge/${LOGS}/transcript_full.jsonl`;
+    const rootLines = [
+      JSON.stringify({ step_index: 0, type: "USER_INPUT", created_at: "2026-11-18T10:00:00Z", content: "Start" }),
+      JSON.stringify({
+        step_index: 1,
+        type: "PLANNER_RESPONSE",
+        created_at: "2026-11-18T10:00:02Z",
+        model: "gemini-test",
+        input_tokens: 100,
+        output_tokens: 10,
+        tool_calls: [{ name: "invoke_subagent", args: { Prompt: "Go", Role: '"Helper"', TypeName: "research" } }]
+      }),
+      JSON.stringify({
+        step_index: 2,
+        type: "GENERIC",
+        created_at: "2026-11-18T10:00:03Z",
+        content: subagentCreated("sub-merge")
+      }),
+      JSON.stringify({
+        step_index: 3,
+        type: "SYSTEM_MESSAGE",
+        created_at: "2026-11-18T10:00:20Z",
+        content: "Later notice"
+      }),
+      JSON.stringify({
+        step_index: 4,
+        type: "PLANNER_RESPONSE",
+        created_at: "2026-11-18T10:00:05Z",
+        model: "gemini-test",
+        input_tokens: 400,
+        output_tokens: 40,
+        content: "Root final"
+      })
+    ];
+    const childLines = [
+      JSON.stringify({
+        step_index: 0,
+        type: "PLANNER_RESPONSE",
+        model: "gemini-test",
+        input_tokens: 200,
+        output_tokens: 20
+      }),
+      JSON.stringify({
+        step_index: 1,
+        type: "SYSTEM_MESSAGE",
+        created_at: "2026-11-18T10:00:04Z",
+        content: relayedMessage("conv-merge", "Go")
+      }),
+      JSON.stringify({
+        step_index: 2,
+        type: "PLANNER_RESPONSE",
+        created_at: "2026-11-18T10:00:10Z",
+        model: "gemini-test",
+        input_tokens: 300,
+        output_tokens: 30
+      }),
+      JSON.stringify({
+        step_index: 3,
+        type: "SYSTEM_MESSAGE",
+        created_at: "2026-11-18T10:00:25Z",
+        content: "Child finished late"
+      })
+    ];
+    const platform = createMemoryPlatform({
+      files: { [rootPath]: rootLines.join("\n"), [childPath]: childLines.join("\n") }
+    });
+    const target = { agent: "agy" as const, path: rootPath, sessionId: "conv-merge" };
+    const loaded = await agySessionAdapter.load(platform, target);
+    expect(loaded.ok).toBe(true);
+    if (!loaded.ok) {
+      return;
+    }
+    expect(loaded.value.session.startedAt).toBe(Date.parse("2026-11-18T10:00:00Z"));
+    expect(loaded.value.session.endedAt).toBe(Date.parse("2026-11-18T10:00:25Z"));
+    const folded = foldTranscript(loaded.value);
+    expect(folded.contextShape).toEqual([100, 200, 300, 400]);
+    const summed = await summarizeSession(platform, target, { providers, requestUsage: true });
+    expect(summed.ok).toBe(true);
+    if (summed.ok) {
+      expect(summed.value).toEqual({ ...folded, requestUsage: sessionRequestUsage(loaded.value) });
+    }
+  });
+
+  it("does not take firstPrompt from a disconnected tail during discover", async () => {
+    const brain = "/agy/antigravity-cli/brain";
+    const path = `${brain}/conv-big/${LOGS}/transcript_full.jsonl`;
+    const first = JSON.stringify({
+      step_index: 0,
+      type: "SYSTEM_MESSAGE",
+      created_at: "2026-11-18T10:00:00Z",
+      content: "Session initialized."
+    });
+    const head = JSON.stringify({
+      step_index: 1,
+      type: "SYSTEM_MESSAGE",
+      created_at: "2026-11-18T10:00:01Z",
+      content: "x".repeat(70 * 1024)
+    });
+    const middle = JSON.stringify({
+      step_index: 2,
+      type: "SYSTEM_MESSAGE",
+      created_at: "2026-11-18T10:00:02Z",
+      content: "y".repeat(70 * 1024)
+    });
+    const tail = JSON.stringify({
+      step_index: 3,
+      type: "USER_INPUT",
+      created_at: "2026-11-18T10:00:10Z",
+      content: "Tail prompt should not become firstPrompt"
+    });
+    const platform = createMemoryPlatform({ files: { [path]: `${first}\n${head}\n${middle}\n${tail}\n` } });
+    const heads = [];
+    for await (const item of agySessionAdapter.discover(platform, brain)) {
+      if (isSessionHead(item)) {
+        heads.push(item);
+      }
+    }
+    expect(heads).toHaveLength(1);
+    expect(heads[0]?.firstPrompt).toBeUndefined();
+    expect(heads[0]?.startedAt).toBe(Date.parse("2026-11-18T10:00:00Z"));
+    expect(heads[0]?.lastActiveAt).toBe(Date.parse("2026-11-18T10:00:10Z"));
   });
 });
 

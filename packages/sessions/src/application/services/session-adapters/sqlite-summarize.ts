@@ -61,6 +61,7 @@ interface SummaryLaneContext {
   readonly totals: SummaryTotals;
   readonly prompts: PromptSink;
   readonly promptLimit: number;
+  readonly pendingPrompts: { messageId: string; text: string | undefined }[];
   readonly seen: Set<Capability>;
   readonly messageData: ReturnType<SqliteDatabase["prepare"]>;
   readonly partsOf: ReturnType<SqliteDatabase["prepare"]>;
@@ -90,14 +91,13 @@ function recordLaneRequest(lane: SummaryLaneContext, ts: number, message: Sqlite
   lane.priorTs = -Infinity;
 }
 
-function recordLanePrompt(lane: SummaryLaneContext, ts: number, text: string): void {
+function recordLanePrompt(lane: SummaryLaneContext, messageId: string, ts: number, text: string): void {
   lane.priorTs = advanceTime(lane.priorTs, ts);
   if (lane.sessionId === lane.rootSessionId) {
-    lane.totals.turns += 1;
-    // Main-lane order is invariant under the merge, so these are already the earliest candidates.
-    if (lane.prompts.list !== undefined && lane.prompts.list.length < lane.promptLimit) {
-      lane.prompts.add(text);
-    }
+    lane.pendingPrompts.push({
+      messageId,
+      text: lane.prompts.list === undefined ? undefined : text
+    });
   }
 }
 
@@ -162,7 +162,7 @@ function processLaneMessageParts(lane: SummaryLaneContext, messageId: string, ro
       lane.steps.push({ kind: "compaction", priorTs: lane.priorTs, ts: partTs, sourceKey });
       lane.priorTs = -Infinity;
     } else if (part.type === "text" && part.text) {
-      recordLanePrompt(lane, messageTs, part.text);
+      recordLanePrompt(lane, messageId, messageTs, part.text);
     }
   }
 }
@@ -212,7 +212,7 @@ function processLaneMessage(lane: SummaryLaneContext, key: ReturnType<typeof par
     return;
   }
   if (message.role === "user" && message.text) {
-    recordLanePrompt(lane, ts, message.text);
+    recordLanePrompt(lane, key.id, ts, message.text);
   }
   if (message.role === "assistant") {
     recordLaneRequest(lane, ts, message);
@@ -236,11 +236,27 @@ function finalizeLane(lane: SummaryLaneContext): SummaryRequest[] {
       requests.push(step);
     }
   }
+  const summaryMessageIds = new Set<string>();
   for (const compaction of lane.compactions.values()) {
     lane.totals.compactions += 1;
     lane.seen.add("compaction");
-    if (compaction.payload.preTokens !== undefined) {
+    if (compaction.payload.preTokens !== undefined || compaction.payload.postTokens !== undefined) {
       lane.seen.add("compactionTokens");
+    }
+    for (const id of compaction.meta.summaryMessageIds ?? []) {
+      summaryMessageIds.add(id);
+    }
+  }
+  if (lane.sessionId === lane.rootSessionId) {
+    // Filter summary messages only after surviving compactions are known, matching `translateSqliteSession`.
+    for (const prompt of lane.pendingPrompts) {
+      if (summaryMessageIds.has(prompt.messageId)) {
+        continue;
+      }
+      lane.totals.turns += 1;
+      if (prompt.text !== undefined && lane.prompts.list !== undefined && lane.prompts.list.length < lane.promptLimit) {
+        lane.prompts.add(prompt.text);
+      }
     }
   }
   return requests;
@@ -285,6 +301,7 @@ export function summarizeSqliteSession(
       totals,
       prompts,
       promptLimit,
+      pendingPrompts: [],
       seen,
       messageData,
       partsOf,

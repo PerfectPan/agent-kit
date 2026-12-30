@@ -265,7 +265,9 @@
     "seq": 7,
     "ts": 1767225608000,
     "kind": "compaction",
-    "payload": {},
+    "payload": {
+     "summary": "Summary of earlier work."
+    },
     "source": {
      "file": "rollout-compaction.jsonl",
      "offset": 0,

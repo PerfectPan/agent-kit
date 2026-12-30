@@ -86,6 +86,8 @@ const SqliteStoredMessage = z.looseObject({
   content: lenient(z.array(z.unknown())),
   status: lenient(z.string()),
   reason: lenient(z.string()),
+  summary: lenient(z.string()),
+  metadata: lenient(z.looseObject({ keepID: lenient(z.string()) })),
   preCompactTokenCount: lenient(NonNegativeTokens),
   cost: lenient(z.number()),
   time: lenient(z.looseObject({ created: lenient(z.number()), completed: lenient(z.number()) })),
@@ -116,6 +118,8 @@ export interface SqliteSessionMessage {
         readonly status?: string | undefined;
         readonly trigger?: CompactionPayload["trigger"] | undefined;
         readonly preTokens?: number | undefined;
+        readonly summary?: string | undefined;
+        readonly keepId?: string | undefined;
       }
     | undefined;
 }
@@ -219,7 +223,9 @@ export function sqliteSessionMessageOf(
           ? {
               status: message.status,
               trigger: compactionTriggerOf(message.reason),
-              preTokens: message.preCompactTokenCount
+              preTokens: message.preCompactTokenCount,
+              summary: message.summary !== undefined && message.summary.trim().length > 0 ? message.summary : undefined,
+              keepId: message.metadata?.keepID || undefined
             }
           : undefined
     })

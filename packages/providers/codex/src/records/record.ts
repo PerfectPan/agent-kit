@@ -82,6 +82,7 @@ interface CodexPayload extends CodexUsagePayload {
   cli_version?: string;
   reason?: string;
   duration_ms?: number;
+  message?: string;
   content?: unknown;
   summary?: unknown;
   action?: unknown;
@@ -140,6 +141,7 @@ const CodexPayloadSchema = z.looseObject({
   cli_version: lenient(z.string()),
   reason: lenient(z.string()),
   duration_ms: lenient(z.number()),
+  message: lenient(z.string()),
   content: z.optional(z.unknown()),
   summary: z.optional(z.unknown()),
   action: z.optional(z.unknown()),

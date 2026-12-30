@@ -825,11 +825,13 @@ exports[`grok translation output pins > pins the whole translation of every conf
       "parentId": "main",
       "spawnEventId": "updates.jsonl:3",
       "title": "Look around",
+      "unavailable": true,
     },
     {
       "id": "meta-only",
       "parentId": "main",
       "title": "From meta",
+      "unavailable": true,
     },
   ],
   "events": [
@@ -1055,16 +1057,19 @@ exports[`grok translation output pins > pins the whole translation of every conf
       "parentId": "main",
       "spawnEventId": "updates.jsonl:2",
       "title": "Dig",
+      "unavailable": true,
     },
     {
       "id": "worker-actual",
       "parentId": "main",
       "title": "From meta",
+      "unavailable": true,
     },
     {
       "id": "byname",
       "parentId": "main",
       "title": "Named by dir",
+      "unavailable": true,
     },
   ],
   "events": [
