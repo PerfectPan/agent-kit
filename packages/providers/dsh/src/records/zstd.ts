@@ -140,16 +140,21 @@ export function isDshFramePrefix(bytes: Uint8Array): boolean {
  * The writer appends one frame per durable event batch and never splits a JSONL line across frames, so a frame's
  * text is whole lines.
  */
-export function decodeDshFrame(platform: SessionPlatform, bytes: Uint8Array, frame: DshFrame): string | undefined {
+function decodeDshFrameBytes(platform: SessionPlatform, bytes: Uint8Array, frame: DshFrame): Uint8Array | undefined {
   const decompress = platform.decompress;
   if (decompress === undefined) {
     return undefined;
   }
   try {
-    return new TextDecoder().decode(decompress("zstd", bytes.subarray(frame.start, frame.end)));
+    return decompress("zstd", bytes.subarray(frame.start, frame.end));
   } catch {
     return undefined;
   }
+}
+
+export function decodeDshFrame(platform: SessionPlatform, bytes: Uint8Array, frame: DshFrame): string | undefined {
+  const decoded = decodeDshFrameBytes(platform, bytes, frame);
+  return decoded === undefined ? undefined : new TextDecoder().decode(decoded);
 }
 
 /**
@@ -198,15 +203,30 @@ export async function readDshText(
  * text, so a compressed head must not let the same 64 KB of input expand without bound: a crafted head of a few
  * thousand minimal RLE frames (each decoding to 128 KB) would otherwise make discovery allocate hundreds of
  * megabytes from a 64 KB read. The same `EDGE_BYTES` ceiling keeps the compressed preview no larger than the plain
- * one; a head whose prefix decodes past it degrades like a torn frame, to the mtime-only head.
+ * one; when a frame crosses it, only complete lines fitting within the ceiling are kept.
  */
 const HEAD_DECODED_BYTES = EDGE_BYTES;
 
+/** Complete newline-terminated lines from `text` plus any prefix of `pieceBytes` fitting inside `remaining` bytes. */
+function completeHeadLines(text: string, pieceBytes: Uint8Array, remaining: number): string | undefined {
+  let complete = text;
+  if (remaining > 0) {
+    // Search on UTF-8 bytes so cutting at `0x0a` never splits a multi-byte character.
+    const lastNewline = pieceBytes.lastIndexOf(0x0a, remaining - 1);
+    if (lastNewline !== -1) {
+      complete += new TextDecoder().decode(pieceBytes.subarray(0, lastNewline + 1));
+    }
+  }
+  const end = complete.lastIndexOf("\n");
+  const lines = end === -1 ? "" : complete.slice(0, end + 1);
+  return lines.trim().length > 0 ? lines : undefined;
+}
+
 /**
- * As much text as the frames in the file's first 64 KB decode to. Discovery reads only this; a caller that needs
- * every record calls `readDshText`. A compressed head that holds no complete frame, or whose decoded prefix passes
- * `HEAD_DECODED_BYTES`, comes back as `{ zstd: true }` instead of a decode failure: the file is a compressed dsh
- * log the head slice cannot preview, and its file mtime is its only known activity.
+ * As much text as the frames in the file's first 64 KB decode to, capped at `HEAD_DECODED_BYTES`. Discovery reads
+ * only this; a caller that needs every record calls `readDshText`. When decoding crosses the ceiling, complete lines
+ * fitting within it are returned so the header and early metadata stay recoverable. A compressed head that holds no
+ * complete frame, or no complete non-empty line within `HEAD_DECODED_BYTES`, comes back as `{ zstd: true }`.
  */
 export async function readDshHead(
   platform: SessionPlatform,
@@ -229,18 +249,20 @@ export async function readDshHead(
   if (platform.decompress === undefined) {
     return { undecodable: "no-decompressor" };
   }
+  const decoder = new TextDecoder();
   let text = "";
   let decodedBytes = 0;
   for (const frame of frames) {
-    const piece = decodeDshFrame(platform, head, frame);
-    if (piece === undefined) {
+    const pieceBytes = decodeDshFrameBytes(platform, head, frame);
+    if (pieceBytes === undefined) {
       return { undecodable: "decode-failed" };
     }
-    text += piece;
-    decodedBytes += new TextEncoder().encode(piece).byteLength;
-    if (decodedBytes > HEAD_DECODED_BYTES) {
-      return { zstd: true };
+    if (decodedBytes + pieceBytes.byteLength > HEAD_DECODED_BYTES) {
+      const complete = completeHeadLines(text, pieceBytes, HEAD_DECODED_BYTES - decodedBytes);
+      return complete !== undefined ? { text: complete } : { zstd: true };
     }
+    text += decoder.decode(pieceBytes);
+    decodedBytes += pieceBytes.byteLength;
   }
   return { text };
 }

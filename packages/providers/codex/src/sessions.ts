@@ -1,18 +1,21 @@
 import { CODEX_ID, CODEX_DISPLAY_NAME } from "./facts.js";
-import { ok, type Result } from "@rivus/agent-kit-catalog/spi";
+import { definedFields, ok, type Result } from "@rivus/agent-kit-catalog/spi";
 import { CODEX_SESSION_FILES, codexRoots, looksLikeCodexSession } from "./layout.js";
 import { previewCodexRecords } from "./sessions/preview.js";
 import { CODEX_CAPABILITIES, codexCapabilities, translateCodexRecords } from "./sessions/events.js";
 import { loadCodexIncremental } from "./sessions/incremental.js";
 import { summarizeCodexRecords } from "./sessions/summarize.js";
 import {
+  type FileEdges,
+  type SessionPreview,
   type SessionRef,
   createTranscript,
+  discoverSessions,
+  headRecords,
   mergeByTime,
   type TimedRecord,
   type Transcript,
   timedRecord,
-  discoverSessions,
   readEdges,
   catchSessionRead,
   readJsonlStream,
@@ -24,6 +27,18 @@ import {
 } from "@rivus/agent-kit-sessions/spi";
 
 const AGENT = CODEX_ID;
+
+function previewCodexEdges(records: readonly Record<string, unknown>[], edges: FileEdges): SessionPreview {
+  if (edges.whole) {
+    return previewCodexRecords(records);
+  }
+  const full = previewCodexRecords(records, { allowFirstPrompt: false });
+  const head = previewCodexRecords(headRecords(edges));
+  return {
+    ...full,
+    ...definedFields({ firstPrompt: head.firstPrompt })
+  };
+}
 
 async function loadCodex(
   platform: SessionPlatform,
@@ -67,15 +82,12 @@ export const codexSessionAdapter: SessionAdapter = {
   displayName: CODEX_DISPLAY_NAME,
   capabilities: CODEX_CAPABILITIES,
   roots: codexRoots,
-  // jscpd:ignore-start
-  discover(platform, root, options = {}) {
-    return discoverSessions(platform, AGENT, root, {
+  discover: (platform, root, options = {}) =>
+    discoverSessions(platform, AGENT, root, {
       ...options,
       files: CODEX_SESSION_FILES,
-      preview: previewCodexRecords
-    });
-  },
-  // jscpd:ignore-end
+      preview: previewCodexEdges
+    }),
   async detect(platform, ref) {
     if (looksLikeCodexSession(ref.path, undefined)) {
       return true;

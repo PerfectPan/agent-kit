@@ -405,4 +405,75 @@ describe("codex translation", () => {
       { id: "th-2", parentId: "main", spawnEventId: "L1" }
     ]);
   });
+
+  it("keeps non-empty compacted message as payload.summary and preserves shadowing across a second compaction", () => {
+    const message = (id: string, role: "user" | "assistant", text: string) => ({
+      type: "message",
+      id,
+      role,
+      content: [{ type: role === "user" ? "input_text" : "output_text", text }]
+    });
+    const result = translated(
+      translateCodexRecords(
+        stamped([
+          { timestamp: at(0), type: "session_meta", payload: { id: "cx-comp-sum" } },
+          { timestamp: at(1000), type: "response_item", payload: message("m1", "user", "Drop before c1") },
+          { timestamp: at(2000), type: "response_item", payload: message("m2", "assistant", "Keep past c1") },
+          {
+            timestamp: at(3000),
+            type: "compacted",
+            payload: {
+              message: "First summary.",
+              replacement_history: [message("m2", "assistant", "Keep past c1")]
+            }
+          },
+          { timestamp: at(4000), type: "response_item", payload: message("m3", "user", "Keep past c2") },
+          {
+            timestamp: at(5000),
+            type: "compacted",
+            payload: {
+              message: "Second summary.",
+              replacement_history: [message("m3", "user", "Keep past c2")]
+            }
+          },
+          {
+            timestamp: at(6000),
+            type: "compacted",
+            payload: {
+              message: "   ",
+              replacement_history: [message("m3", "user", "Keep past c2")]
+            }
+          }
+        ])
+      )
+    );
+    const byId = new Map(result.events.map((event) => [event.id, event]));
+    expect(byId.get("L4")?.payload).toEqual({ summary: "First summary." });
+    expect(byId.get("L6")?.payload).toEqual({ summary: "Second summary." });
+    expect(byId.get("L7")?.payload).toEqual({});
+    expect(byId.get("m1")?.shadowedBy).toBe("L4");
+    expect(byId.get("m2")?.shadowedBy).toBe("L6");
+    expect(byId.get("m3")?.shadowedBy).toBeUndefined();
+    expect(byId.get("L4")?.shadowedBy).toBeUndefined();
+    expect(byId.get("L6")?.shadowedBy).toBeUndefined();
+    expect(byId.get("L7")?.shadowedBy).toBeUndefined();
+  });
+
+  it("omits payload.summary when compacted message is empty, whitespace-only, or mistyped", () => {
+    const result = translated(
+      translateCodexRecords(
+        stamped([
+          { timestamp: at(0), type: "session_meta", payload: { id: "cx-comp-empty" } },
+          { timestamp: at(1000), type: "compacted", payload: { message: "" } },
+          { timestamp: at(2000), type: "compacted", payload: { message: "\n\t " } },
+          { timestamp: at(3000), type: "compacted", payload: { message: 42 } }
+        ])
+      )
+    );
+    expect(result.events.map((event) => [event.kind, event.payload])).toEqual([
+      ["compaction", {}],
+      ["compaction", {}],
+      ["compaction", {}]
+    ]);
+  });
 });

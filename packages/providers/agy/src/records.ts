@@ -1,5 +1,5 @@
 import * as z from "zod/mini";
-import { compactUsage, lenient, timeOfValue, type Usage } from "@rivus/agent-kit-sessions/spi";
+import { compactUsage, lenient, timeOf, type Usage } from "@rivus/agent-kit-sessions/spi";
 
 export interface AgyToolCallRecord {
   readonly name: string;
@@ -63,7 +63,7 @@ export function agyStepOf(value: unknown): AgyStepRecord | undefined {
 }
 
 export function agyRecordTime(step: AgyStepRecord): number | undefined {
-  return step.created_at === undefined ? undefined : timeOfValue(step.created_at);
+  return step.created_at === undefined ? undefined : timeOf(step.created_at);
 }
 
 // A conversation id names a directory under `brain/`, so it is one path segment and never a dot or a separator.
@@ -121,7 +121,20 @@ export function agySubagentSpawnedOf(content: string): string | undefined {
 
 /** The `Role` of an `invoke_subagent` call's arguments: the label the parent gave the subagent. */
 export function agySubagentRoleOf(args: unknown): string | undefined {
-  return z.safeParse(AgySubagentCall, args).data?.Role;
+  const role = z.safeParse(AgySubagentCall, args).data?.Role;
+  if (role === undefined || role.length < 2 || !role.startsWith('"') || !role.endsWith('"')) {
+    return role;
+  }
+  try {
+    const parsed = z.safeParse(z.string(), JSON.parse(role)).data;
+    if (parsed === undefined) {
+      return role;
+    }
+    const trimmed = parsed.trim();
+    return trimmed.length > 0 ? trimmed : parsed;
+  } catch {
+    return role;
+  }
 }
 
 const RELAYED_MESSAGE_SENDER = /\[Message\] timestamp=\S+ sender=(\S+)/;

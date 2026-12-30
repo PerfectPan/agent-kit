@@ -5,6 +5,9 @@ import {
   createTranscript,
   discoverDirectories,
   edgeRecords,
+  headRecords,
+  mergeLanes,
+  noteEventsTimeRange,
   readEdgesResult,
   readJsonlStream,
   readSessionJsonl,
@@ -91,11 +94,16 @@ async function* readAgyConversation(
   if (edges === undefined) {
     return;
   }
-  const records = edgeRecords(edges);
-  if (agyIsSpawnedConversation(records[0], conversation)) {
+  const head = headRecords(edges);
+  if (agyIsSpawnedConversation(head[0], conversation)) {
     return;
   }
-  const preview = previewAgyRecords(records);
+  const preview = edges.whole
+    ? previewAgyRecords(head)
+    : {
+        ...previewAgyRecords(edgeRecords(edges), { allowFirstPrompt: false }),
+        ...definedFields({ firstPrompt: previewAgyRecords(head).firstPrompt })
+      };
   yield sessionHead(definedFields({ agent: AGY_ID, path, sessionId: conversation }), preview, {
     sizeBytes: edges.size,
     mtimeMs: edges.mtimeMs
@@ -128,10 +136,12 @@ export const agySessionAdapter: SessionAdapter = {
       return file;
     }
     const rootId = ref.sessionId ?? agySessionIdFromPath(ref.path);
+    const sessionTimeRange: { startedAt?: number; lastAt?: number } = {};
     const translation = createAgyTranslation({ retain: true });
     for (const record of file.value.records) {
       translation.step(record);
     }
+    noteEventsTimeRange(sessionTimeRange, translation.events);
     const lanes: Lane[] = [{ id: AGY_ID }];
     const laneEvents: TranscriptEvent[][] = [translation.events];
     const skipped = [...file.value.skipped];
@@ -151,6 +161,7 @@ export const agySessionAdapter: SessionAdapter = {
       for (const record of child.records.records) {
         childTranslation.step(record);
       }
+      noteEventsTimeRange(sessionTimeRange, childTranslation.events);
       const childParsed = childTranslation.finish({ id: lane.conversationId }, []);
       laneEvents.push(childTranslation.events);
       skipped.push(...child.records.skipped, ...childParsed.skipped);
@@ -158,10 +169,12 @@ export const agySessionAdapter: SessionAdapter = {
       queue.enqueue(childTranslation.spawns, lane.conversationId);
     }
 
-    const parsed = translation.finish(definedFields({ id: rootId }), lanes);
-    // The lanes join in pass order — the root conversation first, then each subagent's — the order the summarize
-    // pass folds; each lane's own event order, inherited times and orphan flags are final from its finish.
-    const events = laneEvents.flat();
+    const parsed = translation.finish(
+      definedFields({ id: rootId, startedAt: sessionTimeRange.startedAt, endedAt: sessionTimeRange.lastAt }),
+      lanes
+    );
+    // Merge finalized per-lane events chronologically without reordering any lane, matching summarizeAgyRecords.
+    const events = mergeLanes(laneEvents);
     assignSeq(events);
     options.signal?.throwIfAborted();
     return ok(

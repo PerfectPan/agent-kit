@@ -20,3 +20,15 @@ export function noteTimeRange(range: { startedAt?: number; lastAt?: number }, ti
   range.startedAt = Math.min(range.startedAt ?? time, time);
   range.lastAt = Math.max(range.lastAt ?? time, time);
 }
+
+/** Expands a mutable `{ startedAt, lastAt }` span to include every positive event timestamp. */
+export function noteEventsTimeRange(
+  range: { startedAt?: number; lastAt?: number },
+  events: readonly { readonly ts: number }[]
+): void {
+  for (const event of events) {
+    if (event.ts > 0) {
+      noteTimeRange(range, event.ts);
+    }
+  }
+}

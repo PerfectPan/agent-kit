@@ -8,7 +8,7 @@ import {
 } from "../../domain/session/value-objects/session-head.js";
 import { type SessionPreview } from "../../domain/session/value-objects/session-preview.js";
 import { sessionHead } from "../../domain/session/factories/session-head.js";
-import { edgeRecords, readEdges } from "./files/edges.js";
+import { edgeRecords, type FileEdges, readEdges } from "./files/edges.js";
 import { thrown } from "./files/io-failure.js";
 import { rootFailure, walkFiles, type WalkOptions, type WalkSpec } from "./files/walk.js";
 import type { DiscoverOptions, SessionPlatform } from "../spi.js";
@@ -17,7 +17,7 @@ export interface DiscoverSessionsOptions extends DiscoverOptions {
   /** Which files under the root are sessions. */
   readonly files: WalkSpec;
   /** The agent's preview rule over the records at both ends of one file. */
-  readonly preview: (records: readonly Record<string, unknown>[]) => SessionPreview;
+  readonly preview: (records: readonly Record<string, unknown>[], edges: FileEdges) => SessionPreview;
   /** Adds what a file next to the session says, such as a summary file. */
   readonly decorate?: (platform: SessionPlatform, path: string, head: SessionHead) => Promise<void>;
 }
@@ -36,7 +36,7 @@ async function readHead(
   if (!edges) {
     return undefined;
   }
-  const preview = options.preview(edgeRecords(edges));
+  const preview = options.preview(edgeRecords(edges), edges);
   const head = sessionHead(definedFields({ agent, path, sessionId: preview.sessionId }), preview, {
     sizeBytes: edges.size,
     mtimeMs: edges.mtimeMs

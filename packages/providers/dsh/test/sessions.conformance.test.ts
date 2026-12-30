@@ -97,7 +97,11 @@ describe("dsh request timing", () => {
     }
     expect(loaded.value.capabilities).toContain("durations");
     const requests = loaded.value.events.filter((event) => event.kind === "request");
-    expect(requests.map((event) => event.payload.durationMs)).toEqual([1450, 350, undefined]);
+    expect(requests.map((event) => [event.payload.startedAt, event.payload.durationMs])).toEqual([
+      [1767225601000, 1450],
+      [1767225603200, 350],
+      [undefined, undefined]
+    ]);
 
     const summary = await adapter.summarize?.(platform, timedRef);
     expect(summary?.ok).toBe(true);
@@ -133,7 +137,10 @@ describe("dsh request timing", () => {
     }
     expect(loaded.value.capabilities).not.toContain("durations");
     const request = loaded.value.events.find((event) => event.kind === "request");
-    expect(request?.kind === "request" ? request.payload.durationMs : "missing").toBeUndefined();
+    expect(request?.kind === "request" ? [request.payload.startedAt, request.payload.durationMs] : "missing").toEqual([
+      undefined,
+      undefined
+    ]);
   });
 
   it("handles signed negative dt deltas and skips batched records with missing or malformed dt", async () => {

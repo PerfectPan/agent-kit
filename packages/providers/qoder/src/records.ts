@@ -1,5 +1,5 @@
 import * as z from "zod/mini";
-import { compactUsage, lenient, timeOfValue, type Usage } from "@rivus/agent-kit-sessions/spi";
+import { compactUsage, lenient, timeOf, type Usage } from "@rivus/agent-kit-sessions/spi";
 
 interface QoderRawUsage {
   readonly input_tokens?: number;
@@ -196,7 +196,7 @@ export function qoderRecordOf(value: unknown): QoderRecord | undefined {
 }
 
 export function qoderRecordTime(record: QoderRecord): number | undefined {
-  return record.timestamp === undefined ? undefined : timeOfValue(record.timestamp);
+  return record.timestamp === undefined ? undefined : timeOf(record.timestamp);
 }
 
 /**

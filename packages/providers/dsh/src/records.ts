@@ -319,23 +319,35 @@ export function dshTakeStepStart(
 }
 
 /**
- * How long the model request behind an `assistant/message` took: from the time its step's `step/start` recorded,
- * else from the first stream chunk, to the last chunk's time. The stream range is the message's own model time, and
- * the step start moves its beginning back to when the model was asked. `undefined` without a stream range or when
- * the span is not sound. The session reader and the usage decoder both read it, so a request's duration is one
- * number in both.
+ * When the model request behind an `assistant/message` started and how long it took: from the time its step's
+ * `step/start` recorded, else from the first stream chunk, to the last chunk's time. The stream range is the
+ * message's own model time, and the step start moves its beginning back to when the model was asked. `undefined`
+ * without a stream range or when the span is not sound.
  */
-export function dshRequestDurationMs(
+export function dshRequestSpan(
   stepStart: number | undefined,
   assistant: DshAssistantValue | undefined
-): number | undefined {
+): { startedAt: number; durationMs: number } | undefined {
   const streamRange = dshStreamTimeRange(assistant?.stream);
   if (streamRange === undefined) {
     return undefined;
   }
   const start = stepStart ?? streamRange.first;
   const end = streamRange.last;
-  return Number.isFinite(start) && Number.isFinite(end) && end >= start ? end - start : undefined;
+  return Number.isFinite(start) && Number.isFinite(end) && end >= start
+    ? { startedAt: start, durationMs: end - start }
+    : undefined;
+}
+
+/**
+ * How long the model request behind an `assistant/message` took, delegating to `dshRequestSpan`. The session reader
+ * and the usage decoder both read it, so a request's duration is one number in both.
+ */
+export function dshRequestDurationMs(
+  stepStart: number | undefined,
+  assistant: DshAssistantValue | undefined
+): number | undefined {
+  return dshRequestSpan(stepStart, assistant)?.durationMs;
 }
 
 const DshRequestHeader = z.looseObject({

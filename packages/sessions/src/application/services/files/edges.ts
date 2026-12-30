@@ -99,10 +99,17 @@ function edgeLines(edges: FileEdges): string[] {
 /** A JSON object. Arrays and `null` are not records. */
 const jsonRecord = z.record(z.string(), z.unknown());
 
-/** JSON object records from both ends; lines that are not JSON objects are left out. */
-export function edgeRecords(edges: FileEdges): Record<string, unknown>[] {
+function headLines(edges: FileEdges): string[] {
+  if (edges.whole) {
+    return textLines(edges.headBytes);
+  }
+  const headCut = edges.headBytes.lastIndexOf(NEWLINE) + 1;
+  return textLines(edges.headBytes.subarray(0, headCut));
+}
+
+function parseJsonRecords(lines: readonly string[]): Record<string, unknown>[] {
   const records: Record<string, unknown>[] = [];
-  for (const line of edgeLines(edges)) {
+  for (const line of lines) {
     try {
       const record = z.safeParse(jsonRecord, JSON.parse(line));
       if (record.success) {
@@ -113,4 +120,14 @@ export function edgeRecords(edges: FileEdges): Record<string, unknown>[] {
     }
   }
   return records;
+}
+
+/** JSON object records from both ends; lines that are not JSON objects are left out. */
+export function edgeRecords(edges: FileEdges): Record<string, unknown>[] {
+  return parseJsonRecords(edgeLines(edges));
+}
+
+/** JSON object records from the head only; when the file is truncated, the last partial line is left out. */
+export function headRecords(edges: FileEdges): Record<string, unknown>[] {
+  return parseJsonRecords(headLines(edges));
 }

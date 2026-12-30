@@ -240,6 +240,19 @@ function stepResult(
     : { ok: true, rec, payload, envelope, parts };
 }
 
+function emitCompactionPart(
+  bare: boolean,
+  payload: CodexPayloadValue,
+  emit: (body: TranscriptEventBody, id?: string) => CodexPart
+): void {
+  const preTokens = codexTokenCounts(payload.latest_token_usage_record?.usage)?.input_tokens;
+  const summary = payload.message !== undefined && payload.message.trim().length > 0 ? payload.message : undefined;
+  const part = emit({ kind: "compaction", payload: definedFields({ preTokens, summary }) });
+  if (!bare) {
+    part.history = payload.replacement_history;
+  }
+}
+
 function stepResponseItem(
   envelope: string,
   bare: boolean,
@@ -378,11 +391,7 @@ function stepCodexRecord(
     return stepResult(stepFlags.retroactive, rec, payload, envelope, recordParts);
   }
   if (isCompactionRecord(envelope, bare, payload)) {
-    const preTokens = codexTokenCounts(payload.latest_token_usage_record?.usage)?.input_tokens;
-    const part = emit({ kind: "compaction", payload: preTokens === undefined ? {} : { preTokens } });
-    if (!bare) {
-      part.history = payload.replacement_history;
-    }
+    emitCompactionPart(bare, payload, emit);
     return stepResult(false, rec, payload, envelope, recordParts);
   }
   if (envelope === "event_msg") {

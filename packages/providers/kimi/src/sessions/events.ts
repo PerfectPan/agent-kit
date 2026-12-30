@@ -145,7 +145,8 @@ function translateKimiStepEnd(
   ts: number,
   retain: boolean,
   events: TranscriptEvent[],
-  turnPrompts: ReadonlyMap<string, string>
+  turnPrompts: ReadonlyMap<string, string>,
+  model: string | undefined
 ): StepResult {
   const usage = kimiUsageOf(loop.usage ?? {});
   if (usage === undefined) {
@@ -157,6 +158,7 @@ function translateKimiStepEnd(
   const body: TranscriptEventBody = {
     kind: "request",
     payload: definedFields({
+      model: loop.model || model || undefined,
       responseId: loop.messageId,
       finishReason: loop.finishReason,
       promptId: requestId !== undefined ? promptId : undefined,
@@ -225,37 +227,35 @@ function translateKimiSubagentSpawned(
 
 function translateKimiLoopEvent(
   rawEvent: unknown,
-  record: SourcedRecord,
+  ctx: KimiRecordContext,
   ts: number,
-  retain: boolean,
   events: TranscriptEvent[],
-  skipped: ParsedTranscript["skipped"],
   turnPrompts: ReadonlyMap<string, string>,
-  emitOne: (body: TranscriptEventBody) => { readonly parts: TranscriptEventBody[] }
+  model: string | undefined
 ): StepResult {
   const loop = kimiLoopEventOf(rawEvent);
   if (loop === undefined) {
-    if (retain) {
-      skipRecord(skipped, record, "invalid-loop-event");
+    if (ctx.retain) {
+      skipRecord(ctx.skipped, ctx.record, "invalid-loop-event");
     }
     return { parts: [] };
   }
   switch (loop.type) {
     case "content.part":
-      return translateKimiContentPart(loop.part, emitOne);
+      return translateKimiContentPart(loop.part, ctx.emitOne);
     case "tool.call":
       return loop.toolCallId === undefined || loop.name === undefined
         ? { parts: [] }
-        : emitOne({ kind: "tool_call", payload: { callId: loop.toolCallId, name: loop.name, args: loop.args } });
+        : ctx.emitOne({ kind: "tool_call", payload: { callId: loop.toolCallId, name: loop.name, args: loop.args } });
     case "tool.result":
       return loop.toolCallId === undefined
         ? { parts: [] }
-        : emitOne({
+        : ctx.emitOne({
             kind: "tool_result",
             payload: { callId: loop.toolCallId, output: loop.result?.output, isError: loop.result?.isError === true }
           });
     case "step.end":
-      return translateKimiStepEnd(loop, record, ts, retain, events, turnPrompts);
+      return translateKimiStepEnd(loop, ctx.record, ts, ctx.retain, events, turnPrompts, model);
     default:
       return { parts: [] };
   }
@@ -265,7 +265,8 @@ const KimiWireRecord = z.looseObject({
   type: z.string(),
   protocol_version: lenient(z.string()),
   event: z.optional(z.unknown()),
-  tools: lenient(z.array(z.unknown()))
+  tools: lenient(z.array(z.unknown())),
+  model: lenient(z.string())
 });
 
 function createKimiTranslationInner({ retain }: { readonly retain: boolean }) {
@@ -276,6 +277,7 @@ function createKimiTranslationInner({ retain }: { readonly retain: boolean }) {
   const spawns = new Map<string, string>();
   let tools: unknown;
   let systemPrompt: string | undefined;
+  let model: string | undefined;
   let generation: SourcedRecord | undefined;
 
   const translate = (record: SourcedRecord, ts: number): StepResult => {
@@ -312,10 +314,23 @@ function createKimiTranslationInner({ retain }: { readonly retain: boolean }) {
         turnPrompts.set(String(prompt.turnId), prompt.promptId);
         return { parts: [] };
       }
+      case "usage.record": {
+        if (envelope.model) {
+          model = envelope.model;
+        }
+        return { parts: [] };
+      }
       case "context.append_message":
         return translateKimiAppendMessage(value, { record, retain, skipped, emitOne });
       case "context.append_loop_event":
-        return translateKimiLoopEvent(envelope.event, record, ts, retain, events, skipped, turnPrompts, emitOne);
+        return translateKimiLoopEvent(
+          envelope.event,
+          { record, retain, skipped, emitOne },
+          ts,
+          events,
+          turnPrompts,
+          model
+        );
       case "context.apply_compaction":
         return translateKimiCompaction(value, { record, retain, skipped, emitOne });
       case "subagent.spawned":
