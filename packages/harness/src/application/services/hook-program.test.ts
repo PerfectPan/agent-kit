@@ -23,6 +23,8 @@ describe("hookProgram", () => {
     ["'/opt/$USER/hook'", "/opt/$USER/hook"],
     [String.raw`'/a\ b/hook'`, String.raw`/a\ b/hook`],
     [String.raw`"/a\q\ b/hook"`, String.raw`/a\q\ b/hook`],
+    ["/opt/a#b/hook", "/opt/a#b/hook"],
+    ["/opt/c#/hook --x", "/opt/c#/hook"],
     ["/gone/bin/old-hook", "/gone/bin/old-hook"]
   ])("%s → %s", (command, program) => {
     expect(programOf(command)).toBe(program);
@@ -54,8 +56,6 @@ describe("hookProgram", () => {
     [" \t\n", "only whitespace"],
     ["'' --x", "an empty word"],
     ["/hook # comment", "a comment after the word"],
-    ["/opt/a#b/hook", "a # in the middle of the word"],
-    ["/opt/c#/hook --x", "a # in the middle of the word, before another argument"],
     ["# /opt/hook", "a comment"],
     ["${}", "an empty substitution, which shell-quote rejects"],
     ["${", "an unfinished substitution, which shell-quote rejects"]
@@ -68,16 +68,13 @@ describe("hookProgram", () => {
     expect(programOf('"/a b/hook')).toBe("/a");
   });
 
-  it("an escaped newline splits the word, so the program is the text before the break", () => {
-    expect(programOf("/a\\\nb/hook --x")).toBe("/a");
+  it("an escaped newline is a line continuation that joins the words around it", () => {
+    expect(programOf("/a\\\nb/hook --x")).toBe("/ab/hook");
+    expect(programOf("\\\n \t /hook")).toBe("/hook");
   });
 
-  it("a leading escaped newline is an empty first word, so the path after it is not checked", () => {
-    expect(programOf("\\\n \t /hook")).toBeUndefined();
-  });
-
-  it("an escaped newline inside double quotes stays in the word", () => {
-    expect(programOf('"/a\\\nb/hook"')).toBe("/a\\\nb/hook");
+  it("an escaped newline inside double quotes is a line continuation that joins the words", () => {
+    expect(programOf('"/a\\\nb/hook"')).toBe("/ab/hook");
   });
 
   it("a drive root is absolute on Windows", () => {
