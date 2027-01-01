@@ -38,8 +38,9 @@ function certainWord(word: string, command: string, os: OperatingSystem): boolea
  * applying quotes and backslash escapes. The word is checked only when it is a plain string, no `$` was expanded
  * in it, it contains no backtick, `{`, or `[`, it starts with `/` (on Windows it may also start from a drive
  * root, unless an unquoted backslash removed part of it), and the next entry is not a comment.
- * `shell-quote` starts a comment at an unquoted `#`, including one in the middle of a word. A program that needs
- * shell expansion is not checked: the path would depend on the shell.
+ * `shell-quote` starts a comment at an unquoted `#` that begins a word; a `#` inside a word is part of the word,
+ * and an escaped newline joins the words around it, as a shell reads them. A program that needs shell expansion
+ * is not checked: the path would depend on the shell.
  */
 export function hookProgram(command: string, os: OperatingSystem): string | undefined {
   let entries: readonly ParseEntry[];
